@@ -51,3 +51,6 @@ next-env.d.ts
 /load_test_results.txt
 /logs.txt
 /out.txt
+/python-service/__pycache__
+/python-service/test_out_*.txt
+/python-service/test_results_*.json
