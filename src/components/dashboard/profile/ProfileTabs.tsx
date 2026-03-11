@@ -26,7 +26,7 @@ export default function ProfileTabs({ userProfile, session, history, onUpdate, i
 
     return (
         <div className="w-full animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="flex items-center gap-2 mb-8 p-1.5 bg-white/5 rounded-2xl border border-white/10 w-fit backdrop-blur-xl">
+            <div className="flex items-center gap-2 mb-8 p-1.5 bg-white dark:bg-white/5 rounded-2xl border border-border/40 dark:border-border/10 w-fit backdrop-blur-xl">
                 {tabs.map((tab) => (
                     <button
                         key={tab.id}
@@ -34,8 +34,8 @@ export default function ProfileTabs({ userProfile, session, history, onUpdate, i
                         className={cn(
                             "flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold transition-all duration-300",
                             activeTab === tab.id
-                                ? "bg-primary text-white shadow-lg shadow-primary/25 scale-[1.02]"
-                                : "text-white/60 hover:text-white hover:bg-white/5"
+                                ? "bg-primary text-foreground shadow-lg shadow-primary/25 scale-[1.02]"
+                                : "text-foreground/60 hover:text-foreground hover:bg-gray-50 dark:hover:bg-white/5"
                         )}
                     >
                         <tab.icon className="w-4 h-4" />

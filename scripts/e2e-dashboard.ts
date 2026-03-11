@@ -4,7 +4,7 @@ import { spawn } from "child_process";
 import { mkdirSync, writeFileSync } from "fs";
 import path from "path";
 import net from "net";
-import puppeteer from "puppeteer";
+import puppeteer, { type Page } from "puppeteer";
 import { prisma } from "../src/lib/prisma";
 import { hashPassword } from "../src/lib/auth/password";
 import { redis } from "../src/lib/redis";
@@ -17,9 +17,88 @@ function invariant(condition: any, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
+function median(values: number[]) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 0) {
+    return Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+  }
+  return sorted[middle];
+}
+
+async function measureRouteMedianMs(args: {
+  page: Page;
+  baseUrl: string;
+  route: string;
+  readyText: string;
+  samples?: number;
+}) {
+  const samples = Math.max(1, args.samples ?? 5);
+  const durations: number[] = [];
+
+  for (let i = 0; i < samples; i++) {
+    const startedAt = Date.now();
+    await args.page.goto(`${args.baseUrl}${args.route}`, { waitUntil: "domcontentloaded" });
+    await args.page.waitForFunction((text) => (document.body.textContent || "").includes(text), { timeout: 60_000 }, args.readyText);
+    durations.push(Date.now() - startedAt);
+  }
+
+  return {
+    route: args.route,
+    samples: durations,
+    medianMs: median(durations),
+  };
+}
+
+async function waitForRouteReady(page: Page, route: string, readyText: string) {
+  await page.waitForFunction(
+    ({ routeValue, ready }) => {
+      const pathOk = location.pathname === routeValue || location.pathname.startsWith(`${routeValue}/`);
+      const textOk = (document.body.textContent || "").includes(ready);
+      return pathOk && textOk;
+    },
+    { timeout: 60_000 },
+    { routeValue: route, ready: readyText }
+  );
+}
+
+async function navigateSidebar(page: Page, route: string, readyText: string) {
+  await page.evaluate((href) => {
+    const exact = document.querySelector(`a[href="${href}"]`) as HTMLAnchorElement | null;
+    if (exact) {
+      exact.click();
+      return;
+    }
+    const fallback = Array.from(document.querySelectorAll("a")).find((anchor) =>
+      (anchor as HTMLAnchorElement).getAttribute("href") === href
+    ) as HTMLAnchorElement | undefined;
+    fallback?.click();
+  }, route);
+  await waitForRouteReady(page, route, readyText);
+}
+
+async function measureWarmClientMedianMs(args: {
+  samples?: number;
+  prepare: () => Promise<void>;
+  navigate: () => Promise<void>;
+}) {
+  const samples = Math.max(1, args.samples ?? 5);
+  const durations: number[] = [];
+  for (let i = 0; i < samples; i++) {
+    await args.prepare();
+    const startedAt = Date.now();
+    await args.navigate();
+    durations.push(Date.now() - startedAt);
+  }
+  return {
+    samples: durations,
+    medianMs: median(durations),
+  };
+}
+
 async function waitForHttpOk(url: string, timeoutMs: number) {
   const start = Date.now();
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     try {
       const res = await fetch(url, { redirect: "manual" as any });
@@ -217,6 +296,19 @@ async function run() {
 
       // 1) Login
       await page.goto(`${baseUrl}/auth/signin`, { waitUntil: "domcontentloaded" });
+      await page.evaluate(() => {
+        (window as any).__zakromLongTaskCount = 0;
+        if (typeof PerformanceObserver === "undefined") return;
+        try {
+          const observer = new PerformanceObserver((list) => {
+            (window as any).__zakromLongTaskCount += list.getEntries().length;
+          });
+          observer.observe({ type: "longtask", buffered: true } as any);
+          (window as any).__zakromLongTaskObserver = observer;
+        } catch {
+          // ignore unsupported browsers
+        }
+      });
       await page.type('input[type="email"]', email, { delay: 10 });
       await page.type('input[type="password"]', password, { delay: 10 });
 
@@ -244,7 +336,6 @@ async function run() {
 
       const waitForCredits = async (expectAtLeast: number, timeoutMs = 60_000) => {
         const start = Date.now();
-        // eslint-disable-next-line no-constant-condition
         while (true) {
           const c = await readCredits();
           if (typeof c === "number" && c >= expectAtLeast) return c;
@@ -255,7 +346,6 @@ async function run() {
 
       const waitForCreditsToEqual = async (expected: number, timeoutMs = 60_000) => {
         const start = Date.now();
-        // eslint-disable-next-line no-constant-condition
         while (true) {
           const c = await readCredits();
           if (typeof c === "number" && c === expected) return c;
@@ -327,6 +417,7 @@ async function run() {
       }
 
       // 5) Unlock first lead emails (should enqueue enrichment)
+      const unlockStartedAtMs = Date.now();
       const unlockedIds = await page.evaluate(() => {
         const buttons = Array.from(document.querySelectorAll("button"));
         const targets = buttons.filter((b) => (b.textContent || "").trim() === "Mail Aç").slice(0, 2);
@@ -346,6 +437,7 @@ async function run() {
         const text = document.body.textContent || "";
         return text.includes("@iana.org");
       }, { timeout: 60_000 });
+      const firstEmailLatencyMs = Date.now() - unlockStartedAtMs;
 
       await page.screenshot({ path: path.join(artifactsDir, "03-unlocked.png"), fullPage: true });
 
@@ -534,11 +626,135 @@ async function run() {
 
       await page.screenshot({ path: path.join(artifactsDir, "07-deep-search.png"), fullPage: true });
 
+      const readyReport = await prisma.searchReport.findFirst({
+        where: {
+          userId: user.id,
+          status: "READY",
+        },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+
+      const routeNavigationMs = {
+        dashboard: await measureRouteMedianMs({
+          page,
+          baseUrl,
+          route: "/dashboard",
+          readyText: "Lead Discovery",
+        }),
+        leads: await measureRouteMedianMs({
+          page,
+          baseUrl,
+          route: "/dashboard/leads",
+          readyText: "Potansiyel Müşteriler",
+        }),
+        analytics: await measureRouteMedianMs({
+          page,
+          baseUrl,
+          route: "/dashboard/analytics",
+          readyText: "Analizler",
+        }),
+        settings: await measureRouteMedianMs({
+          page,
+          baseUrl,
+          route: "/dashboard/settings",
+          readyText: "Ayarlar & Abonelik",
+        }),
+        report: readyReport ? await measureRouteMedianMs({
+          page,
+          baseUrl,
+          route: `/dashboard/analytics/report?reportId=${encodeURIComponent(readyReport.id)}`,
+          readyText: "Detaylı Pazar Raporu",
+        }) : null,
+      };
+
+      const routeNavigationMsWarm = {
+        dashboard: {
+          route: "/dashboard",
+          ...(await measureWarmClientMedianMs({
+            prepare: async () => {
+              await navigateSidebar(page, "/dashboard/leads", "Potansiyel Müşteriler");
+            },
+            navigate: async () => {
+              await navigateSidebar(page, "/dashboard", "Lead Discovery");
+            },
+          })),
+        },
+        leads: {
+          route: "/dashboard/leads",
+          ...(await measureWarmClientMedianMs({
+            prepare: async () => {
+              await navigateSidebar(page, "/dashboard", "Lead Discovery");
+            },
+            navigate: async () => {
+              await navigateSidebar(page, "/dashboard/leads", "Potansiyel Müşteriler");
+            },
+          })),
+        },
+        analytics: {
+          route: "/dashboard/analytics",
+          ...(await measureWarmClientMedianMs({
+            prepare: async () => {
+              await navigateSidebar(page, "/dashboard", "Lead Discovery");
+            },
+            navigate: async () => {
+              await navigateSidebar(page, "/dashboard/analytics", "Analizler");
+            },
+          })),
+        },
+        settings: {
+          route: "/dashboard/settings",
+          ...(await measureWarmClientMedianMs({
+            prepare: async () => {
+              await navigateSidebar(page, "/dashboard", "Lead Discovery");
+            },
+            navigate: async () => {
+              await navigateSidebar(page, "/dashboard/settings", "Ayarlar & Abonelik");
+            },
+          })),
+        },
+        report: {
+          route: "/dashboard/analytics/report",
+          ...(await measureWarmClientMedianMs({
+            prepare: async () => {
+              await navigateSidebar(page, "/dashboard/analytics", "Analizler");
+              await page.waitForFunction(() => {
+                return Array.from(document.querySelectorAll("a")).some((anchor) =>
+                  (anchor.getAttribute("href") || "").startsWith("/dashboard/analytics/report?reportId=")
+                );
+              }, { timeout: 30_000 });
+            },
+            navigate: async () => {
+              await page.evaluate(() => {
+                const anchor = Array.from(document.querySelectorAll("a")).find((link) =>
+                  (link.getAttribute("href") || "").startsWith("/dashboard/analytics/report?reportId=")
+                ) as HTMLAnchorElement | undefined;
+                anchor?.click();
+              });
+              await waitForRouteReady(page, "/dashboard/analytics/report", "Detaylı Pazar Raporu");
+            },
+          })),
+        },
+      };
+
       const txCounts = await prisma.creditTransaction.groupBy({
         by: ["type"],
         where: { userId: user.id },
         _count: { _all: true },
       });
+      const longTaskCountPerMinute = await page.evaluate(() => {
+        return Number((window as any).__zakromLongTaskCount || 0);
+      });
+      const maxLongTasksPerMinute = Number(process.env.KPI_MAX_LONG_TASKS_PER_MINUTE || 2);
+      const maxFirstEmailLatencyMs = Number(process.env.KPI_MAX_FIRST_EMAIL_LATENCY_MS || 60_000);
+      invariant(
+        longTaskCountPerMinute <= maxLongTasksPerMinute,
+        `UI long-task gate failed: ${longTaskCountPerMinute} > ${maxLongTasksPerMinute}`
+      );
+      invariant(
+        firstEmailLatencyMs <= maxFirstEmailLatencyMs,
+        `First-email latency gate failed: ${firstEmailLatencyMs}ms > ${maxFirstEmailLatencyMs}ms`
+      );
 
       // Summarize
       const summary = {
@@ -554,6 +770,12 @@ async function run() {
         export: { url: exportUrl, ok: exportOk, status: exportRes.status, contentType: exportRes.headers.get("content-type") },
         visual: { jobId: visualJobId, status: visualStatus, error: visualError },
         api: { ok: apiOk, status: apiRes.status, sampleCount: Array.isArray(apiJson?.places) ? apiJson.places.length : null },
+        kpiSnapshot: {
+          firstEmailLatencyMs,
+          longTaskCountPerMinute,
+        },
+        routeNavigationMs,
+        routeNavigationMsWarm,
         creditTransactions: txCounts,
         consoleErrors: consoleLines.filter((l) => l.includes("error") || l.includes("Error") || l.includes("[pageerror]")).slice(0, 50),
       };

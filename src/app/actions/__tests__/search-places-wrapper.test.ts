@@ -8,6 +8,10 @@ jest.mock("@/lib/queue/search-queue", () => ({
   addSearchJob: jest.fn(),
 }));
 
+jest.mock("@/lib/queue/worker-health", () => ({
+  assertWorkerOnline: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock("@/lib/prisma", () => {
   const mockPrisma = {
     place: {
@@ -30,12 +34,16 @@ jest.mock("@/lib/prisma", () => {
     searchHistory: {
       create: jest.fn(),
     },
+    searchReport: {
+      upsert: jest.fn(),
+    },
     searchCache: {
       findUnique: jest.fn(),
       upsert: jest.fn(),
     },
   };
 
+  (mockPrisma as any).$executeRaw = jest.fn(async () => undefined);
   (mockPrisma as any).$transaction = jest.fn((callback: any) => callback(mockPrisma));
 
   return { prisma: mockPrisma };
@@ -85,6 +93,12 @@ describe("searchPlaces wrapper behavior", () => {
     (prisma.user.updateMany as any).mockResolvedValue({ count: 1 });
     (prisma.searchCache.findUnique as any).mockResolvedValue(null);
     (prisma.searchCache.upsert as any).mockResolvedValue(null);
+    (prisma.searchHistory.create as any).mockResolvedValue({
+      id: "history-1",
+      city: "Istanbul",
+      keyword: "Kebab",
+    });
+    (prisma.searchReport.upsert as any).mockResolvedValue({ id: "report-1" });
 
     (prisma.place.upsert as any).mockImplementation((args: any) =>
       Promise.resolve({
@@ -134,6 +148,10 @@ describe("searchPlaces wrapper behavior", () => {
     expect(res.success).toBe(true);
     expect(res.jobId).toBeUndefined();
     expect(res.data).toHaveLength(1);
+    expect((prisma.searchHistory.create as any).mock.calls.length).toBe(1);
+    expect((prisma.searchReport.upsert as any).mock.calls.length).toBe(1);
+    expect(res.historyId).toBe("history-1");
+    expect(res.reportId).toBe("report-1");
   });
 
   it("should return cached results (no jobId) even when background worker is enabled", async () => {
@@ -150,6 +168,35 @@ describe("searchPlaces wrapper behavior", () => {
     expect(res.jobId).toBeUndefined();
     expect(res.data).toHaveLength(1);
     expect(addSearchJob).not.toHaveBeenCalled();
+  });
+
+  it("should not create history/report on pagination requests", async () => {
+    delete (process.env as any).BACKGROUND_WORKER_ENABLED;
+
+    const res = await searchPlaces("Istanbul", "Kebab", "google-page-token", false);
+
+    expect(res.success).toBe(true);
+    expect(res.data).toHaveLength(1);
+    expect((prisma.searchHistory.create as any).mock.calls.length).toBe(0);
+    expect((prisma.searchReport.upsert as any).mock.calls.length).toBe(0);
+    expect(res.historyId).toBeUndefined();
+    expect(res.reportId).toBeUndefined();
+  });
+
+  it("should keep search successful when SearchReport table is missing", async () => {
+    delete (process.env as any).BACKGROUND_WORKER_ENABLED;
+    (prisma.searchReport.upsert as any).mockRejectedValue({
+      code: "P2021",
+      message: "The table `public.SearchReport` does not exist in the current database.",
+    });
+
+    const res = await searchPlaces("Istanbul", "Kebab", undefined, false);
+
+    expect(res.success).toBe(true);
+    expect(res.data).toHaveLength(1);
+    expect(res.historyId).toBe("history-1");
+    expect(res.reportId).toBeUndefined();
+    expect((prisma.searchReport.upsert as any).mock.calls.length).toBe(1);
   });
 
   it("should enqueue a job (jobId set) when background worker is enabled and cache is missing", async () => {

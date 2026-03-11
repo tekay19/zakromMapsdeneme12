@@ -56,10 +56,11 @@ export async function POST(req: Request) {
 
             const existing = await prisma.user.findUnique({ where: { email } });
             if (existing) {
-                return NextResponse.json(
-                    { ok: false, message: "Bu e-posta zaten kayitli." },
-                    { status: 409 }
-                );
+                // Return generic response to prevent email enumeration
+                return NextResponse.json({
+                    ok: true,
+                    message: "Kayıt işlemi alındı. Lütfen e-postanızı kontrol edin.",
+                });
             }
 
             const passwordHash = await hashPassword(password);

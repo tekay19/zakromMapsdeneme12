@@ -9,7 +9,7 @@ import { verifyTotp } from "@/lib/auth/totp";
 import { issueEmailOtp, verifyEmailOtp } from "@/lib/auth/email-otp";
 import { logAuditEvent } from "@/lib/auth/audit";
 
-export async function POST(req: Request) {
+async function handleAccountDelete(req: Request) {
     const session = await auth();
     const userId = session?.user?.id;
     if (!userId) {
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
         );
     }
 
-    let body: { confirm?: string; password?: string; otp?: string };
+    let body: { confirm?: string; password?: string; otp?: string; code?: string };
     try {
         body = await req.json();
     } catch {
@@ -52,14 +52,15 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, message: "Kullanici bulunamadi." }, { status: 404 });
     }
 
+    const otp = body.otp ?? body.code ?? "";
     let verified = false;
     if (user.passwordHash && body.password) {
         verified = await verifyPassword(body.password, user.passwordHash);
-    } else if (body.otp) {
+    } else if (otp) {
         if (user.twoFactorTotpEnabled && user.totpSecretEnc) {
             try {
                 const secret = decryptSecret(user.totpSecretEnc);
-                if (verifyTotp(body.otp, secret)) {
+                if (verifyTotp(otp, secret)) {
                     verified = true;
                 }
             } catch {
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
             }
         }
         if (!verified && user.twoFactorEmailEnabled) {
-            verified = await verifyEmailOtp(userId, body.otp);
+            verified = await verifyEmailOtp(userId, otp);
         }
     } else if (!user.passwordHash && (user.twoFactorTotpEnabled || user.twoFactorEmailEnabled)) {
         const methods: Array<"email" | "totp"> = [];
@@ -101,4 +102,12 @@ export async function POST(req: Request) {
     await prisma.user.delete({ where: { id: userId } });
 
     return NextResponse.json({ ok: true });
+}
+
+export async function POST(req: Request) {
+    return handleAccountDelete(req);
+}
+
+export async function DELETE(req: Request) {
+    return handleAccountDelete(req);
 }

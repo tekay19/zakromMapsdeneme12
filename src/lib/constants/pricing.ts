@@ -8,7 +8,7 @@ export const SUBSCRIPTION_PLANS = [
         description: "Ürünü keşfedin - ücretsiz başlayın.",
         features: [
             "50 Kredi / Ay",
-            "~3 Arama",
+            "~5 Arama",
             "Temel Sonuçlar",
             "Topluluk Desteği",
         ],
@@ -22,7 +22,7 @@ export const SUBSCRIPTION_PLANS = [
         description: "Girişimciler ve küçük projeler için.",
         features: [
             "500 Kredi / Ay",
-            "~33 Arama",
+            "~50 Arama",
             "Sınırsız CSV / Excel Export",
             "30 Gün Arama Geçmişi",
             "Email Desteği",
@@ -37,7 +37,7 @@ export const SUBSCRIPTION_PLANS = [
         description: "Büyüyen ekipler ve ajanslar için.",
         features: [
             "2,500 Kredi / Ay",
-            "~166 Arama",
+            "~250 Arama",
             "Sınırsız Export (Tüm Formatlar)",
             "Email Bulma & Doğrulama",
             "Harita Export (PNG/PDF)",
@@ -53,7 +53,7 @@ export const SUBSCRIPTION_PLANS = [
         description: "Büyük ölçekli veri operasyonları için.",
         features: [
             "7,500 Kredi / Ay",
-            "~500 Arama",
+            "~750 Arama",
             "Sınırsız Export (Tüm Formatlar)",
             "Tam API Erişimi",
             "Özel Hesap Yöneticisi",
@@ -65,12 +65,13 @@ export const SUBSCRIPTION_PLANS = [
 
 export const CREDIT_COSTS = {
     // Arama Maliyetleri
-    SEARCH: 15,            // Derin arama başlatma (grid tarama)
-    PAGINATION: 1,         // Sonraki sayfa yükleme
+    SEARCH: 15,            // İlk derin arama başlatma (viewport + ilk batch)
+    DEEP_PAGE_LOAD: 8,     // "Daha fazla" ile yeni API çağrıları yaparak ek sonuç getirme
+    PAGINATION: 1,         // Cache-only sayfalama (aynı batch içinde)
     RECURSIVE_SPLIT: 1,    // Akıllı tarama: 60 sonuç limitine takılınca hücreyi bölüp yeniden tarama
 
     // İletişim Bilgisi
-    UNLOCK_CONTACT: 3,     // Email/telefon açma (lead başına)
+    UNLOCK_CONTACT: 5,     // Email/telefon açma (lead başına)
 
     // Export Maliyetleri
     EXPORT_ROW: 0,         // CSV/Excel/JSON export (ücretsiz)
@@ -78,13 +79,24 @@ export const CREDIT_COSTS = {
     EXPORT_PNG: 3,         // PNG harita export
 };
 
-// Tier-based overrides for actions where we intentionally want plan-specific pricing.
+// Tier-based overrides: plan-specific pricing differentiation.
+// Business gets discounted rates as a value-add for the highest tier.
 // Keep `CREDIT_COSTS` as defaults; use these maps in business logic when needed.
 export const CREDIT_COSTS_BY_TIER = {
-    // "Daha fazla" (Load more) / pagination cost for deep search and standard paging.
-    // Free is higher to prevent abuse; paid tiers keep it low for smoother UX.
+    SEARCH: {
+        FREE: 15,
+        STARTER: 15,
+        PRO: 12,
+        BUSINESS: 10,
+    },
+    DEEP_PAGE_LOAD: {
+        FREE: 8,
+        STARTER: 8,
+        PRO: 6,
+        BUSINESS: 5,
+    },
     PAGE_LOAD: {
-        FREE: 2,
+        FREE: 1,
         STARTER: 1,
         PRO: 1,
         BUSINESS: 1,

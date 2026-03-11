@@ -1,151 +1,320 @@
-import puppeteer, { Browser, Page } from 'puppeteer';
-import { prisma } from '@/lib/prisma';
+import { createHash } from "crypto";
+import { redis } from "@/lib/redis";
+import { withInflightLimiter } from "@/lib/traffic-control";
+import { getScrapeProvider } from "@/lib/scraper/provider-factory";
+import type { EmailEvidenceMap, ScrapeProvider } from "@/lib/scraper/providers/types";
+import { normalizeFailureCode, type ScrapeFailureCode, type ScrapeStatus } from "@/lib/scraper/status";
+import { logScraperTrace } from "@/lib/scraper/trace";
+import { isSsrfBlockedError, resolveSafeScrapeUrl } from "@/lib/security/ssrf";
 
-// Helper to normalize URLs
-const normalizeUrl = (url: string) => {
-    if (!url.startsWith('http')) return `https://${url}`;
-    return url;
-};
+const DEFAULT_EXTRACT_TIMEOUT_MS = 28_000;
+const DEFAULT_EMPTY_RESULT_CACHE_TTL_SECONDS = 30 * 60;
+const DEFAULT_CACHE_TTL_SECONDS = 2_592_000; // 30 Gün
+const DEFAULT_NON_RETRYABLE_FAILURE_CACHE_TTL_SECONDS = 15 * 60;
+const DEFAULT_RETRYABLE_FAILURE_CACHE_TTL_SECONDS = 90;
+const DEFAULT_DOMAIN_MAX_CONCURRENCY = 2;
+const DEFAULT_GLOBAL_MAX_CONCURRENCY = 30;
+const REQUEST_TIMEOUT_MS = Math.max(
+  5_000,
+  Number(process.env.SCRAPER_REQUEST_TIMEOUT_MS || DEFAULT_EXTRACT_TIMEOUT_MS)
+);
 
-// Regex for extracting emails
-const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-const IGNORE_EMAILS = ['sentry@', 'noreply@', 'admin@', 'info@wix', 'example.com', 'domain.com'];
+export interface ScrapeOutcome {
+  ok: boolean;
+  emails: string[];
+  socials: Record<string, string>;
+  metaTitle?: string;
+  metaDescription?: string;
+  emailEvidence?: EmailEvidenceMap;
+  diagnostics?: Record<string, unknown>;
+  stagesUsed?: string[];
+  stage1DurationMs?: number;
+  stage2DurationMs?: number;
+  costEstimateUsd?: number;
+  provider?: string;
+  pagesVisited: number;
+  durationMs: number;
+  retryable: boolean;
+  failureCode: ScrapeFailureCode | null;
+  failureMessage: string | null;
+  fromCache: boolean;
+  status: ScrapeStatus;
+}
 
-interface ScrapeResult {
-    emails: string[];
-    socials: Record<string, string>;
-    metaTitle?: string;
-    metaDescription?: string;
+function normalizeUrl(input: string): string | null {
+  const raw = (input || "").trim();
+  if (!raw) return null;
+  const withProtocol = raw.startsWith("http://") || raw.startsWith("https://") ? raw : `https://${raw}`;
+  try {
+    const parsed = new URL(withProtocol);
+    if (!parsed.hostname) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function cacheKeyForUrl(url: string): string {
+  const hash = createHash("sha256").update(url).digest("hex");
+  return `extract:result:v3:${hash}`;
+}
+
+function looksLikeDnsFailure(lower: string): boolean {
+  return (
+    lower.includes("getaddrinfo") ||
+    lower.includes("enotfound") ||
+    lower.includes("name or service not known") ||
+    lower.includes("temporary failure in name resolution") ||
+    lower.includes("nodename nor servname provided") ||
+    lower.includes("no address associated with hostname") ||
+    lower.includes("failed to resolve host")
+  );
+}
+
+export function classifyScraperException(
+  error: unknown
+): { code: ScrapeFailureCode; retryable: boolean; message: string } {
+  const message = (error as any)?.message || String(error || "Unknown scraper error");
+  if (isSsrfBlockedError(error) || message.toLowerCase().includes("ssrf blocked")) {
+    return { code: "SSRF_BLOCKED", retryable: false, message };
+  }
+  const lower = message.toLowerCase();
+  if (lower.includes("robots")) {
+    return { code: "ROBOTS_DENIED", retryable: false, message };
+  }
+  if (
+    lower.includes("http 4") ||
+    lower.includes(" 4xx") ||
+    lower.includes("forbidden") ||
+    lower.includes("unauthorized")
+  ) {
+    return { code: "HTTP_4XX", retryable: false, message };
+  }
+  if (lower.includes("abort") || lower.includes("timeout") || lower.includes("timed out")) {
+    return { code: "NETWORK_TIMEOUT", retryable: true, message };
+  }
+  if (looksLikeDnsFailure(lower)) {
+    return { code: "DNS_ERROR", retryable: true, message };
+  }
+  if (lower.includes("invalid url")) {
+    return { code: "INVALID_URL", retryable: false, message };
+  }
+  if (
+    lower.includes("service unavailable") ||
+    lower.includes("connection refused") ||
+    lower.includes("cannot connect to host") ||
+    lower.includes("connect call failed") ||
+    lower.includes("server disconnected")
+  ) {
+    return { code: "SERVICE_UNAVAILABLE", retryable: true, message };
+  }
+  return { code: "UNKNOWN", retryable: true, message };
+}
+
+function buildFailureOutcome(args: {
+  failureCode: ScrapeFailureCode;
+  failureMessage: string;
+  retryable: boolean;
+  durationMs: number;
+  provider?: string;
+  fromCache?: boolean;
+}): ScrapeOutcome {
+  return {
+    ok: false,
+    emails: [],
+    socials: {},
+    metaTitle: "",
+    metaDescription: "",
+    emailEvidence: {},
+    diagnostics: undefined,
+    stagesUsed: [],
+    stage1DurationMs: 0,
+    stage2DurationMs: 0,
+    costEstimateUsd: 0,
+    provider: args.provider,
+    pagesVisited: 0,
+    durationMs: Math.max(0, Math.floor(args.durationMs)),
+    retryable: args.retryable,
+    failureCode: args.failureCode,
+    failureMessage: args.failureMessage,
+    fromCache: Boolean(args.fromCache),
+    status: "FAILED",
+  };
 }
 
 export class Scraper {
-    private browser: Browser | null = null;
+  constructor(private readonly provider: ScrapeProvider = getScrapeProvider()) { }
 
-    async init() {
-        if (!this.browser) {
-            this.browser = await puppeteer.launch({
-                headless: true, // New headless mode
-                args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
-            });
-        }
+  async init() { }
+  async close() { }
+
+  async scrapeWebsite(url: string): Promise<ScrapeOutcome> {
+    const startedAt = Date.now();
+    const normalized = normalizeUrl(url);
+    if (!normalized) {
+      return buildFailureOutcome({
+        failureCode: "INVALID_URL",
+        failureMessage: "URL is invalid.",
+        retryable: false,
+        durationMs: Date.now() - startedAt,
+        provider: this.provider.name,
+      });
+    }
+    const ssrfGuardEnabled = process.env.SCRAPER_SSRF_GUARD_ENABLED !== "false";
+    let safeUrl = normalized;
+    if (ssrfGuardEnabled) {
+      try {
+        safeUrl = await resolveSafeScrapeUrl(normalized, {
+          maxRedirects: 3,
+          timeoutMs: Math.max(1000, Math.min(10000, Math.floor(REQUEST_TIMEOUT_MS / 2))),
+        });
+      } catch (error) {
+        const classified = classifyScraperException(error);
+        return buildFailureOutcome({
+          failureCode: classified.code,
+          failureMessage: classified.message,
+          retryable: classified.retryable,
+          durationMs: Date.now() - startedAt,
+          provider: this.provider.name,
+        });
+      }
     }
 
-    async close() {
-        if (this.browser) {
-            await this.browser.close();
-            this.browser = null;
-        }
-    }
+    const successCacheTtl = Math.max(60, Number(process.env.CRAWL_RESULT_TTL_SECONDS || DEFAULT_CACHE_TTL_SECONDS));
+    const emptyResultCacheTtl = Math.max(
+      60,
+      Number(process.env.SCRAPER_EMPTY_RESULT_CACHE_TTL_SECONDS || DEFAULT_EMPTY_RESULT_CACHE_TTL_SECONDS)
+    );
+    const nonRetryableFailureCacheTtl = Math.max(
+      0,
+      Number(
+        process.env.CRAWL_NON_RETRYABLE_FAILURE_CACHE_TTL_SECONDS ||
+        DEFAULT_NON_RETRYABLE_FAILURE_CACHE_TTL_SECONDS
+      )
+    );
+    const retryableFailureCacheTtl = Math.max(
+      0,
+      Number(
+        process.env.CRAWL_RETRYABLE_FAILURE_CACHE_TTL_SECONDS ||
+        DEFAULT_RETRYABLE_FAILURE_CACHE_TTL_SECONDS
+      )
+    );
+    const cacheKey = cacheKeyForUrl(safeUrl);
 
-    async scrapeWebsite(url: string): Promise<ScrapeResult> {
-        if (!this.browser) await this.init();
-        const page = await this.browser!.newPage();
-
-        // Anti-bot measures
-        await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
-        await page.setViewport({ width: 1366, height: 768 });
-
-        const result: ScrapeResult = {
-            emails: [],
-            socials: {}
+    try {
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as ScrapeOutcome;
+        return {
+          ...parsed,
+          fromCache: true,
+          durationMs: Math.max(parsed.durationMs || 0, 0),
+          status: parsed.ok ? "COMPLETED" : "FAILED",
         };
+      }
+    } catch {
+      // Cache issues should not block scraping.
+    }
 
+    const host = new URL(safeUrl).hostname.toLowerCase();
+    const maxDomainConcurrency = Math.max(
+      1,
+      Number(process.env.SCRAPER_DOMAIN_MAX_CONCURRENCY || DEFAULT_DOMAIN_MAX_CONCURRENCY)
+    );
+    const maxGlobalConcurrency = Math.max(
+      1,
+      Number(process.env.SCRAPER_GLOBAL_MAX_CONCURRENCY || DEFAULT_GLOBAL_MAX_CONCURRENCY)
+    );
+
+    const inflightStartedAt = Date.now();
+    return withInflightLimiter("extract:global:inflight", maxGlobalConcurrency, 120, async () =>
+      withInflightLimiter(`extract:domain:inflight:${host}`, maxDomainConcurrency, 120, async () => {
+        const queueWaitMs = Date.now() - inflightStartedAt;
         try {
-            const targetUrl = normalizeUrl(url);
-            console.log(`[Scraper] Navigating to ${targetUrl}`);
+          const outcome = await this.provider.scrapeWebsite(safeUrl, {
+            timeoutMs: REQUEST_TIMEOUT_MS,
+          });
 
-            // 1. Visit Homepage
-            await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+          const normalizedOutcome: ScrapeOutcome = {
+            ok: outcome.ok,
+            emails: Array.isArray(outcome.emails) ? outcome.emails : [],
+            socials: outcome.socials || {},
+            metaTitle: outcome.metaTitle || "",
+            metaDescription: outcome.metaDescription || "",
+            emailEvidence: outcome.emailEvidence || {},
+            diagnostics: outcome.diagnostics,
+            stagesUsed: Array.isArray(outcome.stagesUsed) ? outcome.stagesUsed : [],
+            stage1DurationMs: Number.isFinite(Number(outcome.stage1DurationMs))
+              ? Math.max(0, Number(outcome.stage1DurationMs))
+              : 0,
+            stage2DurationMs: Number.isFinite(Number(outcome.stage2DurationMs))
+              ? Math.max(0, Number(outcome.stage2DurationMs))
+              : 0,
+            costEstimateUsd: Number.isFinite(Number(outcome.costEstimateUsd))
+              ? Math.max(0, Number(outcome.costEstimateUsd))
+              : 0,
+            provider: this.provider.name,
+            pagesVisited: Math.max(0, Number(outcome.pagesVisited || 0)),
+            durationMs: Math.max(0, Number(outcome.durationMs || Date.now() - startedAt)),
+            retryable: Boolean(outcome.retryable),
+            failureCode: outcome.ok ? null : normalizeFailureCode(outcome.failureCode || "UNKNOWN"),
+            failureMessage: outcome.ok ? null : outcome.failureMessage || "Scrape failed.",
+            fromCache: false,
+            status: outcome.ok ? "COMPLETED" : (outcome.status || "FAILED"),
+          };
 
-            // Extract from Homepage
-            const content = await page.content();
-            this.extractEmails(content, result.emails);
-            await this.extractSocials(page, result.socials); // Extract socials from homepage
+          const cacheTtlForOutcome = normalizedOutcome.ok
+            ? (normalizedOutcome.emails.length > 0 ? successCacheTtl : emptyResultCacheTtl)
+            : normalizedOutcome.retryable
+              ? retryableFailureCacheTtl
+              : nonRetryableFailureCacheTtl;
 
-            result.metaTitle = await page.title();
-
-            // 2. Find "Contact" Page
-            const contactLink = await this.findContactLink(page);
-            if (contactLink) {
-                // Resolve relative links and ignore non-http links (mailto:, tel:, javascript:)
-                let resolvedContactUrl: string | null = null;
-                try {
-                    const trimmed = contactLink.trim();
-                    if (/^(mailto:|tel:|javascript:)/i.test(trimmed)) {
-                        resolvedContactUrl = null;
-                    } else {
-                        resolvedContactUrl = new URL(trimmed, page.url() || targetUrl).toString();
-                    }
-                } catch {
-                    resolvedContactUrl = null;
-                }
-
-                if (!resolvedContactUrl) {
-                    console.log(`[Scraper] Found contact link but could not resolve as URL: ${contactLink}`);
-                } else {
-                    console.log(`[Scraper] Found contact page: ${resolvedContactUrl}`);
-                }
-
-                try {
-                    if (resolvedContactUrl) {
-                        await page.goto(resolvedContactUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
-                    }
-
-                    const contactContent = await page.content();
-                    this.extractEmails(contactContent, result.emails);
-                } catch (e) {
-                    console.warn(`[Scraper] Failed to navigate to contact page: ${e}`);
-                }
+          if (cacheTtlForOutcome > 0) {
+            try {
+              await redis.set(cacheKey, JSON.stringify(normalizedOutcome), "EX", Math.floor(cacheTtlForOutcome));
+            } catch {
+              // Best-effort cache write.
             }
+          }
 
+          logScraperTrace({
+            type: "SCRAPER_OUTCOME",
+            provider: this.provider.name,
+            endpoint: "scrapeWebsite",
+            queueWaitMs,
+            latencyMs: normalizedOutcome.durationMs,
+            data: {
+              ok: normalizedOutcome.ok,
+              failureCode: normalizedOutcome.failureCode,
+              pagesVisited: normalizedOutcome.pagesVisited,
+            },
+          });
+
+          return normalizedOutcome;
         } catch (error) {
-            console.error(`[Scraper] Error processing ${url}:`, error);
-        } finally {
-            await page.close();
+          const classified = classifyScraperException(error);
+          logScraperTrace({
+            type: "SCRAPER_EXCEPTION",
+            provider: this.provider.name,
+            endpoint: "scrapeWebsite",
+            queueWaitMs,
+            data: {
+              failureCode: classified.code,
+              retryable: classified.retryable,
+              message: classified.message,
+            },
+          });
+          return buildFailureOutcome({
+            failureCode: classified.code,
+            failureMessage: classified.message,
+            retryable: classified.retryable,
+            durationMs: Date.now() - startedAt,
+            provider: this.provider.name,
+          });
         }
-
-        // Deduplicate emails
-        result.emails = [...new Set(result.emails)];
-
-        return result;
-    }
-
-    private extractEmails(html: string, targetArray: string[]) {
-        const matches = html.match(EMAIL_REGEX);
-        if (matches) {
-            matches.forEach(email => {
-                const lower = email.toLowerCase();
-                if (!IGNORE_EMAILS.some(ignored => lower.includes(ignored))) {
-                    targetArray.push(lower);
-                }
-            });
-        }
-    }
-
-    private async extractSocials(page: Page, targetSocials: Record<string, string>) {
-        // Simple heuristic for socials
-        const links = await page.$$eval('a', as => as.map(a => a.href));
-        links.forEach(link => {
-            if (link.includes('facebook.com') && !link.includes('sharer')) targetSocials.facebook = link;
-            if (link.includes('instagram.com')) targetSocials.instagram = link;
-            if (link.includes('twitter.com') || link.includes('x.com')) targetSocials.twitter = link;
-            if (link.includes('linkedin.com')) targetSocials.linkedin = link;
-        });
-    }
-
-    private async findContactLink(page: Page): Promise<string | null> {
-        // Look for links containing "contact", "iletisim", "ulasim"
-        const link = await page.evaluate(() => {
-            const anchors = Array.from(document.querySelectorAll('a'));
-            const contactAnchor = anchors.find(a => {
-                const text = (a.textContent || '').toLowerCase();
-                const href = (a.getAttribute('href') || '').toLowerCase();
-                return text.includes('contact') || text.includes('iletişim') || text.includes('ulasim') || href.includes('contact');
-            });
-            return contactAnchor ? contactAnchor.getAttribute('href') : null;
-        });
-        return link;
-    }
+      })
+    );
+  }
 }
 
 export const scraper = new Scraper();

@@ -1,0 +1,145 @@
+#!/usr/bin/expect -f
+# =============================================================================
+# deploy_vps.exp  –  Güvenli, sıralı deploy scripti
+# Düzeltme: Her komut tamamlanmadan sonraki başlatılmıyor (502 Fix)
+# =============================================================================
+
+set timeout -1
+set ip       "89.167.7.159"
+set user     "root"
+set password "210104203Ss."
+set local_file "deploy.tar.gz"
+set remote_dir "/root"
+set app_dir    "/root/zakrom-backend"
+set backup_dir "/root/zakrom-backend_backup_[clock format [clock seconds] -format {%Y%m%d_%H%M%S}]"
+
+# ─────────────────────────────────────────────
+# 1. Arşivi sunucuya yükle
+# ─────────────────────────────────────────────
+puts "\n📦 Arşiv yükleniyor...\n"
+spawn scp -o StrictHostKeyChecking=no $local_file $user@$ip:$remote_dir/
+expect {
+    "password:" { send "$password\r"; exp_continue }
+    eof
+}
+
+# ─────────────────────────────────────────────
+# 2. SSH bağlantısı kur – prompt'u bekle
+# ─────────────────────────────────────────────
+puts "\n🔌 Sunucuya bağlanılıyor...\n"
+spawn ssh -o StrictHostKeyChecking=no $user@$ip
+expect {
+    "password:" { send "$password\r"; exp_continue }
+    "# " { }
+}
+
+# ─────────────────────────────────────────────
+# Bundan sonra her send'den sonra expect "# "
+# ile shell prompt'u BEKLIYORUZ
+# ─────────────────────────────────────────────
+
+# --- Mevcut uygulamayı durdur ---
+puts "\n🛑 Uygulama durduruluyor...\n"
+send "pm2 stop all 2>/dev/null; echo DONE_STOP\r"
+expect "DONE_STOP"
+expect "# "
+
+# --- Yedek al ---
+puts "\n💾 Yedek alınıyor...\n"
+send "mv $app_dir $backup_dir && echo DONE_BACKUP || echo BACKUP_SKIPPED\r"
+expect -re {DONE_BACKUP|BACKUP_SKIPPED}
+expect "# "
+
+# --- Yeni dizini hazırla ---
+send "mkdir -p $app_dir && echo DONE_MKDIR\r"
+expect "DONE_MKDIR"
+expect "# "
+
+# --- Arşivi aç ---
+puts "\n📂 Arşiv açılıyor...\n"
+send "tar -xzf $remote_dir/$local_file -C $app_dir && echo DONE_EXTRACT\r"
+expect "DONE_EXTRACT"
+expect "# "
+
+# --- .env geri yükle ---
+puts "\n🔑 .env kopyalanıyor...\n"
+send "cp $backup_dir/.env $app_dir/.env && echo DONE_ENV || echo ENV_FAILED\r"
+expect -re {DONE_ENV|ENV_FAILED}
+expect "# "
+
+# --- Bağımlılıkları yükle (Linux uyumlu) ---
+puts "\n📦 npm install çalışıyor (5-10 dk sürebilir)...\n"
+set timeout 600
+send "cd $app_dir && npm install --force --no-audit --no-fund && echo DONE_NPM_INSTALL\r"
+expect "DONE_NPM_INSTALL"
+expect "# "
+
+# --- Prisma generate ---
+puts "\n🔧 Prisma client üretiliyor...\n"
+set timeout 120
+send "cd $app_dir && npx --yes prisma generate && echo DONE_PRISMA_GEN\r"
+expect "DONE_PRISMA_GEN"
+expect "# "
+
+# --- Prisma DB push ---
+puts "\n🗄️  Veritabanı şeması güncelleniyor...\n"
+set timeout 120
+send "cd $app_dir && npx --yes prisma db push --accept-data-loss && echo DONE_DB_PUSH\r"
+expect "DONE_DB_PUSH"
+expect "# "
+
+# --- Next.js build (uzun sürer) ---
+puts "\n🏗️  Next.js build başlıyor (10 dk kadar sürebilir)...\n"
+set timeout 900
+send "cd $app_dir && npm run build && echo DONE_BUILD\r"
+expect "DONE_BUILD"
+expect "# "
+
+# --- PM2 ile tüm servisleri başlat ---
+puts "\n🚀 PM2 servisleri başlatılıyor...\n"
+set timeout 60
+
+# Web sunucusu
+send "pm2 start npm --name zakrom-web -- start 2>/dev/null || pm2 restart zakrom-web && echo DONE_WEB\r"
+expect "DONE_WEB"
+expect "# "
+
+# Worker (BullMQ)
+send "pm2 start npm --name zakrom-worker -- run dev:worker 2>/dev/null || pm2 restart zakrom-worker && echo DONE_WORKER\r"
+expect "DONE_WORKER"
+expect "# "
+
+# Python servisi
+send "pm2 start bash --name zakrom-python -- -c 'cd $app_dir && bash start-python.sh' 2>/dev/null || pm2 restart zakrom-python && echo DONE_PYTHON\r"
+expect "DONE_PYTHON"
+expect "# "
+
+# PM2 kaydet
+send "pm2 save && echo DONE_PM2_SAVE\r"
+expect "DONE_PM2_SAVE"
+expect "# "
+
+# --- Temizlik ---
+puts "\n🧹 Geçici dosyalar temizleniyor...\n"
+set timeout 30
+send "rm -f $remote_dir/$local_file && echo DONE_CLEANUP\r"
+expect "DONE_CLEANUP"
+expect "# "
+
+# --- Durum raporu ---
+puts "\n📊 Servis durumları:\n"
+send "pm2 list && echo DONE_LIST\r"
+expect "DONE_LIST"
+expect "# "
+
+send "sleep 3 && netstat -tulnp | grep -E '3001|8000' && echo DONE_PORTS\r"
+expect "DONE_PORTS"
+expect "# "
+
+send "echo '=== DEPLOYMENT TAMAMLANDI ==='\r"
+expect "# "
+
+send "exit\r"
+expect eof
+
+puts "\n✅ Deploy tamamlandı!\n"

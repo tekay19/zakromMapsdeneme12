@@ -1,0 +1,5 @@
+ALTER TABLE "User"
+ADD COLUMN IF NOT EXISTS "apiKeyHash" TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "User_apiKeyHash_key"
+ON "User"("apiKeyHash");

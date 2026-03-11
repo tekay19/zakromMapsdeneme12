@@ -1,7 +1,26 @@
 import { createHash } from "crypto";
 
 export function normalizeSearchInput(value: string) {
-  return (value || "").trim().toLowerCase();
+  const raw = (value || "").trim();
+  if (!raw) return "";
+
+  // Canonical form for cache keys:
+  // 1) Normalize unicode + strip diacritics
+  // 2) Convert punctuation/symbols into spaces
+  // 3) Collapse multiple spaces
+  const withoutDiacritics = raw
+    .replace(/\u0131/g, "i") // dotless i
+    .replace(/\u0130/g, "I") // dotted capital I
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  const sanitized = withoutDiacritics
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+  return sanitized;
 }
 
 function shortHash(value: string) {
@@ -31,4 +50,3 @@ export function buildGlobalDeepListKeys(args: { normalizedCity: string; normaliz
     deepFillLockKey: `lock:deepfill:global:${args.normalizedCity}:${args.normalizedKeyword}`,
   };
 }
-

@@ -5,10 +5,9 @@ import { CreditCard, Zap, BarChart3, ArrowUpRight, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PLANS, SubscriptionTier } from "@/lib/plans";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { createCustomerPortalSession } from "@/app/actions/create-portal";
+import { dashboardCheckoutRequest, dashboardCreditHistoryRequest, dashboardPortalRequest } from "@/app/dashboard/dashboard-api";
 
 import { UsageHistoryTable } from "./UsageHistoryTable";
-import { getCreditHistory } from "@/app/actions/get-credit-history";
 import { useEffect } from "react";
 
 interface BillingTabProps {
@@ -18,22 +17,21 @@ interface BillingTabProps {
 }
 
 export default function BillingTab({ userProfile, history, onUpdate }: BillingTabProps) {
+    const paymentsMockEnabled = process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK === "true";
     const [loadingPortal, setLoadingPortal] = useState(false);
     const [activeTier, setActiveTier] = useState<string>(userProfile?.subscriptionTier || "FREE");
     const [transactions, setTransactions] = useState<any[]>([]);
 
     useEffect(() => {
-        getCreditHistory().then(setTransactions);
+        dashboardCreditHistoryRequest().then(setTransactions).catch(() => setTransactions([]));
     }, []);
 
     const handlePortalRedirect = async () => {
         setLoadingPortal(true);
         try {
-            const res = await createCustomerPortalSession();
+            const res = await dashboardPortalRequest();
             if (res?.url) {
                 window.location.href = res.url;
-            } else if (res?.error) {
-                alert(res.error);
             }
         } catch (error) {
             console.error(error);
@@ -46,8 +44,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
     const handleCheckout = async (tier: string) => {
         if (tier === userProfile?.subscriptionTier) return;
         try {
-            const { createCheckoutSession } = await import("@/app/actions/create-checkout");
-            const { url } = await createCheckoutSession(tier as SubscriptionTier);
+            const { url } = await dashboardCheckoutRequest(tier as SubscriptionTier);
             if (url) window.location.href = url;
         } catch (err: any) {
             alert("Ödeme sayfası hatası: " + err.message);
@@ -59,12 +56,17 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
 
     return (
         <div className="space-y-8">
+            {paymentsMockEnabled && (
+                <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 px-5 py-4 text-sm text-amber-100">
+                    Test modu aktif. Bu ekrandaki plan ve kredi odaklı ödeme akışları gerçek tahsilat yapmaz.
+                </div>
+            )}
             {/* Current Plan & Usage Stats */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Plan Info Card */}
-                <div className="glass-card rounded-3xl p-8 border border-white/10 bg-gradient-to-br from-white/5 to-white/[0.02] relative overflow-hidden">
+                <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-gradient-to-br from-foreground/5 to-white/[0.02] relative overflow-hidden">
                     <div className="absolute top-0 right-0 p-3">
-                        <div className="px-3 py-1 bg-white/10 rounded-full text-[10px] font-bold uppercase tracking-widest text-white/60 border border-white/5">
+                        <div className="px-3 py-1 bg-white dark:bg-white/10 rounded-full text-[10px] font-bold uppercase tracking-widest text-foreground/60 border border-border/30 dark:border-border/5">
                             {isFree ? "Ücretsiz" : "Aktif Plan"}
                         </div>
                     </div>
@@ -73,17 +75,17 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                         <div className="w-12 h-12 rounded-2xl bg-primary/20 flex items-center justify-center text-primary mb-4">
                             <Zap className="w-6 h-6" />
                         </div>
-                        <h3 className="text-2xl font-bold text-white mb-1">{currentPlan.name} Plan</h3>
-                        <p className="text-sm text-white/50">Yenilenme: {userProfile?.subscriptionEndDate ? new Date(userProfile.subscriptionEndDate).toLocaleDateString() : "Süresiz"}</p>
+                        <h3 className="text-2xl font-bold text-foreground mb-1">{currentPlan.name} Plan</h3>
+                        <p className="text-sm text-foreground/70 dark:text-foreground/50">Yenilenme: {userProfile?.subscriptionEndDate ? new Date(userProfile.subscriptionEndDate).toLocaleDateString() : "Süresiz"}</p>
                     </div>
 
                     <div className="space-y-4 mb-8">
                         <div>
-                            <div className="flex justify-between text-xs font-bold text-white/60 mb-2">
+                            <div className="flex justify-between text-xs font-bold text-foreground/60 mb-2">
                                 <span>KREDİ BAKİYESİ</span>
                                 <span>{userProfile?.credits} / {currentPlan.credits}</span>
                             </div>
-                            <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden">
+                            <div className="w-full h-2 bg-white dark:bg-white/5 rounded-full overflow-hidden">
                                 <div
                                     className="h-full bg-primary transition-all duration-1000 ease-out"
                                     style={{ width: `${Math.min((userProfile?.credits / currentPlan.credits) * 100, 100)}%` }}
@@ -96,7 +98,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                         <button
                             onClick={handlePortalRedirect}
                             disabled={loadingPortal}
-                            className="w-full py-3 bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl text-white font-bold text-sm transition-all flex items-center justify-center gap-2"
+                            className="w-full py-3 bg-white dark:bg-white/10 hover:bg-foreground/20 border border-border/40 dark:border-border/10 rounded-xl text-foreground font-bold text-sm transition-all flex items-center justify-center gap-2"
                         >
                             {loadingPortal ? (
                                 <span>Yönlendiriliyor...</span>
@@ -114,13 +116,13 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                 </div>
 
                 {/* Usage Chart */}
-                <div className="lg:col-span-2 glass-card rounded-3xl p-8 border border-white/10 bg-white/5">
+                <div className="lg:col-span-2 glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-white dark:bg-white/5">
                     <div className="flex items-center justify-between mb-6">
                         <div className="flex items-center gap-3">
                             <BarChart3 className="w-5 h-5 text-blue-400" />
-                            <h3 className="text-lg font-bold text-white">Son 30 Günlük Aktivite</h3>
+                            <h3 className="text-lg font-bold text-foreground">Son 30 Günlük Aktivite</h3>
                         </div>
-                        <div className="text-xs text-white/40">Kredi Tüketimi</div>
+                        <div className="text-xs text-foreground/60 dark:text-foreground/40">Kredi Tüketimi</div>
                     </div>
 
                     <div className="h-[200px] w-full">
@@ -147,10 +149,10 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
             </div>
 
             {/* Upgrade Options */}
-            <div className="glass-card rounded-3xl p-8 border border-white/10 bg-white/5">
+            <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-white dark:bg-white/5">
                 <div className="flex items-center gap-3 mb-8">
                     <ArrowUpRight className="w-5 h-5 text-emerald-400" />
-                    <h3 className="text-xl font-bold text-white">Plan Yükselt</h3>
+                    <h3 className="text-xl font-bold text-foreground">Plan Yükselt</h3>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -165,25 +167,25 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                                     "group relative p-6 rounded-2xl border text-left transition-all duration-300 hover:scale-[1.02]",
                                     isActive
                                         ? "bg-primary/10 border-primary ring-1 ring-primary/50 cursor-default"
-                                        : "bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20"
+                                        : "bg-white dark:bg-white/5 border-border/40 dark:border-border/10 hover:bg-gray-50 dark:hover:bg-white/10 hover:border-border/60 dark:hover:border-border/20"
                                 )}
                             >
                                 {isActive && (
                                     <div className="absolute top-4 right-4">
                                         <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
-                                            <Check className="w-3 h-3 text-white" />
+                                            <Check className="w-3 h-3 text-foreground" />
                                         </div>
                                     </div>
                                 )}
-                                <div className="text-xs font-bold uppercase tracking-widest text-white/40 mb-2">{plan.name}</div>
-                                <div className="text-2xl font-black text-white mb-4">{plan.credits} <span className="text-sm font-normal text-white/40">kredi</span></div>
+                                <div className="text-xs font-bold uppercase tracking-widest text-foreground/60 dark:text-foreground/40 mb-2">{plan.name}</div>
+                                <div className="text-2xl font-black text-foreground mb-4">{plan.credits} <span className="text-sm font-normal text-foreground/60 dark:text-foreground/40">kredi</span></div>
 
                                 <div className="space-y-2 mb-6">
-                                    <div className="flex items-center gap-2 text-xs text-white/60">
+                                    <div className="flex items-center gap-2 text-xs text-foreground/60">
                                         <Check className="w-3 h-3 text-emerald-400" />
                                         <span>Tüm özelliklere erişim</span>
                                     </div>
-                                    <div className="flex items-center gap-2 text-xs text-white/60">
+                                    <div className="flex items-center gap-2 text-xs text-foreground/60">
                                         <Check className="w-3 h-3 text-emerald-400" />
                                         <span>7/24 Öncelikli Destek</span>
                                     </div>
@@ -191,7 +193,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
 
                                 <div className={cn(
                                     "w-full py-2 rounded-lg text-xs font-bold text-center transition-colors",
-                                    isActive ? "text-primary bg-primary/10" : "text-white bg-white/10 group-hover:bg-white/20"
+                                    isActive ? "text-primary bg-primary/10" : "text-foreground bg-white dark:bg-white/10 group-hover:bg-foreground/20"
                                 )}>
                                     {isActive ? "Mevcut Plan" : "Seç & Yükselt"}
                                 </div>
@@ -201,14 +203,14 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                 </div>
             </div>
             {/* Transaction History */}
-            <div className="glass-card rounded-3xl p-8 border border-white/10 bg-white/5">
+            <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-white dark:bg-white/5">
                 <div className="flex items-center gap-3 mb-6">
                     <div className="w-10 h-10 rounded-xl bg-purple-500/10 flex items-center justify-center">
                         <BarChart3 className="w-5 h-5 text-purple-400" />
                     </div>
                     <div>
-                        <h3 className="text-xl font-bold text-white">Kredi Hareketleri</h3>
-                        <p className="text-sm text-white/40">Hesabınızdaki son işlemler</p>
+                        <h3 className="text-xl font-bold text-foreground">Kredi Hareketleri</h3>
+                        <p className="text-sm text-foreground/60 dark:text-foreground/40">Hesabınızdaki son işlemler</p>
                     </div>
                 </div>
 

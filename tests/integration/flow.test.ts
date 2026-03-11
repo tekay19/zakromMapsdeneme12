@@ -80,16 +80,27 @@ async function main() {
 
     // Poll DB for status change
     let attempts = 0;
+    const seenStatuses = new Set<string>();
     while (attempts < 60) {
         await new Promise(r => setTimeout(r, 1000));
         const checked = await prisma.place.findUnique({ where: { id: place.id } });
+        if (checked?.scrapeStatus) {
+            seenStatuses.add(checked.scrapeStatus);
+        }
 
         if (checked?.scrapeStatus === 'COMPLETED') {
             console.log(`[Test] validation passed! Status: ${checked.scrapeStatus}`);
             console.log(`[Test] Emails found: ${checked.emails.length}`);
+            console.log(`[Test] Seen statuses: ${Array.from(seenStatuses).join(", ")}`);
 
             if (!checked.emails || checked.emails.length === 0) {
                 console.error('[Test] Expected at least 1 email to be extracted.');
+                await prisma.place.delete({ where: { id: place.id } });
+                await mockSite.close().catch(() => { });
+                process.exit(1);
+            }
+            if (!seenStatuses.has("PROCESSING") && !seenStatuses.has("QUEUED")) {
+                console.error("[Test] Expected at least one PROCESSING/QUEUED status transition.");
                 await prisma.place.delete({ where: { id: place.id } });
                 await mockSite.close().catch(() => { });
                 process.exit(1);

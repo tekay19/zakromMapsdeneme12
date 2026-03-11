@@ -1,8 +1,8 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
-import { PLANS, SubscriptionTier } from "@/lib/plans";
+import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
+import { withTenantTransaction } from "@/lib/db/tenant-context";
 
 export async function getSearchHistory(limit: number = 10) {
     const session = await auth();
@@ -11,22 +11,26 @@ export async function getSearchHistory(limit: number = 10) {
         throw new Error("Oturum açmanız gerekiyor.");
     }
 
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { subscriptionTier: true },
-    });
+    const user = await withTenantTransaction(userId, async (tx) =>
+        tx.user.findUnique({
+            where: { id: userId },
+            select: { subscriptionTier: true },
+        })
+    );
 
-    const tier = (user?.subscriptionTier as SubscriptionTier) || "FREE";
+    const tier = resolveSubscriptionTier(user?.subscriptionTier);
     const plan = PLANS[tier] || PLANS.FREE;
 
     const fromDate = new Date(Date.now() - plan.maxHistoryDays * 24 * 60 * 60 * 1000);
 
-    return await prisma.searchHistory.findMany({
-        where: {
-            userId,
-            createdAt: { gte: fromDate },
-        },
-        orderBy: { createdAt: "desc" },
-        take: Math.min(limit, 50),
-    });
+    return withTenantTransaction(userId, async (tx) =>
+        tx.searchHistory.findMany({
+            where: {
+                userId,
+                createdAt: { gte: fromDate },
+            },
+            orderBy: { createdAt: "desc" },
+            take: Math.min(limit, 50),
+        })
+    );
 }

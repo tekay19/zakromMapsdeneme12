@@ -1,13 +1,7 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
-  provider = "prisma-client-js"
-  engineType = "library"
+  provider      = "prisma-client-js"
   binaryTargets = ["native"]
+  engineType    = "library"
 }
 
 datasource db {
@@ -16,20 +10,19 @@ datasource db {
 }
 
 model Account {
-  id                 String  @id @default(cuid())
-  userId             String
-  type               String
-  provider           String
-  providerAccountId  String
-  refresh_token      String?  @db.Text
-  access_token       String?  @db.Text
-  expires_at         Int?
-  token_type         String?
-  scope              String?
-  id_token           String?  @db.Text
-  session_state      String?
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
   @@index([userId])
@@ -46,104 +39,149 @@ model Session {
 }
 
 model User {
-  id                     String              @id @default(cuid())
-  name                   String?
-  email                  String?             @unique
-  emailVerified          DateTime?
-  passwordHash           String?
-  twoFactorEnabled       Boolean             @default(false)
-  twoFactorEmailEnabled  Boolean             @default(true)
-  twoFactorTotpEnabled   Boolean             @default(false)
-  totpSecretEnc          String?
-  failedLoginCount       Int                 @default(0)
-  lockUntil              DateTime?
-  lastLoginAt            DateTime?
-  lastLoginIp            String?
-  lastLoginUserAgent     String?
-  image                  String?
-  credits                Int                 @default(20)
-  subscriptionTier       String              @default("FREE")
-  apiKeyHash             String?             @unique
-  
-  // Stripe Integration
-  stripeCustomerId       String?             @unique
-  stripeSubscriptionId   String?             @unique
-  stripePriceId          String?
-  stripeCurrentPeriodEnd DateTime?
-
-  createdAt              DateTime            @default(now())
-  updatedAt              DateTime            @updatedAt
-  
-  accounts               Account[]
-  sessions               Session[]
-  transactions           CreditTransaction[]
-  searchHistory          SearchHistory[]
-  leads                  Lead[]
-  twoFactorTokens        TwoFactorToken[]
-  passwordResetTokens    PasswordResetToken[]
+  id                      String                   @id @default(cuid())
+  name                    String?
+  email                   String?                  @unique
+  emailVerified           DateTime?
+  passwordHash            String?
+  twoFactorEnabled        Boolean                  @default(false)
+  twoFactorEmailEnabled   Boolean                  @default(true)
+  twoFactorTotpEnabled    Boolean                  @default(false)
+  totpSecretEnc           String?
+  failedLoginCount        Int                      @default(0)
+  lockUntil               DateTime?
+  lastLoginAt             DateTime?
+  lastLoginIp             String?
+  lastLoginUserAgent      String?
+  image                   String?
+  credits                 Int                      @default(20)
+  subscriptionTier        String                   @default("FREE")
+  stripeCustomerId        String?                  @unique
+  stripeSubscriptionId    String?                  @unique
+  stripePriceId           String?
+  stripeCurrentPeriodEnd  DateTime?
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  apiKeyHash              String?                  @unique
+  banned                  Boolean                  @default(false)
+  bannedAt                DateTime?
+  bannedBy                String?
+  bannedReason            String?
+  jwtValidFrom            DateTime                 @default(now())
+  role                    UserRole                 @default(USER)
+  accounts                Account[]
+  apiKeys                 ApiKey[]
+  auditLogs               AuditLog[]
+  transactions            CreditTransaction[]
+  emailChangeTokens       EmailChangeToken[]
   emailVerificationTokens EmailVerificationToken[]
-  emailChangeTokens      EmailChangeToken[]
-  auditLogs              AuditLog[]
+  leads                   Lead[]
+  passwordResetTokens     PasswordResetToken[]
+  searchHistory           SearchHistory[]
+  searchReports           SearchReport[]
+  sessions                Session[]
+  twoFactorTokens         TwoFactorToken[]
 
   @@index([email])
   @@index([subscriptionTier])
+  @@index([role])
+}
+
+model ApiKey {
+  id              String    @id @default(cuid())
+  userId          String
+  keyHash         String    @unique
+  fingerprint     String
+  scopes          String[]
+  rateLimitPerMin Int       @default(1000)
+  expiresAt       DateTime
+  lastUsedAt      DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
 }
 
 model SearchHistory {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  city      String
-  keyword   String
+  id          String        @id @default(cuid())
+  userId      String
+  city        String
+  keyword     String
   resultCount Int
-  createdAt DateTime @default(now())
+  createdAt   DateTime      @default(now())
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  report      SearchReport?
 
   @@index([userId])
   @@index([createdAt])
 }
 
+model SearchReport {
+  id              String             @id @default(cuid())
+  userId          String
+  searchHistoryId String             @unique
+  status          SearchReportStatus @default(READY)
+  reportVersion   Int                @default(1)
+  snapshot        Json?
+  errorReason     String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  searchHistory   SearchHistory      @relation(fields: [searchHistoryId], references: [id], onDelete: Cascade)
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
 
 model Place {
-  id          String   @id @default(cuid())
-  googleId    String   @unique
-  name        String
-  address     String?
-  phone       String?
-  website     String?
-  rating      Float?
-  userRatingsTotal Int?
-  latitude    Float?
-  longitude   Float?
-  types       String[]
-  
-  // Scraped Data
-  emails      String[]
-  emailScores Json?    // { "email@domain.com": 85, ... } - reliability scores
-  phones      String[]
-  socials     Json?    // { facebook: string, instagram: string, linkedin: string, etc. }
-  scrapeStatus String  @default("PENDING") // PENDING, COMPLETED, FAILED, SKIPPED
+  id                   String    @id @default(cuid())
+  googleId             String    @unique
+  name                 String
+  address              String?
+  phone                String?
+  website              String?
+  rating               Float?
+  userRatingsTotal     Int?
+  latitude             Float?
+  longitude            Float?
+  types                String[]
+  emails               String[]
+  phones               String[]
+  socials              Json?
+  scrapeStatus         String    @default("PENDING")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  emailScores          Json?
+  scrapeAttemptCount   Int       @default(0)
+  scrapeCompletedAt    DateTime?
+  scrapeDurationMs     Int?
+  scrapeFailureCode    String?
+  scrapeFailureMessage String?
+  scrapeLastAttemptAt  DateTime?
+  leads                Lead[]
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  leads       Lead[]
+  @@index([website])
+  @@index([scrapeStatus, scrapeLastAttemptAt])
 }
 
 model Lead {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  placeId   String
-  place     Place    @relation(fields: [placeId], references: [id])
-  status    String   @default("NEW") // NEW, CONTACTED, CONVERTED, CLOSED
-  notes     String?
-  emailUnlocked Boolean @default(false)
+  id              String    @id @default(cuid())
+  userId          String
+  placeId         String
+  status          String    @default("NEW")
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  emailUnlocked   Boolean   @default(false)
   emailUnlockedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  place           Place     @relation(fields: [placeId], references: [id])
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, placeId])
   @@index([userId])
+  @@index([userId, updatedAt])
 }
 
 model VerificationToken {
@@ -155,57 +193,53 @@ model VerificationToken {
 }
 
 model PasswordResetToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  tokenHash String   @unique
+  tokenHash String    @unique
   expires   DateTime
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   usedAt    DateTime?
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expires])
 }
 
 model EmailVerificationToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  tokenHash String   @unique
+  tokenHash String    @unique
   expires   DateTime
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   usedAt    DateTime?
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expires])
 }
 
 model EmailChangeToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
   newEmail  String
-  tokenHash String   @unique
+  tokenHash String    @unique
   expires   DateTime
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   usedAt    DateTime?
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expires])
 }
 
 model TwoFactorToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
   tokenHash String
   expires   DateTime
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
   usedAt    DateTime?
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, tokenHash])
   @@index([userId])
@@ -213,19 +247,23 @@ model TwoFactorToken {
 }
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  userId    String?
-  action    String
-  ip        String?
-  userAgent String?
-  metadata  Json?
-  createdAt DateTime @default(now())
-
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  id                String   @id @default(cuid())
+  userId            String?
+  action            String
+  ip                String?
+  userAgent         String?
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  apiKeyFingerprint String?
+  requestId         String?
+  riskScore         Int?
+  route             String?
+  user              User?    @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([action])
   @@index([createdAt])
+  @@index([requestId])
 }
 
 model SearchCache {
@@ -238,17 +276,59 @@ model SearchCache {
   @@index([expiresAt])
 }
 
+model DeepQueryIndex {
+  id                String   @id @default(cuid())
+  queryKey          String   @unique
+  normalizedCity    String
+  normalizedKeyword String
+  placeIds          Json
+  count             Int
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([normalizedCity, normalizedKeyword])
+  @@index([expiresAt])
+}
+
 model CreditTransaction {
   id          String   @id @default(cuid())
   userId      String
-  user        User     @relation(fields: [userId], references: [id])
   amount      Int
-  type        String   // SEARCH, DEEP_SEARCH, PAGE_LOAD, EXPORT, API_CALL, BONUS, PURCHASE
-  description String?  // Human-readable: "Kadıköy'de kafe araması"
-  metadata    Json?    // { city: "kadıköy", keyword: "kafe", resultCount: 50 }
+  type        String
   createdAt   DateTime @default(now())
+  description String?
+  metadata    Json?
+  user        User     @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([createdAt])
   @@index([type])
+}
+
+model StripeWebhookEvent {
+  id          String    @id @default(cuid())
+  eventId     String    @unique
+  type        String
+  livemode    Boolean
+  payload     Json
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+  lastError   String?
+
+  @@index([type])
+  @@index([receivedAt])
+}
+
+enum UserRole {
+  USER
+  SUPPORT
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum SearchReportStatus {
+  READY
+  SOURCE_EXPIRED
+  FAILED
 }

@@ -1,0 +1,95 @@
+import { requireAdmin, adminErrorResponse, getSuperAdminEmails } from "@/lib/auth/admin-guard";
+import { prisma } from "@/lib/prisma";
+import { logAuditEvent } from "@/lib/auth/audit";
+import { sendAdminAlertEmail } from "@/lib/auth/email";
+
+export async function POST(
+    request: Request,
+    { params }: { params: Promise<{ id: string }> }
+) {
+    try {
+        const admin = await requireAdmin();
+        const { id: targetUserId } = await params;
+
+        const body = await request.json();
+        const { amount, reason } = body;
+
+        if (typeof amount !== "number" || amount === 0) {
+            return Response.json({ error: "Geçerli bir miktar giriniz." }, { status: 400 });
+        }
+
+        if (!reason || typeof reason !== "string" || reason.trim().length < 3) {
+            return Response.json({ error: "Bir sebep belirtmelisiniz (min 3 karakter)." }, { status: 400 });
+        }
+
+        // Check target user exists
+        const targetUser = await prisma.user.findUnique({
+            where: { id: targetUserId },
+            select: { id: true, credits: true, email: true },
+        });
+
+        if (!targetUser) {
+            return Response.json({ error: "Kullanıcı bulunamadı." }, { status: 404 });
+        }
+
+        // Prevent negative balance (if subtracting)
+        if (amount < 0 && targetUser.credits + amount < 0) {
+            return Response.json(
+                { error: `Yetersiz bakiye. Mevcut: ${targetUser.credits}, İstenilen: ${amount}` },
+                { status: 400 }
+            );
+        }
+
+        // Atomic transaction: update credits + create transaction log
+        const [updatedUser] = await prisma.$transaction([
+            prisma.user.update({
+                where: { id: targetUserId },
+                data: { credits: { increment: amount } },
+                select: { credits: true },
+            }),
+            prisma.creditTransaction.create({
+                data: {
+                    userId: targetUserId,
+                    amount,
+                    type: amount > 0 ? "BONUS" : "ADMIN_DEDUCTION",
+                    description: `Admin ayarlaması: ${reason}`,
+                    metadata: {
+                        adminId: admin.userId,
+                        adminEmail: admin.email,
+                        reason: reason.trim(),
+                        previousCredits: targetUser.credits,
+                    },
+                },
+            }),
+        ]);
+
+        // Audit log (non-blocking)
+        void logAuditEvent({
+            userId: admin.userId,
+            action: "ADMIN_CREDIT_ADJUST",
+            metadata: {
+                targetUserId,
+                targetEmail: targetUser.email,
+                amount,
+                reason: reason.trim(),
+                previousCredits: targetUser.credits,
+                newCredits: updatedUser.credits,
+            },
+        });
+
+        // Setup Email Alerts for Super Admins
+        const superAdmins = getSuperAdminEmails();
+        const actionDetails = `Kredi Ayarlaması\nMiktar: ${amount > 0 ? "+" : ""}${amount}\nEski Bakiye: ${targetUser.credits}\nYeni Bakiye: ${updatedUser.credits}\nSebep: ${reason.trim()}`;
+        for (const email of superAdmins) {
+            void sendAdminAlertEmail(email, admin.email ?? admin.userId, targetUser.email || targetUser.id, actionDetails).catch(() => { });
+        }
+
+        return Response.json({
+            success: true,
+            previousCredits: targetUser.credits,
+            newCredits: updatedUser.credits,
+        });
+    } catch (error) {
+        return adminErrorResponse(error);
+    }
+}

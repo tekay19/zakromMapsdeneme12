@@ -1,0 +1,20 @@
+#!/usr/bin/expect -f
+set timeout 10
+set ip "89.167.7.159"
+set user "root"
+set password "210104203Ss."
+
+spawn ssh -o StrictHostKeyChecking=no $user@$ip
+expect {
+    "password:" { send "$password\r"; exp_continue }
+    "# " { }
+}
+
+send "pm2 list\r"
+expect "# "
+
+send "netstat -tulnp | grep 3001\r"
+expect "# "
+
+send "exit\r"
+expect eof

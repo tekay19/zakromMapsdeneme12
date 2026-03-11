@@ -11,8 +11,28 @@
 
 import dns from 'dns';
 import { promisify } from 'util';
+import type { EmailEvidenceMap, EmailEvidenceSource } from "@/lib/scraper/providers/types";
 
-const resolveMx = promisify(dns.resolveMx);
+const resolveMxRaw = promisify(dns.resolveMx);
+
+// In-process MX cache: aynı session içinde aynı domain için DNS tekrar sorgulanmaz.
+// TTL: process ömrü (worker yeniden başlatıldığında temizlenir).
+const mxCache = new Map<string, boolean>();
+
+async function resolveMx(domain: string): Promise<boolean> {
+    if (mxCache.has(domain)) {
+        return mxCache.get(domain)!;
+    }
+    try {
+        const records = await resolveMxRaw(domain);
+        const result = Array.isArray(records) && records.length > 0;
+        mxCache.set(domain, result);
+        return result;
+    } catch {
+        mxCache.set(domain, false);
+        return false;
+    }
+}
 
 // Common free email providers (personal emails)
 const FREE_EMAIL_PROVIDERS = [
@@ -40,6 +60,16 @@ export interface EmailValidationResult {
     status: 'valid' | 'suspicious' | 'invalid';
 }
 
+const SOURCE_WEIGHTS: Record<EmailEvidenceSource, number> = {
+    json_ld: 40,
+    mailto: 35,
+    visible_text: 20,
+    obfuscated_text: 25,
+    cloudflare_cfemail: 25,
+    script_concat: 25,
+    contact_page_bonus: 10,
+};
+
 /**
  * Validate email format using regex
  */
@@ -49,19 +79,13 @@ export function validateEmailFormat(email: string): boolean {
 }
 
 /**
- * Check if domain has MX records (can receive emails)
+ * Check if domain has MX records (can receive emails).
+ * Results cached in-process to avoid duplicate DNS queries for the same domain.
  */
 export async function checkMxRecord(email: string): Promise<boolean> {
-    try {
-        const domain = email.split('@')[1];
-        if (!domain) return false;
-
-        const mxRecords = await resolveMx(domain);
-        return mxRecords && mxRecords.length > 0;
-    } catch (error) {
-        // DNS lookup failed - domain likely doesn't exist
-        return false;
-    }
+    const domain = email.split('@')[1]?.toLowerCase();
+    if (!domain) return false;
+    return resolveMx(domain);
 }
 
 /**
@@ -131,7 +155,8 @@ export function calculateEmailScore(
     hasMxRecord: boolean,
     isBusinessEmail: boolean,
     matchesWebsite: boolean,
-    isSuspicious: boolean
+    isSuspicious: boolean,
+    sourceBonus: number = 0
 ): number {
     let score = 0;
 
@@ -140,8 +165,19 @@ export function calculateEmailScore(
     if (isBusinessEmail) score += 20;
     if (matchesWebsite) score += 25;
     if (!isSuspicious) score += 5;
+    score += Math.max(0, Math.floor(sourceBonus));
 
-    return score;
+    return Math.max(0, Math.min(100, score));
+}
+
+export function calculateSourceEvidenceBonus(sources: EmailEvidenceSource[] | undefined | null): number {
+    if (!Array.isArray(sources) || sources.length === 0) return 0;
+    const unique = new Set<EmailEvidenceSource>(sources);
+    let bonus = 0;
+    for (const source of unique) {
+        bonus += SOURCE_WEIGHTS[source] || 0;
+    }
+    return Math.min(60, bonus);
 }
 
 /**
@@ -156,14 +192,20 @@ export function getEmailStatus(score: number): 'valid' | 'suspicious' | 'invalid
 /**
  * Validate a single email with all checks
  */
-export async function validateEmail(email: string, websiteUrl?: string | null): Promise<EmailValidationResult> {
+export async function validateEmail(
+    email: string,
+    websiteUrl?: string | null,
+    emailEvidence?: EmailEvidenceMap
+): Promise<EmailValidationResult> {
     const isValid = validateEmailFormat(email);
     const hasMx = isValid ? await checkMxRecord(email) : false;
     const isBusiness = isBusinessEmail(email);
     const matchesWeb = matchesWebsiteDomain(email, websiteUrl);
     const suspicious = isSuspiciousEmail(email);
+    const evidenceSources = emailEvidence?.[email.toLowerCase()] || emailEvidence?.[email] || [];
+    const sourceBonus = calculateSourceEvidenceBonus(evidenceSources as EmailEvidenceSource[]);
 
-    const score = calculateEmailScore(isValid, hasMx, isBusiness, matchesWeb, suspicious);
+    const score = calculateEmailScore(isValid, hasMx, isBusiness, matchesWeb, suspicious, sourceBonus);
 
     return {
         email,
@@ -180,9 +222,14 @@ export async function validateEmail(email: string, websiteUrl?: string | null): 
  * Validate multiple emails and return only valid ones
  * Returns emails sorted by score (highest first)
  */
-export async function validateEmails(emails: string[], websiteUrl?: string | null, minScore: number = 50): Promise<EmailValidationResult[]> {
+export async function validateEmails(
+    emails: string[],
+    websiteUrl?: string | null,
+    minScore: number = 50,
+    emailEvidence?: EmailEvidenceMap
+): Promise<EmailValidationResult[]> {
     const results = await Promise.all(
-        emails.map(email => validateEmail(email, websiteUrl))
+        emails.map(email => validateEmail(email, websiteUrl, emailEvidence))
     );
 
     return results
@@ -193,18 +240,20 @@ export async function validateEmails(emails: string[], websiteUrl?: string | nul
 /**
  * Quick validation without async MX check (for batch filtering)
  */
-export function quickValidateEmail(email: string, websiteUrl?: string | null): { score: number; status: 'valid' | 'suspicious' | 'invalid' } {
+export function quickValidateEmail(
+    email: string,
+    websiteUrl?: string | null,
+    emailEvidence?: EmailEvidenceMap
+): { score: number; status: 'valid' | 'suspicious' | 'invalid' } {
     const isValid = validateEmailFormat(email);
     const isBusiness = isBusinessEmail(email);
     const matchesWeb = matchesWebsiteDomain(email, websiteUrl);
     const suspicious = isSuspiciousEmail(email);
+    const evidenceSources = emailEvidence?.[email.toLowerCase()] || emailEvidence?.[email] || [];
+    const sourceBonus = calculateSourceEvidenceBonus(evidenceSources as EmailEvidenceSource[]);
 
-    // Score without MX (max 70)
-    let score = 0;
-    if (isValid) score += 20;
-    if (isBusiness) score += 20;
-    if (matchesWeb) score += 25;
-    if (!suspicious) score += 5;
+    // hasMxRecord=false because this is the quick (sync) path — no DNS lookup
+    const score = calculateEmailScore(isValid, false, isBusiness, matchesWeb, suspicious, sourceBonus);
 
     return {
         score,

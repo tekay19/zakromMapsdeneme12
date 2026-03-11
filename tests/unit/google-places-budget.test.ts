@@ -48,7 +48,7 @@ describe("Google Places budget guards", () => {
 
     await expect(
       googlePlacesGateway.searchText("kebab", { billing: { userId: "u1", tier: "BUSINESS" } })
-    ).rejects.toThrow(/Günlük Google API bütçesi/);
+    ).rejects.toThrow(/Sistem yoğunluğu nedeniyle/);
 
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();

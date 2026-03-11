@@ -1,0 +1,27 @@
+#!/usr/bin/expect -f
+
+set timeout -1
+set ip "89.167.7.159"
+set user "root"
+set password "210104203Ss."
+
+spawn ssh -o StrictHostKeyChecking=no $user@$ip
+expect {
+    "password:" {
+        send "$password\r"
+        exp_continue
+    }
+    "# " {
+        send "echo '--- NGINX CONFIG ---\'\r"
+        send "cat /etc/nginx/sites-enabled/default\r"
+        
+        send "echo '--- NGINX LOGS ---\'\r"
+        send "tail -n 20 /var/log/nginx/error.log\r"
+        
+        send "echo '--- NGINX STATUS ---\'\r"
+        send "systemctl status nginx --no-pager\r"
+
+        send "exit\r"
+    }
+}
+expect eof

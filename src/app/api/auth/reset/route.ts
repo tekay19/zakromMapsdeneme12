@@ -50,6 +50,7 @@ export async function POST(req: Request) {
             where: { id: resetToken.userId },
             data: {
                 passwordHash,
+                jwtValidFrom: new Date(), // Invalidate all existing sessions
             },
         }),
         prisma.passwordResetToken.update({

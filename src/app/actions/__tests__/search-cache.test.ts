@@ -39,6 +39,7 @@ jest.mock('@/lib/prisma', () => {
         },
     };
     // Add transaction mock that passes the client back
+    (mockPrismaClient as any).$executeRaw = jest.fn(async () => undefined);
     (mockPrismaClient as any).$transaction = jest.fn((callback) => callback(mockPrismaClient));
 
     return { prisma: mockPrismaClient };
@@ -105,7 +106,7 @@ describe('Shared Cache Verification', () => {
         (prisma.lead.upsert as jest.Mock).mockResolvedValue({ emailUnlocked: false });
     });
 
-    it('should use the same cache key for different users', async () => {
+    it('IT-SEARCH-001 Cache hit no-credit billing doğruluğu', async () => {
         // First search by User A
         (redis.get as jest.Mock).mockResolvedValue(null); // Cache miss initially
 

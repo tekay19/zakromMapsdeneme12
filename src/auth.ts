@@ -8,6 +8,8 @@ import { verifyPassword } from "@/lib/auth/password";
 import { decryptSecret } from "@/lib/auth/encryption";
 import { verifyTotp } from "@/lib/auth/totp";
 import { verifyEmailOtp } from "@/lib/auth/email-otp";
+import { cookies } from "next/headers";
+import { verifyImpersonationToken, IMPERSONATION_COOKIE_ALIASES } from "@/lib/auth/impersonation";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
     adapter: PrismaAdapter(prisma),
@@ -134,13 +136,29 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         async jwt({ token, user }) {
             if (user) {
                 token.id = user.id;
-                // High load optimization: minimize DB calls
+            }
+            if (token.id) {
                 const dbUser = await prisma.user.findUnique({
-                    where: { id: user.id },
-                    select: { credits: true, subscriptionTier: true }
+                    where: { id: token.id as string },
+                    select: { credits: true, subscriptionTier: true, role: true, banned: true, jwtValidFrom: true }
                 });
-                token.credits = dbUser?.credits || 0;
-                token.subscriptionTier = dbUser?.subscriptionTier || "FREE";
+
+                if (!dbUser) return {};
+
+                if (dbUser.jwtValidFrom && token.iat) {
+                    const validFromSecs = Math.floor(dbUser.jwtValidFrom.getTime() / 1000);
+                    // NextAuth `iat` is slightly behind in ms rounding sometimes, give a 2-second grace period
+                    if ((token.iat as number) < validFromSecs - 2) {
+                        return {}; // Invalidates token
+                    }
+                }
+
+                if (dbUser.banned) return {};
+
+                token.credits = dbUser.credits;
+                token.subscriptionTier = dbUser.subscriptionTier;
+                token.role = dbUser.role;
+                token.banned = dbUser.banned;
             }
             return token;
         },
@@ -149,6 +167,53 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 session.user.id = token.id as string;
                 session.user.credits = token.credits;
                 session.user.subscriptionTier = token.subscriptionTier;
+                session.user.role = token.role || "USER";
+                session.user.banned = token.banned || false;
+
+                // --- Impersonation Check ---
+                try {
+                    const cookieStore = await cookies();
+                    let impTokenStr = null;
+                    for (const alias of IMPERSONATION_COOKIE_ALIASES) {
+                        const cookie = cookieStore.get(alias);
+                        if (cookie?.value) {
+                            impTokenStr = cookie.value;
+                            break;
+                        }
+                    }
+
+                    if (impTokenStr) {
+                        const impPayload = await verifyImpersonationToken(impTokenStr);
+                        if (impPayload && impPayload.sub) {
+                            const targetUser = await prisma.user.findUnique({
+                                where: { id: impPayload.sub },
+                                select: {
+                                    id: true,
+                                    email: true,
+                                    name: true,
+                                    credits: true,
+                                    subscriptionTier: true,
+                                    role: true,
+                                    banned: true,
+                                }
+                            });
+
+                            if (targetUser && !targetUser.banned) {
+                                session.user.id = targetUser.id;
+                                session.user.email = targetUser.email;
+                                session.user.name = targetUser.name;
+                                session.user.credits = targetUser.credits;
+                                session.user.subscriptionTier = targetUser.subscriptionTier;
+                                session.user.role = targetUser.role;
+                                session.user.banned = targetUser.banned;
+                                session.user.isImpersonating = true;
+                                session.user.impersonatedBy = impPayload.impersonatedBy;
+                            }
+                        }
+                    }
+                } catch (error) {
+                    console.error("Impersonation verification failed:", error);
+                }
             }
             return session;
         },

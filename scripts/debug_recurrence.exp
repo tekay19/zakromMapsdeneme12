@@ -1,0 +1,37 @@
+#!/usr/bin/expect -f
+
+set timeout -1
+set ip "89.167.7.159"
+set user "root"
+set password "210104203Ss."
+
+spawn ssh -o StrictHostKeyChecking=no $user@$ip
+expect {
+    "password:" {
+        send "$password\r"
+        exp_continue
+    }
+    "# " {
+        send "echo '--- PM2 STATUS ---\'\r"
+        send "pm2 list\r"
+        
+        send "echo '--- FLUSHING LOGS ---\'\r"
+        send "pm2 flush\r"
+        
+        send "echo '--- RE-PUSHING SCHEMA ---\'\r"
+        send "cd /root/zakrom-backend\r"
+        send "npx prisma db push\r"
+        
+        send "echo '--- CHECKING LIBS ---\'\r"
+        send "dpkg -l | grep libnspr4\r"
+        
+        send "echo '--- RESTARTING ---\'\r"
+        send "pm2 restart zakrom-web\r"
+        
+        send "sleep 5\r"
+        send "echo '--- NEW ERROR LOGS ---\'\r"
+        send "pm2 logs zakrom-web --err --lines 20 --nostream\r"
+        send "exit\r"
+    }
+}
+expect eof

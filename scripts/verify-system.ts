@@ -1,4 +1,4 @@
-import { redis } from './src/lib/redis';
+import { redis } from '../src/lib/redis';
 
 async function verifySystem() {
     console.log('🔍 System Verification Starting...');

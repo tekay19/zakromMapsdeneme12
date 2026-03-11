@@ -1,127 +1,153 @@
-# PazarlamaMaps (ZAKROM PRO)
+# ZAKROM
 
-**PazarlamaMaps**, işletmeleri keşfetmek, analiz etmek ve potansiyel müşteri (lead) listeleri oluşturmak için geliştirilmiş modern bir web uygulamasıdır. Google Maps Places API (New) gücünü kullanarak detaylı işletme verilerine erişim sağlar.
+Zakrom; sehir + anahtar kelime bazli isletme arayan, bulunan kayitlari lead listesine donusturen, e-posta ve sosyal profil gibi bilgileri Python tabanli bir enrichment servisi ile zenginlestiren bir B2B lead toplama uygulamasidir.
 
-## 🚀 Proje Hakkında
+## Guncel Mimari
 
-Bu uygulama, pazarlama profesyonelleri ve satış ekipleri için tasarlanmıştır. Kullanıcılar belirli bir bölgedeki işletmeleri (örneğin "İstanbul'daki spor salonları") arayabilir, bu işletmelerin iletişim bilgilerini, puanlarını ve yorum sayılarını görüntüleyebilir, harita üzerinde yoğunluk analizi yapabilir ve sonuçları Excel/CSV formatında indirebilir.
+- Web uygulamasi: Next.js 16 + React 19 + TypeScript
+- Arka plan isleri: BullMQ worker process
+- Scraper servisi: FastAPI + aiohttp + BeautifulSoup
+- Veritabani: PostgreSQL + Prisma
+- Cache / queue / pub-sub: Redis
+- Public giris: Nginx
+- Kimlik dogrulama: NextAuth v5, credentials-only
+- Odeme modu: Stripe mock mode aktif, canli checkout zorunlu degil
 
-## 🛠 Kullanılan Teknolojiler ve Mimari
+Canli topoloji:
 
-Proje, performans ve ölçeklenebilirlik odaklı modern web teknolojileri ile geliştirilmiştir:
-
-*   **Framework:** [Next.js 14](https://nextjs.org/) (App Directory) - React tabanlı full-stack framework.
-*   **Dil:** [TypeScript](https://www.typescriptlang.org/) - Tip güvenliği ve daha iyi geliştirme deneyimi için.
-*   **Stil:** [Tailwind CSS](https://tailwindcss.com/) - Hızlı ve özelleştirilebilir UI tasarımı.
-*   **API Entegrasyonu:** Google Places API (New) - İşletme verileri için (`places:searchText` endpoint'i kullanıldı).
-*   **Haritalama:** `@vis.gl/react-google-maps` - Google Maps entegrasyonu ve Isı Haritası (Heatmap) görselleştirmesi.
-*   **Grafikler:** `recharts` - Veri analizi ve görselleştirme grafikleri.
-*   **Ülke/Şehir Verisi:** `country-state-city` - Dinamik konum filtreleme.
-*   **İkonlar:** `lucide-react` - Modern ikon seti.
-
-## ✨ Öne Çıkan Özellikler
-
-1.  **Gelişmiş İşletme Arama:**
-    *   Kıta, Ülke, İl ve İlçe bazlı detaylı filtreleme.
-    *   Anahtar kelime ile hedefli arama.
-    *   Sayfalama desteği (Tek seferde ~50-60 sonuç çekebilen akıllı fetch yapısı).
-
-2.  **Veri Tablosu ve Sıralama:**
-    *   İşletme adı, puanı, yorum sayısı ve kategoriye göre sıralanabilir tablo.
-    *   İşletme detaylarına (adres, telefon, web sitesi, çalışma saatleri) hızlı erişim.
-    *   "Açık" veya "Kapalı" durum göstergeleri.
-
-3.  **Görsel Analiz Paneli:**
-    *   **Puan Dağılımı Grafiği:** Bölgedeki kalite seviyesini gösterir.
-    *   **Kalite Matrisi:** Yorum sayısı ile puan arasındaki ilişkiyi analiz eder (Yıldız İşletmeler vs. Düşük Performans).
-    *   **Kategori Dağılımı:** Bölgedeki baskın sektörleri pasta grafikle sunar.
-    *   **Isı Haritası (Heatmap):** İşletmelerin harita üzerindeki yoğunluğunu görselleştirir.
-
-4.  **Arama Geçmişi:**
-    *   Son yapılan aramalar `localStorage` üzerinde tutulur ve sidebar/arama altında listelenir.
-    *   Tek tıkla eski aramalara dönme imkanı.
-
-5.  **Veri İhracı (Export):**
-    *   Filtrelenmiş veya tüm sonuçları `.csv` formatında indirebilme özelliği.
-
-## 📂 Proje Yapısı
-
-```
-/src
-  /app
-    /actions    # Server Actions (API istekleri burada güvenli şekilde yapılır)
-      - search-places.ts  # Google API ile iletişim kuran ana fonksiyon
-    page.tsx    # Ana uygulama sayfası ve navigasyon yapısı
-    layout.tsx  # Genel layout ve font ayarları
-  
-  /components
-    ResultsTable.tsx   # Sonuçların listelendiği ana tablo bileşeni
-    SearchForm.tsx     # Arama formu, filtreler ve geçmiş bileşeni
-    AnalyticsView.tsx  # Grafikler ve analiz paneli
-    AnalyticsMap.tsx   # Isı haritası bileşeni
-    PlaceDetailModal.tsx # İşletme detaylarını gösteren modal
-    
-  /lib
-    utils.ts       # Yardımcı fonksiyonlar (cn, vb.)
-    continents.ts  # Kıta haritalaması için statik veri
+```text
+Internet
+  -> Nginx :80
+  -> Next.js web :3001 (localhost)
+  -> BullMQ worker
+  -> Python scraper :8000 (localhost)
+  -> PostgreSQL :5432 (localhost)
+  -> Redis :6379 (localhost)
 ```
 
-## ⚙️ Kurulum ve Çalıştırma
+## Su Anki Urun Kararlari
 
-### 🪟 Windows Hızlı Kurulum
-Projeyi Windows üzerinde hızlıca ayağa kaldırmak için hazırlanan PowerShell scriptini kullanabilirsiniz.
-*Gereksinimler: Node.js ve Docker Desktop kurulu olmalıdır.*
+- Google OAuth kapali. Faz-1 giris modeli credentials + email tabanli akislar.
+- `trustHost: true` aktif, cunku uygulama su an IP tabanli HTTP ortaminda calisiyor.
+- Python provider tek aktif scraper provider. Legacy crawl akisi kullanilmiyor.
+- Stripe mock mod aktif. Gercek webhook/checkout olmadan urun akisi test edilebilir.
+- Public API acik, ancak Business plan ve API key gerektirir.
 
-1.  Repoyu klonlayın ve dizine gidin.
-2.  PowerShell'de şu komutu çalıştırın:
-    ```powershell
-    .\setup_windows.ps1
-    ```
-    Bu script otomatik olarak:
-    - Bağımlılıkları yükler (`npm install`)
-    - Docker konteynerlerini (Postgres & Redis) başlatır
-    - Veritabanı şemasını oluşturur (`prisma db push`)
-    - Admin kullanıcısını oluşturur
+## Ana Ozellikler
 
-3.  Uygulamayı başlatın:
-    ```bash
-    npm run dev
-    ```
+- Dashboard uzerinden arama
+- Search cache ve arama gecmisi
+- Lead listesi ve unlock akisi
+- Email enrichment
+- Export ve visual export
+- Admin paneli
+- API key yonetimi
+- Audit log ve temel guvenlik katmanlari
 
-### 🍎 Mac/Linux Manuel Kurulum
+## Hizli Gelistirme Kurulumu
 
+### Gereksinimler
 
-1.  Repoyu klonlayın:
-    ```bash
-    git clone https://github.com/tekay19/PazarlamaMaps.git
-    cd PazarlamaMaps
-    ```
-2.  Bağımlılıkları yükleyin:
-    ```bash
-    npm install
-    ```
-3.  Çevresel değişkenleri ayarlayın:
-    *   `.env.local` dosyası oluşturun ve Google Maps API anahtarınızı ekleyin.
-    ```env
-    NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=AIzaSy...
-    GOOGLE_MAPS_API_KEY=AIzaSy...
-    ```
-    *   (Opsiyonel) Ölçekleme ve trafik kontrolü için:
-    ```env
-    GOOGLE_PLACES_MAX_CONCURRENCY=40
-    GOOGLE_PLACES_GLOBAL_RPM=0
-    GOOGLE_PLACES_USER_RPM=0
-    GOOGLE_PLACES_FETCH_TIMEOUT_MS=10000
-    REDIS_URL=redis://localhost:6379
-    ```
-4.  Geliştirme sunucusunu başlatın:
-    ```bash
-    npm run dev
-    ```
+- Node.js 20+
+- PostgreSQL 15+
+- Redis 7+
+- Python 3.10+
 
-## 🚀 Deployment (Vercel)
+### Kurulum
 
-Proje Vercel üzerinde çalışmaya hazırdır. GitHub reponuzu Vercel'e bağlayıp, Environment Variables kısmına API anahtarlarınızı eklemeniz yeterlidir.
+```bash
+npm install
+npx prisma generate
+npx prisma migrate dev
 
----
-*Geliştirici: Semih Tekay | ZAKROM PRO*
+cd python-service
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cd ..
+
+npm run dev
+npm run dev:worker
+```
+
+Python servis ayaga kaldirmak icin:
+
+```bash
+cd python-service
+.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+## Temel Ortam Degiskenleri
+
+Asagidaki degiskenler uygulamanin cekirdek calismasi icin onemlidir:
+
+- `DATABASE_URL`
+- `DATABASE_URL_WEB`
+- `DATABASE_URL_WORKER`
+- `DATABASE_URL_PUBLIC_API`
+- `REDIS_URL`
+- `NEXTAUTH_URL`
+- `AUTH_TRUST_HOST`
+- `APP_URL`
+- `AUTH_SECRET`
+- `TOTP_ENC_KEY`
+- `PYTHON_SERVICE_URL`
+- `SCRAPER_PROVIDER=python`
+- `GOOGLE_PLACES_API_KEY`
+- `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
+- `SMTP_USER`
+- `SMTP_PASS`
+- `SMTP_FROM`
+- `REQUIRE_EMAIL_VERIFICATION`
+- `REQUIRE_2FA`
+- `NEXT_PUBLIC_ENABLE_STRIPE_MOCK`
+
+Referans dosya: [deploy/env/production.env.example](deploy/env/production.env.example)
+
+## Uretim Deploy Ozeti
+
+Sunucuda kullanilan yol ve servis yapisi:
+
+- App dizini: `/opt/zakrom`
+- Production env: `/etc/zakrom/production.env`
+- PM2 prosesleri:
+  - `zakrom-web`
+  - `zakrom-worker`
+  - `zakrom-python`
+- Nginx site dosyasi: `deploy/nginx/zakrom-ip.conf`
+- Bootstrap script: `deploy/vps/bootstrap-ubuntu.sh`
+- Cutover script: `deploy/vps/cutover-ubuntu.sh`
+- SSH hardening script: `deploy/vps/harden-ssh.sh`
+
+## Veritabani Notu
+
+Bu repoda `User` tablosuna sonradan eklenen `apiKeyHash` ve `jwtValidFrom` alanlari icin migration eklendi. Yeni deploylarda `npx prisma migrate deploy` sonrasi gerekirse `npx prisma db push --accept-data-loss --skip-generate` ile schema esitlemesi yapilabilir. Temiz kurulumda once migration, sonra build alinmasi tavsiye edilir.
+
+## Test ve Dogrulama
+
+Kullanisli komutlar:
+
+```bash
+npx tsc -p tsconfig.json --noEmit
+npm run build
+npm run test:unit
+npm run test:integration
+python -m py_compile python-service/main.py
+python -m pytest python-service/test_main_parsers.py -q
+```
+
+## Dokumantasyon
+
+- [docs/GENEL_MIMARI_VE_TEKNIK_DOKUMAN_TR.md](docs/GENEL_MIMARI_VE_TEKNIK_DOKUMAN_TR.md)
+- [docs/01_WEB_API_DOC_TR.md](docs/01_WEB_API_DOC_TR.md)
+- [docs/09_FRONTEND_ENTEGRASYON_DOKUMANI_TR.md](docs/09_FRONTEND_ENTEGRASYON_DOKUMANI_TR.md)
+- [docs/02_DATABASE_SCHEMA_DOC_TR.md](docs/02_DATABASE_SCHEMA_DOC_TR.md)
+- [docs/03_WORKER_QUEUE_DOC_TR.md](docs/03_WORKER_QUEUE_DOC_TR.md)
+- [docs/04_SEARCH_DISCOVERY_DOC_TR.md](docs/04_SEARCH_DISCOVERY_DOC_TR.md)
+- [docs/05_SCRAPER_DOC_TR.md](docs/05_SCRAPER_DOC_TR.md)
+- [docs/06_SECURITY_BILLING_DOC_TR.md](docs/06_SECURITY_BILLING_DOC_TR.md)
+- [docs/07_OPERATION_RUNBOOK_DOC_TR.md](docs/07_OPERATION_RUNBOOK_DOC_TR.md)
+- [docs/08_AUTH_USER_DOC_TR.md](docs/08_AUTH_USER_DOC_TR.md)
+
+## Lisans
+
+Tescilli yazilim. Tum haklari saklidir.

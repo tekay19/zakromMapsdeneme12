@@ -1,0 +1,50 @@
+#!/usr/bin/expect
+
+set timeout 600
+set host "89.167.7.159"
+set user "root"
+set password "210104203Ss."
+set remote_path "/root/zakrom-backend/scripts"
+set local_script "scripts/install_puppeteer_deps.sh"
+
+# 1. SCP the script
+spawn scp $local_script $user@$host:$remote_path/
+expect {
+    "yes/no" {
+        send "yes\r"
+        exp_continue
+    }
+    "password:" {
+        send "$password\r"
+    }
+}
+expect eof
+
+if {[lindex [wait] 3] != 0} {
+    puts "SCP failed"
+    exit 1
+}
+
+# 2. Exec the script via SSH
+spawn ssh $user@$host "cd /root/zakrom-backend && chmod +x scripts/install_puppeteer_deps.sh && ./scripts/install_puppeteer_deps.sh"
+expect {
+    "yes/no" {
+        send "yes\r"
+        exp_continue
+    }
+    "password:" {
+        send "$password\r"
+    }
+}
+
+# Expect successful output
+expect {
+    "Dependencies installed successfully" {
+        puts "SUCCESS: Dependencies installed"
+    }
+    timeout {
+        puts "TIMEOUT: Script took too long"
+        exit 1
+    }
+    eof
+}

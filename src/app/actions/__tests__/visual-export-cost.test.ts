@@ -4,9 +4,13 @@ jest.mock("@/auth", () => ({ auth: jest.fn() }));
 jest.mock("@/lib/queue/visual-export-queue", () => ({
   addVisualExportJob: jest.fn().mockResolvedValue("visual-job-1"),
 }));
+jest.mock("@/lib/queue/worker-health", () => ({
+  assertWorkerOnline: jest.fn().mockResolvedValue(undefined),
+}));
 
 jest.mock("@/lib/prisma", () => {
   const prisma = {
+    $executeRaw: jest.fn(async () => undefined),
     user: {
       findUnique: jest.fn(),
       updateMany: jest.fn(),
@@ -23,6 +27,7 @@ jest.mock("@/lib/prisma", () => {
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { addVisualExportJob } from "@/lib/queue/visual-export-queue";
+import { assertWorkerOnline } from "@/lib/queue/worker-health";
 import { startVisualExport } from "../start-visual-export";
 
 describe("Visual Export Credit Cost", () => {
@@ -31,6 +36,7 @@ describe("Visual Export Credit Cost", () => {
     (auth as any).mockResolvedValue({ user: { id: "u1" } });
     (prisma.creditTransaction.count as any).mockResolvedValue(0);
     (prisma.user.updateMany as any).mockResolvedValue({ count: 1 });
+    (assertWorkerOnline as any).mockResolvedValue(undefined);
   });
 
   it("should decrement credits for PNG export and enqueue job", async () => {
@@ -59,5 +65,17 @@ describe("Visual Export Credit Cost", () => {
       /Yetersiz bakiye/
     );
   });
-});
 
+  it("should fail fast when worker is offline", async () => {
+    (prisma.user.findUnique as any).mockResolvedValue({
+      subscriptionTier: "PRO",
+      credits: 10,
+    });
+    (assertWorkerOnline as any).mockRejectedValue(new Error("Arka plan işlem servisi şu an erişilemiyor."));
+
+    await expect(startVisualExport({ placeIds: ["g1"], format: "png" })).rejects.toThrow(
+      "Arka plan işlem servisi şu an erişilemiyor."
+    );
+    expect(addVisualExportJob).not.toHaveBeenCalled();
+  });
+});

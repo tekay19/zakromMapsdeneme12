@@ -1,9 +1,9 @@
 "use server";
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
 import { PlaceResult } from "@/lib/types";
 import { maskEmail } from "@/lib/masking";
+import { withTenantTransaction } from "@/lib/db/tenant-context";
 
 export async function getLeads(limit: number = 100): Promise<PlaceResult[]> {
     const session = await auth();
@@ -13,18 +13,41 @@ export async function getLeads(limit: number = 100): Promise<PlaceResult[]> {
     const userId = session.user.id;
 
     try {
-        const leads = await prisma.lead.findMany({
-            where: {
-                userId,
-            },
-            include: {
-                place: true
-            },
-            orderBy: {
-                updatedAt: 'desc'
-            },
-            take: Math.min(Math.max(1, limit), 500) // Keep payload bounded
-        });
+        const leads = await withTenantTransaction(userId, async (tx) =>
+            tx.lead.findMany({
+                where: {
+                    userId,
+                },
+                select: {
+                    emailUnlocked: true,
+                    place: {
+                        select: {
+                            googleId: true,
+                            name: true,
+                            address: true,
+                            phone: true,
+                            website: true,
+                            rating: true,
+                            userRatingsTotal: true,
+                            latitude: true,
+                            longitude: true,
+                            types: true,
+                            emails: true,
+                            emailScores: true,
+                            phones: true,
+                            socials: true,
+                            scrapeStatus: true,
+                            scrapeFailureCode: true,
+                            scrapeFailureMessage: true,
+                        },
+                    },
+                },
+                orderBy: {
+                    updatedAt: 'desc'
+                },
+                take: Math.min(Math.max(1, limit), 500) // Keep payload bounded
+            })
+        );
 
         // Map to PlaceResult interface
         return leads.map(lead => {
@@ -36,7 +59,7 @@ export async function getLeads(limit: number = 100): Promise<PlaceResult[]> {
                 place_id: p.googleId,
                 name: p.name,
                 formatted_address: p.address || "",
-                formatted_phone_number: p.phone || undefined,
+                formatted_phone_number: p.phone || (Array.isArray(p.phones) && p.phones.length > 0 ? p.phones[0] : undefined),
                 website: p.website || undefined,
                 rating: p.rating || undefined,
                 user_ratings_total: p.userRatingsTotal || undefined,
@@ -49,7 +72,10 @@ export async function getLeads(limit: number = 100): Promise<PlaceResult[]> {
                 maskedEmails: !emailUnlocked && emailCount > 0 ? emails.slice(0, 1).map(maskEmail) : [],
                 emailCount,
                 emailUnlocked,
+                phones: p.phones || [],
                 scrapeStatus: (p as any).scrapeStatus,
+                scrapeFailureCode: (p as any).scrapeFailureCode || undefined,
+                scrapeFailureMessage: (p as any).scrapeFailureMessage || undefined,
                 socials: p.socials as any || undefined, // Typesafe casting if needed
                 // We might not have photos or extensive details stored in Place yet, 
                 // or we rely on them being optional in PlaceResult
@@ -60,6 +86,6 @@ export async function getLeads(limit: number = 100): Promise<PlaceResult[]> {
         });
     } catch (error) {
         console.error("Failed to fetch leads:", error);
-        return [];
+        throw error;
     }
 }

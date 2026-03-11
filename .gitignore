@@ -42,3 +42,12 @@ next-env.d.ts
 
 /src/generated/prisma
 /logs
+/backups
+/tmp
+/.claude
+/zakrom-release.tar.gz
+/e2e-out.txt
+/jest-out.txt
+/load_test_results.txt
+/logs.txt
+/out.txt

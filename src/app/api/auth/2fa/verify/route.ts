@@ -6,11 +6,12 @@ import { rateLimit } from "@/lib/auth/rate-limit";
 import { isValidEmail, normalizeEmail } from "@/lib/auth/validation";
 import { prisma } from "@/lib/prisma";
 import { logAuditEvent } from "@/lib/auth/audit";
+import { sendLoginAlertEmail } from "@/lib/auth/email";
 
 export async function POST(req: Request) {
     const clientId = getClientId(req);
     const userAgent = getUserAgent(req);
-    const { allowed, retryAfter } = await rateLimit(`2fa:${clientId}`, { limit: 8, windowMs: 60_000 });
+    const { allowed, retryAfter } = await rateLimit(`2fa:${clientId}`, { limit: 5, windowMs: 60_000 });
     if (!allowed) {
         return NextResponse.json(
             { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, message: "Gecersiz kod." }, { status: 400 });
     }
 
-    const emailLimit = await rateLimit(`2fa:email:${email}`, { limit: 6, windowMs: 60_000 });
+    const emailLimit = await rateLimit(`2fa:email:${email}`, { limit: 5, windowMs: 60_000 });
     if (!emailLimit.allowed) {
         return NextResponse.json(
             { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
@@ -47,17 +48,21 @@ export async function POST(req: Request) {
             id: true,
             lastLoginIp: true,
             lastLoginUserAgent: true,
+            role: true,
         },
     });
 
     try {
+        const isAdmin = user?.role === "SUPER_ADMIN";
+        const defaultRedirect = isAdmin ? "/admin" : "/dashboard";
+
         const redirectUrl = await signIn("credentials", {
             email,
             otp: code,
             redirect: false,
-            redirectTo: "/dashboard",
+            redirectTo: defaultRedirect,
         });
-        const redirectValue = typeof redirectUrl === "string" ? redirectUrl : "/dashboard";
+        const redirectValue = typeof redirectUrl === "string" ? redirectUrl : defaultRedirect;
         if (redirectValue.includes("error=")) {
             return NextResponse.json(
                 { ok: false, message: "Kod hatali veya suresi dolmus." },
@@ -83,6 +88,8 @@ export async function POST(req: Request) {
                     userAgent,
                     metadata: { previousIp: user.lastLoginIp },
                 });
+                const timeStr = new Date().toLocaleString("tr-TR");
+                await sendLoginAlertEmail(email, clientId, timeStr).catch(() => { });
             }
             if (user.lastLoginUserAgent && user.lastLoginUserAgent !== userAgent) {
                 await logAuditEvent({

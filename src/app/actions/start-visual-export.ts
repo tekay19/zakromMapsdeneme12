@@ -2,11 +2,13 @@
 
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { PLANS, SubscriptionTier } from "@/lib/plans";
+import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
 import { addVisualExportJob } from "@/lib/queue/visual-export-queue";
 import { CREDIT_COSTS } from "@/lib/constants/pricing";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { getRequestMeta } from "@/lib/auth/request-meta";
+import { assertWorkerOnline } from "@/lib/queue/worker-health";
+import { withTenantTransaction } from "@/lib/db/tenant-context";
 
 export async function startVisualExport(args: { placeIds: string[]; format: "png" | "pdf" }) {
   const session = await auth();
@@ -21,7 +23,7 @@ export async function startVisualExport(args: { placeIds: string[]; format: "png
     select: { subscriptionTier: true, credits: true },
   });
 
-  const tier = (user?.subscriptionTier as SubscriptionTier) || "FREE";
+  const tier = resolveSubscriptionTier(user?.subscriptionTier);
   const plan = PLANS[tier] || PLANS.FREE;
 
   const format = args.format;
@@ -46,13 +48,15 @@ export async function startVisualExport(args: { placeIds: string[]; format: "png
   startOfMonth.setDate(1);
   startOfMonth.setHours(0, 0, 0, 0);
 
-  const usedThisMonth = await prisma.creditTransaction.count({
-    where: {
-      userId,
-      type: "VISUAL_EXPORT",
-      createdAt: { gte: startOfMonth },
-    },
-  });
+  const usedThisMonth = await withTenantTransaction(userId, async (tx) =>
+    tx.creditTransaction.count({
+      where: {
+        userId,
+        type: "VISUAL_EXPORT",
+        createdAt: { gte: startOfMonth },
+      },
+    })
+  );
 
   if (usedThisMonth >= visual.monthlyLimit) {
     throw new Error(`Bu ayki harita export limitine ulaştınız (${usedThisMonth}/${visual.monthlyLimit}).`);
@@ -63,7 +67,9 @@ export async function startVisualExport(args: { placeIds: string[]; format: "png
     throw new Error(`Yetersiz bakiye. Bu işlem için ${cost} kredi gerekiyor.`);
   }
 
-  await prisma.$transaction(async (tx: any) => {
+  await assertWorkerOnline();
+
+  await withTenantTransaction(userId, async (tx: any) => {
     const updated = await tx.user.updateMany({
       where: { id: userId, credits: { gte: cost } },
       data: { credits: { decrement: cost } },

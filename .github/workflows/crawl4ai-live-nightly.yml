@@ -1,0 +1,47 @@
+name: Crawl4AI Live E2E (Nightly)
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  verify-crawl4ai-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Python dependencies
+        run: pip install -r python-service/requirements.txt
+
+      - name: Run Crawl4AI live verification
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ secrets.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY }}
+        run: npm run verify:crawl4ai:live
+
+      - name: Upload Crawl4AI artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawl4ai-live-artifacts
+          path: tmp/e2e-crawl4ai/**
+          if-no-files-found: ignore

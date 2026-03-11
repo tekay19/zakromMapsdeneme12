@@ -1,0 +1,2016 @@
+{
+  "testDate": "2026-03-02 10:28:19",
+  "query": "burger restaurant Berlin",
+  "totalPlaces": 60,
+  "placesWithWebsite": 54,
+  "summary": {
+    "successful": 44,
+    "failed": 10,
+    "withEmail": 31,
+    "withSocials": 30,
+    "totalEmails": 56,
+    "uniqueEmails": 44,
+    "emailFoundRate": 70.45,
+    "totalCostUsd": 0.0,
+    "avgDurationMs": 5330
+  },
+  "results": [
+    {
+      "placeId": "ChIJVbjYF_BRqEcRzNtHjzZlb5w",
+      "name": "Mr.Patty - Bester Burger Berlin",
+      "address": "Kaiser-Friedrich-Straße 51, Berlin",
+      "rating": 4.9,
+      "userRatingsTotal": 397,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://mrpattyburger.de/",
+      "phone": null,
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3140,
+      "pagesVisited": 12,
+      "metaTitle": "Mr.Patty Burger | Best Burger in Berlin Charlottenburg",
+      "error": null
+    },
+    {
+      "placeId": "ChIJ20EYJgJRqEcR88Y3MzXi4Oc",
+      "name": "Pink Burgers",
+      "address": "Alt-Moabit 107, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 519,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.pink.burgers.de/",
+      "phone": "030 64075107",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [],
+      "costEstimateUsd": 0.0,
+      "durationMs": 422,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "DNS_ERROR",
+        "message": "Failed to resolve DNS for http://www.pink.burgers.de/",
+        "retryable": false
+      }
+    },
+    {
+      "placeId": "ChIJGxLgPv9QqEcRMkXmI44cAd4",
+      "name": "Upper Burger Grill",
+      "address": "Rankestraße 3, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 7248,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://upperburgergrill.com/",
+      "phone": "030 55221733",
+      "crawlOk": true,
+      "emails": [
+        "info@upperburgergrill.com",
+        "ot@upperburgergrill.com"
+      ],
+      "socials": {
+        "email": "info@upperburgergrill.com",
+        "instagram": "https://www.instagram.com/upper_burger_grill/",
+        "facebook": "https://www.facebook.com/upperburgergrill"
+      },
+      "emailEvidence": {
+        "info@upperburgergrill.com": [
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ],
+        "ot@upperburgergrill.com": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 1984,
+      "pagesVisited": 3,
+      "metaTitle": "Upper Burger Grill | Berlin :: Homemade Food, Power of Exclusivity, Unique Atmosphere",
+      "error": null
+    },
+    {
+      "placeId": "ChIJdffhICBNqEcRp7Awt6krFRk",
+      "name": "Burger's Dreamland",
+      "address": "Langhansstraße 12, Berlin",
+      "rating": 4.9,
+      "userRatingsTotal": 315,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.burgers-dreamland.de/",
+      "phone": "030 84714462",
+      "crawlOk": true,
+      "emails": [
+        "hello@burgers-dreamland.de"
+      ],
+      "socials": {
+        "phone": "+493084714462",
+        "email": "hello@burgers-dreamland.de"
+      },
+      "emailEvidence": {
+        "hello@burgers-dreamland.de": [
+          "mailto"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 2906,
+      "pagesVisited": 5,
+      "metaTitle": "Eat Big. Dream Big. | Lieferservice | Weißensee | Burger's Dreamland",
+      "error": null
+    },
+    {
+      "placeId": "ChIJV41rTJhRqEcRjQRjuF5UiUM",
+      "name": "Smoky Bite",
+      "address": "Lietzenburger Str. 29, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 1352,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://smokybite.com/",
+      "phone": "030 55490653",
+      "crawlOk": true,
+      "emails": [
+        "info@smokybite.com",
+        "mailbox@datenschutz-berlin.de"
+      ],
+      "socials": {
+        "email": "info@smokybite.com"
+      },
+      "emailEvidence": {
+        "info@smokybite.com": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ],
+        "mailbox@datenschutz-berlin.de": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3078,
+      "pagesVisited": 6,
+      "metaTitle": "Smoky Bite Burger Restaurant | SmokyBite",
+      "error": null
+    },
+    {
+      "placeId": "ChIJGVSgmpxJqEcRnIqrDVMxazY",
+      "name": "SMASH IT! - Burger Restaurant",
+      "address": "Reinbeckstraße 2, Berlin",
+      "rating": 4.9,
+      "userRatingsTotal": 1315,
+      "types": [
+        "meal_takeaway",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.smashitberlin.de/",
+      "phone": "030 89044655",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 889,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "NETWORK_TIMEOUT",
+        "message": "stage1 main fetch failed or timed out",
+        "retryable": true
+      }
+    },
+    {
+      "placeId": "ChIJa3-fr91EqEcRfH1H5K253C0",
+      "name": "House of Burgerz",
+      "address": "Schützenstraße 73, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 1978,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.houseofbrgrz.de/",
+      "phone": "0171 9230677",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [],
+      "costEstimateUsd": 0.0,
+      "durationMs": 531,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "DNS_ERROR",
+        "message": "Failed to resolve DNS for https://www.houseofbrgrz.de/",
+        "retryable": false
+      }
+    },
+    {
+      "placeId": "ChIJ0T_pX15OqEcRreMUSFUQmMw",
+      "name": "BURGER JAM (SMASH BURGERS)",
+      "address": "Boxhagener Str. 29, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 900,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://wolt.com/de/deu/berlin/restaurant/burger-jam",
+      "phone": "030 48813614",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {
+        "phone": "+493048813614",
+        "instagram": "https://instagram.com/woltapp",
+        "facebook": "https://www.facebook.com/woltapp/",
+        "twitter": "https://twitter.com/woltapp",
+        "linkedin": "https://www.linkedin.com/company/wolt-oy/"
+      },
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3250,
+      "pagesVisited": 5,
+      "metaTitle": "Burger Jam | Wolt |  Lieferservice | Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJa64WTwJOqEcR8yA5ZKHtoBA",
+      "name": "Grindhouse Burgers",
+      "address": "Kollwitzstraße 50, Berlin",
+      "rating": 4.5,
+      "userRatingsTotal": 2727,
+      "types": [
+        "meal_delivery",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.grindhouseburgers.de/",
+      "phone": "030 44308353",
+      "crawlOk": true,
+      "emails": [
+        "info@grindhouseburgers.de"
+      ],
+      "socials": {
+        "instagram": "https://www.instagram.com/grindhouseburger/?hl=de",
+        "linkedin": "https://www.linkedin.com/company/custom-burger-company-gmbh/",
+        "facebook": "https://www.facebook.com/grindhouseburgers/?locale=de_DE",
+        "email": "info@grindhouseburgers.de"
+      },
+      "emailEvidence": {
+        "info@grindhouseburgers.de": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 5218,
+      "pagesVisited": 4,
+      "metaTitle": "Grindhouse Burgers",
+      "error": null
+    },
+    {
+      "placeId": "ChIJq_UYjjNRqEcRZaOHWYNGaBw",
+      "name": "Burger Turm",
+      "address": "Alte Potsdamer Str. 7, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 3016,
+      "types": [
+        "bar",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://burgerturm.foodamigos-storefront.com/?utm_source=google_business_profile&utm_medium=button&utm_tracking_link_id=8aff3486-621e-4700-b00f-3621d9914141",
+      "phone": "030 49956625",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 4233,
+      "pagesVisited": 12,
+      "metaTitle": "Burger Turm | Genieße die besten Burger in Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJbzLtEGlOqEcRYfPnkq2qlbg",
+      "name": "rembrandt-burger",
+      "address": "Richard-Sorge-Straße 21, Berlin",
+      "rating": 4.6,
+      "userRatingsTotal": 3726,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.rembrandt-burger.de/?utm_source=google&utm_medium=organic&utm_campaign=gbp&utm_content=website_button",
+      "phone": "030 89997296",
+      "crawlOk": true,
+      "emails": [
+        "info@rembrandt-burger.de"
+      ],
+      "socials": {
+        "email": "info@rembrandt-burger.de",
+        "facebook": "https://www.facebook.com/pages/Rembrandt-Burger/495349663871203"
+      },
+      "emailEvidence": {
+        "info@rembrandt-burger.de": [
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 7452,
+      "pagesVisited": 4,
+      "metaTitle": "rembrandt-burger - Restaurant in Berlin Friedrichshain",
+      "error": null
+    },
+    {
+      "placeId": "ChIJ83Zme6VPqEcRhqwOJNxFplg",
+      "name": "Burgerkette",
+      "address": "Luckauer Str. 17, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 407,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://burgerkette-berlin.eatbu.com/",
+      "phone": "030 45025007",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 859,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "NETWORK_TIMEOUT",
+        "message": "stage1 main fetch failed or timed out",
+        "retryable": true
+      }
+    },
+    {
+      "placeId": "ChIJJ4I9fJhHqEcRuJ0T2P3ecpo",
+      "name": "BigBoy Smash Burger",
+      "address": "Köpenicker Str. 166, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 41,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://speisekartenweb.de/restaurants/berlin/bigboy-smash-burger-276153?utm_source=google_profile&utm_medium=google_profile&utm_campaign=brief_47_07_2025",
+      "phone": "01521 5707783",
+      "crawlOk": true,
+      "emails": [
+        "kontakt@speisekartenweb.de"
+      ],
+      "socials": {
+        "phone": "+49 1521 5707783",
+        "email": "kontakt@speisekartenweb.de"
+      },
+      "emailEvidence": {
+        "kontakt@speisekartenweb.de": [
+          "contact_page_bonus",
+          "mailto"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 2187,
+      "pagesVisited": 13,
+      "metaTitle": "BigBoy Smash Burger Berlin Speisekarte",
+      "error": null
+    },
+    {
+      "placeId": "ChIJX6NeJlZVqEcRd7PAsPUotdQ",
+      "name": "Bloody Burger",
+      "address": "Grußdorfstraße 5-6, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 367,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.bloodyburger.de/",
+      "phone": "030 41471526",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 2483,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "NETWORK_TIMEOUT",
+        "message": "stage1 main fetch failed or timed out",
+        "retryable": true
+      }
+    },
+    {
+      "placeId": "ChIJpTOJnJdRqEcRnCu5HLDPF4c",
+      "name": "Bundes Burger",
+      "address": "Bundesallee 199, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 700,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://bundesburger-berlin.de/",
+      "phone": "01516 6349012",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3139,
+      "pagesVisited": 12,
+      "metaTitle": "BundesBurger | Best Burger in Berlin Wilmersdorf",
+      "error": null
+    },
+    {
+      "placeId": "ChIJt4_6xZNRqEcRpVV3zhnu9m0",
+      "name": "Smash by Hauptstadtburger",
+      "address": "Wittenbergpl., Berlin",
+      "rating": 4.1,
+      "userRatingsTotal": 866,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://smash.berlin/",
+      "phone": "030 21018340",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 969,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "NETWORK_TIMEOUT",
+        "message": "stage1 main fetch failed or timed out",
+        "retryable": true
+      }
+    },
+    {
+      "placeId": "ChIJ2Uh9Bk5OqEcREoy9N1LxImw",
+      "name": "Burgermeister Schlesisches Tor",
+      "address": "U1 Schlesisches Tor, Oberbaumstraße 8, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 16772,
+      "types": [
+        "meal_takeaway",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.burgermeister.com/",
+      "phone": "030 403645331",
+      "crawlOk": true,
+      "emails": [
+        "contact@burgermeister.com",
+        "instagram-account@burgermeister.official",
+        "jobs@burgermeister.com",
+        "mit@vince.gottmann",
+        "t@disq.de"
+      ],
+      "socials": {
+        "instagram": "https://www.instagram.com/burgermeister.official/",
+        "facebook": "https://www.facebook.com/burgermeisterberlin",
+        "twitter": "https://twitter.com/BurgermeisterEU",
+        "linkedin": "https://de.linkedin.com/company/burgermeisterberlin",
+        "email": "contact@burgermeister.com"
+      },
+      "emailEvidence": {
+        "contact@burgermeister.com": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ],
+        "instagram-account@burgermeister.official": [
+          "contact_page_bonus",
+          "obfuscated_text"
+        ],
+        "jobs@burgermeister.com": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ],
+        "mit@vince.gottmann": [
+          "obfuscated_text"
+        ],
+        "t@disq.de": [
+          "obfuscated_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 11671,
+      "pagesVisited": 3,
+      "metaTitle": "Der beste Burger in Berlin, Deutschland - Burgermeister",
+      "error": null
+    },
+    {
+      "placeId": "ChIJwwnp2rdPqEcRRYqsqEDLbdI",
+      "name": "Lily Burger \"Beef & Vegan Grill-Club“",
+      "address": "Schloßstraße 32, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 2710,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.lily-burger.de/",
+      "phone": "015510 548357",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 2093,
+      "pagesVisited": 12,
+      "metaTitle": "Lily Burger \"Beef & Vegan Grill-Club“ | Best Burgers in Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJWWzz48JRqEcRv_kUu2kN6JM",
+      "name": "Peter Pane",
+      "address": "Vorderhaus, Friedrichstraße 101, Berlin",
+      "rating": 4.3,
+      "userRatingsTotal": 10895,
+      "types": [
+        "bar",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://peterpane.de/standorte/berlin/friedrichstrasse/",
+      "phone": "030 20679063",
+      "crawlOk": true,
+      "emails": [
+        "friedrichstrasse@peterpane.de",
+        "info@paniceus.de"
+      ],
+      "socials": {
+        "facebook": "https://www.facebook.com/peter.pane.burgergrill.bar/",
+        "twitter": "https://twitter.com/PeterPaneBurger",
+        "instagram": "https://www.instagram.com/peterpane_burgergrill/",
+        "linkedin": "https://de.linkedin.com/company/peter-pane",
+        "phone": "+49 30 20679063"
+      },
+      "emailEvidence": {
+        "friedrichstrasse@peterpane.de": [
+          "cloudflare_cfemail"
+        ],
+        "info@paniceus.de": [
+          "cloudflare_cfemail",
+          "contact_page_bonus"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 12312,
+      "pagesVisited": 7,
+      "metaTitle": "Standort Details - Peter Pane",
+      "error": null
+    },
+    {
+      "placeId": "ChIJXeJocZZRqEcRwaXDTFsRLb0",
+      "name": "Peter Pane",
+      "address": "Invalidenstraße 53, Berlin",
+      "rating": 4.3,
+      "userRatingsTotal": 5693,
+      "types": [
+        "bar",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://peterpane.de/standorte/berlin/mitte/",
+      "phone": "030 39409301",
+      "crawlOk": true,
+      "emails": [
+        "europaplatz@peterpane.de",
+        "info@paniceus.de"
+      ],
+      "socials": {
+        "facebook": "https://www.facebook.com/peter.pane.burgergrill.bar/",
+        "twitter": "https://twitter.com/PeterPaneBurger",
+        "instagram": "https://www.instagram.com/peterpane_burgergrill/",
+        "linkedin": "https://de.linkedin.com/company/peter-pane",
+        "phone": "+49 30 39409301"
+      },
+      "emailEvidence": {
+        "europaplatz@peterpane.de": [
+          "cloudflare_cfemail"
+        ],
+        "info@paniceus.de": [
+          "cloudflare_cfemail",
+          "contact_page_bonus"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 13921,
+      "pagesVisited": 7,
+      "metaTitle": "Standort Details - Peter Pane",
+      "error": null
+    },
+    {
+      "placeId": "ChIJlYCZhoZaqEcRVGg-Vzwp2p8",
+      "name": "Peter Pane",
+      "address": "Schloßstraße 34-37, Berlin",
+      "rating": 4.3,
+      "userRatingsTotal": 3848,
+      "types": [
+        "bar",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://peterpane.de/standorte/berlin/steglitz/",
+      "phone": "030 76722130",
+      "crawlOk": true,
+      "emails": [
+        "info@paniceus.de",
+        "schloss@peterpane.de"
+      ],
+      "socials": {
+        "facebook": "https://www.facebook.com/peter.pane.burgergrill.bar/",
+        "twitter": "https://twitter.com/PeterPaneBurger",
+        "instagram": "https://www.instagram.com/peterpane_burgergrill/",
+        "linkedin": "https://de.linkedin.com/company/peter-pane",
+        "phone": "+49 30 76722130"
+      },
+      "emailEvidence": {
+        "info@paniceus.de": [
+          "cloudflare_cfemail",
+          "contact_page_bonus"
+        ],
+        "schloss@peterpane.de": [
+          "cloudflare_cfemail"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 15735,
+      "pagesVisited": 7,
+      "metaTitle": "Standort Details - Peter Pane",
+      "error": null
+    },
+    {
+      "placeId": "ChIJRQEnzbgjZUERU_NFE4CLji8",
+      "name": "BURGERAMT",
+      "address": "Krossener Str. 21-22, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 4735,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.burgeramt.com/",
+      "phone": "030 75540001",
+      "crawlOk": true,
+      "emails": [
+        "info@burgeramt.com"
+      ],
+      "socials": {
+        "email": "info@burgeramt.com"
+      },
+      "emailEvidence": {
+        "info@burgeramt.com": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 12125,
+      "pagesVisited": 6,
+      "metaTitle": "BurgerAMT – Liebe besteht zu 3/4 aus Appetit",
+      "error": null
+    },
+    {
+      "placeId": "ChIJM_C1n3NPqEcRaksejKgeIF4",
+      "name": "Peter Pane",
+      "address": "Tamara-Danz-Str. 11, Berlin",
+      "rating": 4.3,
+      "userRatingsTotal": 3861,
+      "types": [
+        "bar",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://peterpane.de/standorte/berlin/friedrichshain/",
+      "phone": "030 27599636",
+      "crawlOk": true,
+      "emails": [
+        "eastside@peterpane.de",
+        "info@paniceus.de"
+      ],
+      "socials": {
+        "facebook": "https://www.facebook.com/peter.pane.burgergrill.bar/",
+        "twitter": "https://twitter.com/PeterPaneBurger",
+        "instagram": "https://www.instagram.com/peterpane_burgergrill/",
+        "linkedin": "https://de.linkedin.com/company/peter-pane",
+        "phone": "+49 30 27599636"
+      },
+      "emailEvidence": {
+        "eastside@peterpane.de": [
+          "cloudflare_cfemail"
+        ],
+        "info@paniceus.de": [
+          "cloudflare_cfemail",
+          "contact_page_bonus"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 10514,
+      "pagesVisited": 7,
+      "metaTitle": "Standort Details - Peter Pane",
+      "error": null
+    },
+    {
+      "placeId": "ChIJrVVKE8xRqEcRzCHYPt0cSUg",
+      "name": "Peter Pane",
+      "address": "Rankestraße 35, Berlin",
+      "rating": 4.4,
+      "userRatingsTotal": 4573,
+      "types": [
+        "bar",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://peterpane.de/standorte/berlin/charlottenburg/",
+      "phone": "030 23624420",
+      "crawlOk": true,
+      "emails": [
+        "info@paniceus.de",
+        "rankestrasse@peterpane.de"
+      ],
+      "socials": {
+        "facebook": "https://www.facebook.com/peter.pane.burgergrill.bar/",
+        "twitter": "https://twitter.com/PeterPaneBurger",
+        "instagram": "https://www.instagram.com/peterpane_burgergrill/",
+        "linkedin": "https://de.linkedin.com/company/peter-pane",
+        "phone": "+49 30 23624420"
+      },
+      "emailEvidence": {
+        "info@paniceus.de": [
+          "cloudflare_cfemail",
+          "contact_page_bonus"
+        ],
+        "rankestrasse@peterpane.de": [
+          "cloudflare_cfemail"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 11092,
+      "pagesVisited": 7,
+      "metaTitle": "Standort Details - Peter Pane",
+      "error": null
+    },
+    {
+      "placeId": "ChIJz2bJ7EFPqEcRveasyy9Yszk",
+      "name": "BANG BOOM BURGER",
+      "address": "Pannierstraße 56, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 726,
+      "types": [
+        "meal_takeaway",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.bangboomburgerberlin.de/",
+      "phone": "030 12373948",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 2093,
+      "pagesVisited": 12,
+      "metaTitle": "BANG BOOM BURGER | Best Burger in Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJzc10kLBPqEcRs9Sl55tktNs",
+      "name": "Berlinburger International",
+      "address": "Pannierstraße 5, Berlin",
+      "rating": 4.4,
+      "userRatingsTotal": 2978,
+      "types": [
+        "meal_takeaway",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://wolt.com/en/deu/berlin/restaurant/bbi-berlinburgerinternational?utm_source=googlemapreserved&utm_campaign=bbi-berlinburgerinternational&utm_content=5f7314d8dd32820cf2c8001d",
+      "phone": "0163 0141038",
+      "crawlOk": true,
+      "emails": [
+        "support@wolt.com"
+      ],
+      "socials": {
+        "phone": "+491604826505",
+        "instagram": "https://www.instagram.com/wolt.deutschland/",
+        "facebook": "https://www.facebook.com/woltdeutschland/",
+        "twitter": "https://twitter.com/woltapp",
+        "linkedin": "https://www.linkedin.com/company/wolt-oy/"
+      },
+      "emailEvidence": {
+        "support@wolt.com": [
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3531,
+      "pagesVisited": 6,
+      "metaTitle": "BBI - BerlinBurgerInternational | Wolt | Delivery | Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJK6sRzwBPqEcRSKKN3fhGGYg",
+      "name": "Burger Inn",
+      "address": "Alexanderpl. 8, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 2491,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.burger-inn-berlin.de/",
+      "phone": "0174 9320775",
+      "crawlOk": true,
+      "emails": [
+        "dpo@citypantry.com",
+        "info@lieferando.de",
+        "privacy-concerns@takeaway.com",
+        "privacy@just-eat.com",
+        "privacy@menulog.com"
+      ],
+      "socials": {
+        "email": "info@lieferando.de"
+      },
+      "emailEvidence": {
+        "dpo@citypantry.com": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "info@lieferando.de": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "privacy-concerns@takeaway.com": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "privacy@just-eat.com": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "privacy@menulog.com": [
+          "contact_page_bonus",
+          "mailto"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 4968,
+      "pagesVisited": 14,
+      "metaTitle": "Burger Inn Alexanderplatz - Essen online bestellen in Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJ07hx2gFSqEcR-H0iMVOy6BI",
+      "name": "Burgerie",
+      "address": "Schönhauser Allee 50, Berlin",
+      "rating": 4.4,
+      "userRatingsTotal": 1301,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.burgerie.com/",
+      "phone": "030 83212440",
+      "crawlOk": true,
+      "emails": [
+        "info@burgerie.com"
+      ],
+      "socials": {
+        "phone": "4930 83212440",
+        "facebook": "https://de-de.facebook.com/burgerie/",
+        "instagram": "https://www.instagram.com/burgerie.official/",
+        "email": "info@burgerie.com"
+      },
+      "emailEvidence": {
+        "info@burgerie.com": [
+          "json_ld",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 1656,
+      "pagesVisited": 3,
+      "metaTitle": "Burger und Steaks vom Lavastein - Burgerie Berlin Prenzlauer Berg",
+      "error": null
+    },
+    {
+      "placeId": "ChIJ-46_ALJRqEcR4MCXEPPlqfM",
+      "name": "Peter Pane",
+      "address": "Neue Promenade 4, Berlin",
+      "rating": 4.4,
+      "userRatingsTotal": 2591,
+      "types": [
+        "bar",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://peterpane.de/standorte/berlin/alexanderplatz/",
+      "phone": "030 28097663",
+      "crawlOk": true,
+      "emails": [
+        "hackeschermarkt@peterpane.de",
+        "info@paniceus.de"
+      ],
+      "socials": {
+        "facebook": "https://www.facebook.com/peter.pane.burgergrill.bar/",
+        "twitter": "https://twitter.com/PeterPaneBurger",
+        "instagram": "https://www.instagram.com/peterpane_burgergrill/",
+        "linkedin": "https://de.linkedin.com/company/peter-pane",
+        "phone": "+49 30 28097663"
+      },
+      "emailEvidence": {
+        "hackeschermarkt@peterpane.de": [
+          "cloudflare_cfemail"
+        ],
+        "info@paniceus.de": [
+          "cloudflare_cfemail",
+          "contact_page_bonus"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 10312,
+      "pagesVisited": 7,
+      "metaTitle": "Standort Details - Peter Pane",
+      "error": null
+    },
+    {
+      "placeId": "ChIJgwXcgOZRqEcRwthRa_0D4YQ",
+      "name": "Shiso Burger Auguststrasse",
+      "address": "Auguststraße 29C, Berlin",
+      "rating": 4.4,
+      "userRatingsTotal": 5566,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.shisoburger.com/",
+      "phone": "030 88944687",
+      "crawlOk": true,
+      "emails": [
+        "info@shisoburger.com"
+      ],
+      "socials": {
+        "instagram": "https://www.instagram.com/shisoburgerberlin/",
+        "linkedin": "https://www.linkedin.com/company/shiso-burger/",
+        "email": "info@shisoburger.com"
+      },
+      "emailEvidence": {
+        "info@shisoburger.com": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3031,
+      "pagesVisited": 8,
+      "metaTitle": "The best of two worlds | Shiso Burger",
+      "error": null
+    },
+    {
+      "placeId": "ChIJgwjePQNSqEcRxuu9_vc_DmE",
+      "name": "The Bird",
+      "address": "Am Falkpl. 5, Berlin",
+      "rating": 4.2,
+      "userRatingsTotal": 5454,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.thebirdinberlin.com/",
+      "phone": "030 20455600",
+      "crawlOk": true,
+      "emails": [
+        "all@once.so",
+        "thebirdreservations@gmail.com"
+      ],
+      "socials": {
+        "phone": "+49 30 51053283",
+        "instagram": "https://www.instagram.com/thebirdberlin/?hl=de",
+        "email": "thebirdreservations@gmail.com",
+        "facebook": "https://www.facebook.com/thebirdinberlin",
+        "twitter": "https://twitter.com/thebirdinberlin"
+      },
+      "emailEvidence": {
+        "all@once.so": [
+          "contact_page_bonus",
+          "obfuscated_text"
+        ],
+        "thebirdreservations@gmail.com": [
+          "json_ld",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3219,
+      "pagesVisited": 4,
+      "metaTitle": "The Bird Prenzlauer Berg | Best Burger in Berlin | The Bird in Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJ831_WuVRqEcRL4jQ48SdtUY",
+      "name": "Burger Joint",
+      "address": "Invalidenstraße 160, Berlin",
+      "rating": 4.3,
+      "userRatingsTotal": 2443,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://wolt.com/de/deu/berlin/restaurant/burger-joint-invalidenstr?srsltid=AfmBOorfUqryPEUUlAWI49X8GOk3iPtzMVrXn92rPhpRlqWS5eCfBV8M",
+      "phone": "030 60052948",
+      "crawlOk": true,
+      "emails": [
+        "support@wolt.com"
+      ],
+      "socials": {
+        "instagram": "https://www.instagram.com/wolt.deutschland/",
+        "facebook": "https://www.facebook.com/woltdeutschland/",
+        "twitter": "https://twitter.com/woltapp",
+        "linkedin": "https://www.linkedin.com/company/wolt-oy/"
+      },
+      "emailEvidence": {
+        "support@wolt.com": [
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3235,
+      "pagesVisited": 6,
+      "metaTitle": "Burger Joint | Wolt |  Lieferservice | Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJkRGgS2lPqEcROaDUvPUdBJE",
+      "name": "DR BURGER NEUKÖLLN",
+      "address": "Flughafenstraße 46, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 686,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://drburger-berlin.de/",
+      "phone": "0173 2348922",
+      "crawlOk": true,
+      "emails": [
+        "support@foodmato.com"
+      ],
+      "socials": {
+        "email": "support@foodmato.com"
+      },
+      "emailEvidence": {
+        "support@foodmato.com": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 4047,
+      "pagesVisited": 2,
+      "metaTitle": "Dr. Burger - Neukölln - Order Online & Reserve Table in Berlin | FoodMato",
+      "error": null
+    },
+    {
+      "placeId": "ChIJiexz27NPqEcRe91_1TORIM8",
+      "name": "Home of Burger",
+      "address": "EG Rechts, Gabriel-Max-Straße 17, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 494,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.grimyhaus.com/",
+      "phone": "030 20839280",
+      "crawlOk": true,
+      "emails": [
+        "info@grimyhaus.com",
+        "info@homeofburger.com"
+      ],
+      "socials": {
+        "instagram": "https://www.instagram.com/homeofburger",
+        "email": "info@homeofburger.com",
+        "twitter": "https://wix.com/?utm_campaign=vir_created_with"
+      },
+      "emailEvidence": {
+        "info@grimyhaus.com": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "info@homeofburger.com": [
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 4688,
+      "pagesVisited": 3,
+      "metaTitle": "Home of Burger: Für jeden Burger ein Zuhause",
+      "error": null
+    },
+    {
+      "placeId": "ChIJAzpn71xPqEcR2aMcUVUth9Q",
+      "name": "Burger Vision Smashburger",
+      "address": "Warschauer Str. 57, Berlin",
+      "rating": 4.5,
+      "userRatingsTotal": 617,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.lieferando.de/speisekarte/vb-warschauer-strasse",
+      "phone": "01521 8368381",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 390,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "NETWORK_TIMEOUT",
+        "message": "stage1 main fetch failed or timed out",
+        "retryable": true
+      }
+    },
+    {
+      "placeId": "ChIJC5UpBkdNqEcRTozX5o3Qylc",
+      "name": "LanghansBurger",
+      "address": "Langhansstraße 30, Berlin",
+      "rating": 4.5,
+      "userRatingsTotal": 409,
+      "types": [
+        "meal_takeaway",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://langhans-burger.de/",
+      "phone": "0176 72176211",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 593,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "NETWORK_TIMEOUT",
+        "message": "stage1 main fetch failed or timed out",
+        "retryable": true
+      }
+    },
+    {
+      "placeId": "ChIJWZtwUH1PqEcRtHFPtyOTJxI",
+      "name": "Burger Pulse",
+      "address": "Ringbahnstraße 75, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 650,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://burgerpulse.de/?utm_source=google_business_profile&utm_medium=button&utm_tracking_link_id=8800b437-5b3c-43ba-814b-0edf27724ca0",
+      "phone": "0176 24626215",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [],
+      "costEstimateUsd": 0.0,
+      "durationMs": 578,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "DNS_ERROR",
+        "message": "Failed to resolve DNS for http://burgerpulse.de/?utm_source=google_business_profile&utm_medium=button&utm_tracking_link_id=8800b437-5b3c-43ba-814b-0edf27724ca0",
+        "retryable": false
+      }
+    },
+    {
+      "placeId": "ChIJn7SPr6dRqEcRzori-OnNLHY",
+      "name": "EXITROOM Burger, Coffee, Waffles & Cocktails",
+      "address": "Wilhelmstraße 92, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 212,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://exitroomburger.de/menu",
+      "phone": "030 544527950",
+      "crawlOk": true,
+      "emails": [
+        "bewerbung@exitroom.de",
+        "info@exitroomburger.de"
+      ],
+      "socials": {
+        "facebook": "https://www.facebook.com/exitroomburger",
+        "instagram": "https://www.instagram.com/exitroomburger/",
+        "email": "info@exitroomburger.de"
+      },
+      "emailEvidence": {
+        "bewerbung@exitroom.de": [
+          "contact_page_bonus",
+          "obfuscated_text"
+        ],
+        "info@exitroomburger.de": [
+          "mailto",
+          "obfuscated_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 9937,
+      "pagesVisited": 7,
+      "metaTitle": "Menu - EXITROOM® Burger Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJWf-vQEZPqEcRcj0bAgdDqTg",
+      "name": "Bear Burger",
+      "address": "Greifswalder Str. 215, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 1285,
+      "types": [
+        "meal_delivery",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://bear-burger.de/",
+      "phone": "030 98424815",
+      "crawlOk": false,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [],
+      "costEstimateUsd": 0.0,
+      "durationMs": 1250,
+      "pagesVisited": 0,
+      "metaTitle": "",
+      "error": {
+        "code": "DNS_ERROR",
+        "message": "Failed to resolve DNS for http://bear-burger.de/",
+        "retryable": false
+      }
+    },
+    {
+      "placeId": "ChIJ5-NDWwpRqEcRhURAbbto0uk",
+      "name": "Wilhelms Burger",
+      "address": "Stromstraße 10B, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 479,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://wilhelmsburger.berlin/",
+      "phone": "030 3942978",
+      "crawlOk": true,
+      "emails": [
+        "info@wilhelmsburger.berlin"
+      ],
+      "socials": {},
+      "emailEvidence": {
+        "info@wilhelmsburger.berlin": [
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 5577,
+      "pagesVisited": 3,
+      "metaTitle": "",
+      "error": null
+    },
+    {
+      "placeId": "ChIJp5qMCQBNqEcRO6K9g8zIJ8g",
+      "name": "East West Burgers",
+      "address": "Berliner Allee 95, Berlin",
+      "rating": 4.9,
+      "userRatingsTotal": 256,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://speisekartenweb.de/restaurants/berlin/east-west-burgers-282816?utm_source=google_profile&utm_medium=google_profile&utm_campaign=admin",
+      "phone": "030 24340955",
+      "crawlOk": true,
+      "emails": [
+        "kontakt@speisekartenweb.de"
+      ],
+      "socials": {
+        "phone": "+49 30 24340955",
+        "email": "kontakt@speisekartenweb.de"
+      },
+      "emailEvidence": {
+        "kontakt@speisekartenweb.de": [
+          "contact_page_bonus",
+          "mailto"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 1796,
+      "pagesVisited": 13,
+      "metaTitle": "East West Burgers Berlin Speisekarte",
+      "error": null
+    },
+    {
+      "placeId": "ChIJUbgY8UVQqEcROVbEa69kzlM",
+      "name": "Burgers Berlin",
+      "address": "Goltzstraße 33, Berlin",
+      "rating": 4.5,
+      "userRatingsTotal": 1068,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://burgersberlin.de/",
+      "phone": "030 23927363",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 5156,
+      "pagesVisited": 3,
+      "metaTitle": "Home - Burgers Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJawqbFZRRqEcRJUvyhhi7818",
+      "name": "Florya's Burger House",
+      "address": "Potsdamer Str. 69, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 374,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.floryasburgerhouse.de/",
+      "phone": "030 2617251",
+      "crawlOk": true,
+      "emails": [
+        "dpo@citypantry.com",
+        "kontakt@guenel-consulting.de",
+        "privacy-concerns@takeaway.com",
+        "privacy@just-eat.com",
+        "privacy@menulog.com"
+      ],
+      "socials": {
+        "email": "kontakt@guenel-consulting.de"
+      },
+      "emailEvidence": {
+        "dpo@citypantry.com": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "kontakt@guenel-consulting.de": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "privacy-concerns@takeaway.com": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "privacy@just-eat.com": [
+          "contact_page_bonus",
+          "mailto"
+        ],
+        "privacy@menulog.com": [
+          "contact_page_bonus",
+          "mailto"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 3953,
+      "pagesVisited": 14,
+      "metaTitle": "Florya's Burger House - Essen online bestellen in Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJ59CSYfNRqEcRQDWcvaFOdyg",
+      "name": "HANS IM GLÜCK - BERLIN Friedrichstraße",
+      "address": "Friedrichstraße 103, Berlin",
+      "rating": 4.6,
+      "userRatingsTotal": 1524,
+      "types": [
+        "night_club",
+        "bar",
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://hansimglueck-burgergrill.de/burger-restaurant/berlin-friedrichstrasse/?utm_source=google&utm_medium=yext&utm_campaign=153",
+      "phone": "030 23329212",
+      "crawlOk": true,
+      "emails": [
+        "friedrichstrasse@hansimglueck.de",
+        "nospam@hansimglueck-burgergrill.de",
+        "nospam@hansimglueck-franchise.de"
+      ],
+      "socials": {
+        "email": "friedrichstrasse@hansimglueck.de",
+        "instagram": "https://www.instagram.com/hans_im_glueck_burgergrill",
+        "facebook": "https://www.facebook.com/hansimglueckburgergrill/",
+        "linkedin": "https://www.linkedin.com/company/hans-im-gl%C3%BCck-franchise-gmbh"
+      },
+      "emailEvidence": {
+        "friedrichstrasse@hansimglueck.de": [
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ],
+        "nospam@hansimglueck-burgergrill.de": [
+          "contact_page_bonus",
+          "obfuscated_text"
+        ],
+        "nospam@hansimglueck-franchise.de": [
+          "contact_page_bonus",
+          "obfuscated_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 4406,
+      "pagesVisited": 6,
+      "metaTitle": "Burger Restaurant - Berlin Friedrichstraße",
+      "error": null
+    },
+    {
+      "placeId": "ChIJsTNnV0NRqEcRrCwlzHe75Vs",
+      "name": "Hüftgold Restaurant Berlin",
+      "address": "Leipziger Pl. 12/13, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 543,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://hueftgold.berlin/",
+      "phone": "0176 83145502",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 1547,
+      "pagesVisited": 1,
+      "metaTitle": "Hüftgold",
+      "error": null
+    },
+    {
+      "placeId": "ChIJn9ezmSdRqEcR_b744BCtPJE",
+      "name": "Manhattan Burger Charlottenburg",
+      "address": "Schloßstraße 39, Berlin",
+      "rating": 4.3,
+      "userRatingsTotal": 1072,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://manhattan-burger.de/",
+      "phone": "030 23908830",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 1483,
+      "pagesVisited": 12,
+      "metaTitle": "Manhattan Burger Barsinghausen & Berlin nur Hier mit 15% Online-Rabatt* bestellen",
+      "error": null
+    },
+    {
+      "placeId": "ChIJjwLPSAhTqEcRp-zuGvXrs0A",
+      "name": "Smack Burger",
+      "address": "Badstraße 66, Berlin",
+      "rating": 4.6,
+      "userRatingsTotal": 1878,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.smackburgers.de/",
+      "phone": "030 30129282",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 24625,
+      "pagesVisited": 2,
+      "metaTitle": "",
+      "error": null
+    },
+    {
+      "placeId": "ChIJCww8UCtRqEcR3SoRwBY006I",
+      "name": "Shiso Burger Alte Schönhauser",
+      "address": "Alte Schönhauser Str. 13, Berlin",
+      "rating": 4.5,
+      "userRatingsTotal": 1394,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.shisoburger.com/",
+      "phone": "030 97005202",
+      "crawlOk": true,
+      "emails": [
+        "info@shisoburger.com"
+      ],
+      "socials": {
+        "instagram": "https://www.instagram.com/shisoburgerberlin/",
+        "linkedin": "https://www.linkedin.com/company/shiso-burger/",
+        "email": "info@shisoburger.com"
+      },
+      "emailEvidence": {
+        "info@shisoburger.com": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 2827,
+      "pagesVisited": 8,
+      "metaTitle": "The best of two worlds | Shiso Burger",
+      "error": null
+    },
+    {
+      "placeId": "ChIJx1ivY-BQqEcRVw28C0LOcoo",
+      "name": "Burgers Berlin",
+      "address": "Pestalozzistraße 25, Berlin",
+      "rating": 4.6,
+      "userRatingsTotal": 1124,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://burgersberlin.shop/",
+      "phone": "030 81895451",
+      "crawlOk": true,
+      "emails": [
+        "burgersberlin.shop@gmail.com"
+      ],
+      "socials": {
+        "facebook": "https://www.facebook.com/257573111108847/",
+        "instagram": "https://www.instagram.com/burgers_berlin/?hl=en"
+      },
+      "emailEvidence": {
+        "burgersberlin.shop@gmail.com": [
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 2609,
+      "pagesVisited": 3,
+      "metaTitle": "Burgers Berlin: Discover Delicious Burgers in the Heart of Berlin",
+      "error": null
+    },
+    {
+      "placeId": "ChIJIXAjcoVTqEcRwoXTxb511kM",
+      "name": "Burger Provinz",
+      "address": "Provinzstraße 111, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 293,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.burger-provinz.de/",
+      "phone": "030 55212217",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 2343,
+      "pagesVisited": 12,
+      "metaTitle": "Burger Provinz | Bester Burger und Pizza in Berlin Reinickendorf",
+      "error": null
+    },
+    {
+      "placeId": "ChIJScSLUs1PqEcROQLYbEPlbSA",
+      "name": "Smack Burger",
+      "address": "Hermannplatz 4, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 60,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://www.smackburgers.de/",
+      "phone": "0174 6519305",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 22843,
+      "pagesVisited": 2,
+      "metaTitle": "",
+      "error": null
+    },
+    {
+      "placeId": "ChIJ13ClVJRPqEcRLWViWbZMFTQ",
+      "name": "BURGER 44",
+      "address": "Karl-Marx-Straße 119, Berlin",
+      "rating": 4.7,
+      "userRatingsTotal": 265,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://www.burger44.de/",
+      "phone": "030 79743143",
+      "crawlOk": true,
+      "emails": [
+        "info@burger44.de"
+      ],
+      "socials": {
+        "instagram": "https://www.instagram.com/burger44berlin/",
+        "email": "info@burger44.de"
+      },
+      "emailEvidence": {
+        "info@burger44.de": [
+          "contact_page_bonus",
+          "mailto",
+          "obfuscated_text",
+          "visible_text"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 6952,
+      "pagesVisited": 2,
+      "metaTitle": "Burger 44 – 100% Handmade – 100% Halal",
+      "error": null
+    },
+    {
+      "placeId": "ChIJr-pLKgBTqEcRwlJErYIKxaQ",
+      "name": "The Mood Burger Prenzlauer Berg",
+      "address": "Schönhauser Allee 125, Berlin",
+      "rating": 4.3,
+      "userRatingsTotal": 111,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "https://themoodburger.com/",
+      "phone": "030 68400841",
+      "crawlOk": true,
+      "emails": [
+        "businesstmb@yahoo.com"
+      ],
+      "socials": {},
+      "emailEvidence": {
+        "businesstmb@yahoo.com": [
+          "cloudflare_cfemail",
+          "contact_page_bonus"
+        ]
+      },
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 9360,
+      "pagesVisited": 7,
+      "metaTitle": "The Mood Burger – Good Food is Good Mood",
+      "error": null
+    },
+    {
+      "placeId": "ChIJl6cgM9ZRqEcRvYlRnmyE8lc",
+      "name": "Burger Turm",
+      "address": "Leipziger Pl. 12, Berlin",
+      "rating": 4.8,
+      "userRatingsTotal": 103,
+      "types": [
+        "restaurant",
+        "food",
+        "point_of_interest",
+        "establishment"
+      ],
+      "website": "http://burgerturm.foodamigos-storefront.com/?utm_source=google_business_profile&utm_medium=button&utm_tracking_link_id=b5c5ad9f-c408-4e9d-8164-b5c871e0bc79",
+      "phone": "030 49956625",
+      "crawlOk": true,
+      "emails": [],
+      "socials": {},
+      "emailEvidence": {},
+      "stagesUsed": [
+        "stage1"
+      ],
+      "costEstimateUsd": 0.0,
+      "durationMs": 6656,
+      "pagesVisited": 12,
+      "metaTitle": "Burger Turm | Genieße die besten Burger in Berlin",
+      "error": null
+    }
+  ]
+}

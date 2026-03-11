@@ -1,0 +1,29 @@
+#!/usr/bin/expect
+
+set timeout 60
+set host "89.167.7.159"
+set user "root"
+set password "210104203Ss."
+
+spawn ssh $user@$host "pm2 restart all && pm2 save"
+expect {
+    "yes/no" {
+        send "yes\r"
+        exp_continue
+    }
+    "password:" {
+        send "$password\r"
+    }
+}
+
+# Expect successful output
+expect {
+    "Use `pm2 save`" {
+        puts "SUCCESS: Services restarted"
+    }
+    timeout {
+        puts "TIMEOUT: Restart took too long"
+        exit 1
+    }
+    eof
+}

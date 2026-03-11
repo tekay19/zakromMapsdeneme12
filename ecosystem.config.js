@@ -1,0 +1,162 @@
+const path = require("path");
+
+const APP_DIR = process.env.APP_DIR || "/opt/zakrom";
+const PYTHON_VENV_DIR = process.env.PYTHON_VENV_DIR || path.join(APP_DIR, "python-service", ".venv");
+const PYTHON_BIN = process.env.PYTHON_BIN || path.join(PYTHON_VENV_DIR, "bin", "python");
+const PYTHON_ENTRY = process.env.PYTHON_ENTRY || "-m uvicorn main:app --host 127.0.0.1 --port 8000";
+
+/**
+ * PM2 Ecosystem Config
+ * Kullanım: pm2 start ecosystem.config.js
+ */
+module.exports = {
+  apps: [
+    // ─────────────────────────────────────────
+    // 1. Next.js Web Sunucusu (port 3001)
+    // ─────────────────────────────────────────
+    {
+      name: "zakrom-web",
+      script: "node_modules/.bin/next",
+      args: "start -H 127.0.0.1 -p 3001",
+      cwd: APP_DIR,
+      instances: 1,
+      autorestart: true,
+      watch: false,
+      max_memory_restart: "1G",
+      env: {
+        NODE_ENV: "production",
+        HOSTNAME: "127.0.0.1",
+        PORT: 3001,
+        DATABASE_RUNTIME_ROLE: "web",
+        DATABASE_URL_WEB: process.env.DATABASE_URL_WEB || process.env.DATABASE_URL,
+        DATABASE_URL_PUBLIC_API: process.env.DATABASE_URL_PUBLIC_API || process.env.DATABASE_URL_WEB || process.env.DATABASE_URL,
+        DATABASE_URL: process.env.DATABASE_URL_WEB || process.env.DATABASE_URL,
+        PUBLIC_API_DB_ROLE_STRICT: "false",
+        DATABASE_ROLE_SEPARATION_ENFORCED: "false",
+        SCRAPER_PROVIDER: "python",
+        PYTHON_SERVICE_URL: process.env.PYTHON_SERVICE_URL || "http://127.0.0.1:8000",
+        NEXTAUTH_URL: process.env.NEXTAUTH_URL || "http://89.167.7.159",
+        APP_URL: process.env.APP_URL || process.env.NEXTAUTH_URL || "http://89.167.7.159",
+        NEXT_PUBLIC_ENABLE_STRIPE_MOCK: process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK || "true",
+        DASHBOARD_SEARCH_SOURCE_DEFAULT: "default",
+        NEXT_PUBLIC_SEARCH_SOURCE_DEFAULT: "default",
+        ALLOW_EXPLORE_PAGINATION: "false",
+        GOOGLE_PLACES_FIELD_PROFILE_DEFAULT: "lite",
+        GOOGLE_PLACES_MAX_CONCURRENCY: 12,
+        GOOGLE_PLACES_FETCH_TIMEOUT_MS: 9000,
+        NEGATIVE_CACHE_ENABLED: "true",
+        DEEP_PREFILL_ADAPTIVE_ENABLED: "true",
+        DEEP_SEARCH_API_BUDGET_CAP: 36,
+        DEEP_SEARCH_PREFILL_PAGES_CAP: 6,
+        MAX_API_CALLS_PER_SEARCH: 48,
+        PRISMA_QUERY_LOG: "false",
+        NEXT_PUBLIC_SEARCH_JOB_POLL_MS: 2500,
+        NEXT_PUBLIC_SEARCH_JOB_POLL_HIDDEN_MS: 8000,
+        NEXT_PUBLIC_UNLOCK_POLL_INTERVAL_MS: 12000,
+        NEXT_PUBLIC_UNLOCK_ENRICH_SYNC_EVERY_POLLS: 12,
+        NEXT_PUBLIC_UNLOCK_SSE_BATCH_MS: 800,
+        NEXT_PUBLIC_WIDE_DISCOVERY_ENABLED: "true",
+        WIDE_DISCOVERY_ENABLED: "true",
+        WIDE_DISCOVERY_CANARY_PERCENT: 10,
+        SECURITY_RLS_ENABLED: "true",
+        API_V1_KEY_SCOPE_ENFORCED: "true",
+        API_V1_REQUIRE_IDEMPOTENCY: "true",
+        API_V1_REQUIRED_SCOPE: "search:read",
+        SSE_GUARD_ENABLED: "true",
+        SSE_MAX_CONNECTIONS_PER_USER: 3,
+        SSE_IDLE_TIMEOUT_MS: 120000,
+        SCRAPER_SSRF_GUARD_ENABLED: "true",
+        SECURITY_CSP_NONCE_ENABLED: "true",
+        SECURITY_CSP_REPORT_ONLY: "true",
+        SECURITY_RUNTIME_TAMPER_GUARD_ENABLED: "true",
+        RUNTIME_TAMPER_API_CALLS_P95_THRESHOLD: 60,
+        RUNTIME_TAMPER_DEEP_PREFILL_5M_THRESHOLD: 120,
+        RUNTIME_TAMPER_RETRY_WASTE_THRESHOLD: 0.15,
+        RUNTIME_TAMPER_FAIL_CLOSE: "false",
+      },
+      error_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-web-error.log") : "/home/deploy/.pm2/logs/zakrom-web-error.log",
+      out_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-web-out.log") : "/home/deploy/.pm2/logs/zakrom-web-out.log",
+      log_date_format: "YYYY-MM-DD HH:mm:ss",
+    },
+
+    // ─────────────────────────────────────────
+    // 2. BullMQ Worker (search + enrichment + export)
+    // ─────────────────────────────────────────
+    {
+      name: "zakrom-worker",
+      script: "node_modules/.bin/tsx",
+      args: "scripts/start-worker.ts",
+      cwd: APP_DIR,
+      instances: 2,
+      autorestart: true,
+      watch: false,
+      max_memory_restart: "512M",
+      env: {
+        NODE_ENV: "production",
+        DATABASE_RUNTIME_ROLE: "worker",
+        DATABASE_URL_WORKER: process.env.DATABASE_URL_WORKER || process.env.DATABASE_URL,
+        DATABASE_URL: process.env.DATABASE_URL_WORKER || process.env.DATABASE_URL,
+        DATABASE_ROLE_SEPARATION_ENFORCED: "false",
+        SCRAPER_PROVIDER: "python",
+        PYTHON_SERVICE_URL: process.env.PYTHON_SERVICE_URL || "http://127.0.0.1:8000",
+        NEXTAUTH_URL: process.env.NEXTAUTH_URL || "http://89.167.7.159",
+        APP_URL: process.env.APP_URL || process.env.NEXTAUTH_URL || "http://89.167.7.159",
+        NEXT_PUBLIC_ENABLE_STRIPE_MOCK: process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK || "true",
+        SCRAPER_REQUEST_TIMEOUT_MS: 28000,
+        ALLOW_EXPLORE_PAGINATION: "false",
+        GOOGLE_PLACES_FIELD_PROFILE_DEFAULT: "lite",
+        GOOGLE_PLACES_MAX_CONCURRENCY: 12,
+        GOOGLE_PLACES_FETCH_TIMEOUT_MS: 9000,
+        NEGATIVE_CACHE_ENABLED: "true",
+        DEEP_PREFILL_ADAPTIVE_ENABLED: "true",
+        DEEP_SEARCH_API_BUDGET_CAP: 36,
+        DEEP_SEARCH_PREFILL_PAGES_CAP: 6,
+        MAX_API_CALLS_PER_SEARCH: 48,
+        PRISMA_QUERY_LOG: "false",
+        SCRAPER_DOMAIN_MAX_CONCURRENCY: 2,
+        SCRAPER_GLOBAL_MAX_CONCURRENCY: 60,
+        ENRICHMENT_WORKER_CONCURRENCY: 8,
+        ENRICHMENT_WORKER_MAX_CONCURRENCY: 16,
+        INFLIGHT_LIMITER_WAIT_TIMEOUT_MS: 4000,
+        INFLIGHT_LIMITER_POLL_MS: 50,
+        WIDE_DISCOVERY_ENABLED: "true",
+        WIDE_DISCOVERY_CANARY_PERCENT: 10,
+        WIDE_DISCOVERY_ALLOWED_TIERS: "PRO,BUSINESS",
+        WIDE_DISCOVERY_MAX_DISTRICTS: 8,
+        WIDE_DISCOVERY_TARGET_UNIQUE: 250,
+        WIDE_DISCOVERY_CREDIT_CAP_PRO: 72,
+        WIDE_DISCOVERY_CREDIT_CAP_BUSINESS: 100,
+        SECURITY_RLS_ENABLED: "true",
+        SCRAPER_SSRF_GUARD_ENABLED: "true",
+        SECURITY_RUNTIME_TAMPER_GUARD_ENABLED: "true",
+        RUNTIME_TAMPER_API_CALLS_P95_THRESHOLD: 60,
+        RUNTIME_TAMPER_DEEP_PREFILL_5M_THRESHOLD: 120,
+        RUNTIME_TAMPER_RETRY_WASTE_THRESHOLD: 0.15,
+        RUNTIME_TAMPER_FAIL_CLOSE: "false",
+      },
+      error_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-worker-error.log") : "/home/deploy/.pm2/logs/zakrom-worker-error.log",
+      out_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-worker-out.log") : "/home/deploy/.pm2/logs/zakrom-worker-out.log",
+      log_date_format: "YYYY-MM-DD HH:mm:ss",
+    },
+
+    // ─────────────────────────────────────────
+    // 3. Python Servis (Zakrom e-posta scraper + Maps tarayıcı, port 8000)
+    // ─────────────────────────────────────────
+    {
+      name: "zakrom-python",
+      script: PYTHON_BIN,
+      args: PYTHON_ENTRY,
+      cwd: path.join(APP_DIR, "python-service"),
+      instances: 1,
+      autorestart: true,
+      watch: false,
+      max_memory_restart: "512M",
+      env: {
+        PYTHONUNBUFFERED: "1",
+      },
+      error_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-python-error.log") : "/home/deploy/.pm2/logs/zakrom-python-error.log",
+      out_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-python-out.log") : "/home/deploy/.pm2/logs/zakrom-python-out.log",
+      log_date_format: "YYYY-MM-DD HH:mm:ss",
+    },
+  ],
+};

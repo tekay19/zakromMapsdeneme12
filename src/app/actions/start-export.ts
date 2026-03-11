@@ -2,14 +2,16 @@
 
 import { auth } from "@/auth";
 import { addExportJob } from "@/lib/queue/export-queue";
-import { PLANS, SubscriptionTier } from "@/lib/plans";
+import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { getRequestMeta } from "@/lib/auth/request-meta";
+import { assertWorkerOnline } from "@/lib/queue/worker-health";
+import { withTenantTransaction } from "@/lib/db/tenant-context";
 
 const EXPORT_COST_PER_ROW = 0; // CSV/Excel/JSON export ücretsiz (rakiplerle rekabet)
-const EMAIL_UNLOCK_COST_PER_PLACE = 3;
+const EMAIL_UNLOCK_COST_PER_PLACE = 5; // pricing.ts UNLOCK_CONTACT ile senkron
 
 export async function startExport(args: {
     placeIds: string[];
@@ -20,8 +22,10 @@ export async function startExport(args: {
     if (!session?.user?.id) throw new Error("Oturum açmanız gerekiyor.");
     const userId = session.user.id;
 
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    const tier = (user?.subscriptionTier as SubscriptionTier) || "FREE";
+    const user = await withTenantTransaction(userId, async (tx) =>
+        tx.user.findUnique({ where: { id: userId } })
+    );
+    const tier = resolveSubscriptionTier(user?.subscriptionTier);
     const plan = PLANS[tier] || PLANS.FREE;
 
     const format = args.format;
@@ -51,14 +55,16 @@ export async function startExport(args: {
         if (!plan.features.emailEnrichment) {
             throw new Error("Maillerle dışa aktarma için Growth veya Business planı gerekir.");
         }
-        const lockedLeads = await prisma.lead.findMany({
-            where: {
-                userId,
-                emailUnlocked: false,
-                place: { googleId: { in: uniqueIds } },
-            },
-            select: { id: true },
-        });
+        const lockedLeads = await withTenantTransaction(userId, async (tx) =>
+            tx.lead.findMany({
+                where: {
+                    userId,
+                    emailUnlocked: false,
+                    place: { googleId: { in: uniqueIds } },
+                },
+                select: { id: true },
+            })
+        );
         lockedLeadIds = lockedLeads.map(l => l.id);
         unlockCost = lockedLeadIds.length * EMAIL_UNLOCK_COST_PER_PLACE;
     }
@@ -72,7 +78,9 @@ export async function startExport(args: {
         );
     }
 
-    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    await assertWorkerOnline();
+
+    await withTenantTransaction(userId, async (tx: Prisma.TransactionClient) => {
         const updated = await tx.user.updateMany({
             where: { id: userId, credits: { gte: totalCost } },
             data: { credits: { decrement: totalCost } },

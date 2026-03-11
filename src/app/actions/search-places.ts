@@ -3,33 +3,111 @@
 import { redis } from "@/lib/redis";
 import { prisma } from "@/lib/prisma";
 import { acquireLock, releaseLock, waitForValue } from "@/lib/traffic-control";
-import { googlePlacesGateway } from "@/lib/gateway/google-places";
+import { googlePlacesGateway, type GooglePlacesFieldProfile } from "@/lib/gateway/google-places";
 import { GridGenerator, Viewport as GridViewport } from "@/lib/grid-generator";
-import { PLANS, SubscriptionTier } from "@/lib/plans";
+import { PLANS, SubscriptionTier, resolveSubscriptionTier } from "@/lib/plans";
 import { auth } from "@/auth";
 import { z } from "zod";
 import { createHash } from "crypto";
 import { addSearchJob } from "@/lib/queue/search-queue";
+import { assertWorkerOnline } from "@/lib/queue/worker-health";
 import { maskEmail } from "@/lib/masking";
 import { CREDIT_COSTS, CREDIT_COSTS_BY_TIER } from "@/lib/constants/pricing";
+
+import { ECONOMICS, getGuardrailState, calculatePlanSpendCeiling } from "@/lib/billing/economics";
+import { shouldChargeCacheHit, buildCreditMetadata, METERING_CONFIG } from "@/lib/billing/search-metering";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { getRequestMeta } from "@/lib/auth/request-meta";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { buildGlobalDeepListKeys, buildGlobalSearchCacheKey, normalizeSearchInput } from "@/lib/search/cache-key";
+import { filterPlacesByLocation } from "@/lib/search/city-filter";
+import { withTenantTransaction } from "@/lib/db/tenant-context";
+import {
+    estimateDeepSearchCredits,
+    estimateDeepSearchUsageCharge,
+    resolveDeepDiscoveryProfile,
+} from "@/lib/search/deep-discovery-config";
+import { adaptDeepPrefillBudget } from "@/lib/search/prefill-policy";
+import { buildSearchReportSnapshotV1 } from "@/lib/analysis/search-report-snapshot";
+import { isMissingSearchReportTableError } from "@/lib/prisma-error-guards";
+import {
+    recordDeepPrefillCallMetric,
+    recordSearchApiCallsForRequest,
+    recordSearchCacheHitMetric,
+    recordSearchRequestMetric,
+    evaluateRuntimeTamperGuard,
+} from "@/lib/search/metrics";
+import { Prisma } from "@prisma/client";
 
-const CACHE_TTL_SECONDS = 86400;
+// Standard search cache TTL: default 7 days, configurable via env.
+const SEARCH_CACHE_TTL_SECONDS = Math.max(
+    3600,
+    Math.floor(Number(process.env.SEARCH_CACHE_TTL_SECONDS || 604800))
+);
+// Deep search cache TTL: default 30 days. Deep caches represent expensive pre-fetched data.
+const DEEP_SEARCH_CACHE_TTL_SECONDS = Math.max(
+    86400,
+    Math.floor(Number(process.env.DEEP_SEARCH_CACHE_TTL_SECONDS || 2592000))
+);
 // This lock must outlive long deep-search runs; otherwise concurrent requests can start duplicate scans and double-charge.
 const LOCK_TTL_MS = Number(process.env.SEARCH_LOCK_TTL_MS || 20 * 60 * 1000);
 const WAIT_FOR_CACHE_MS = 8000;
 const WAIT_POLL_MS = 200;
 const GLOBAL_RATE_LIMIT_PER_MIN = Number(process.env.GOOGLE_PLACES_GLOBAL_RPM || 0);
 const USER_RATE_LIMIT_PER_MIN = Number(process.env.GOOGLE_PLACES_USER_RPM || 0);
+const NEGATIVE_CACHE_ENABLED = process.env.NEGATIVE_CACHE_ENABLED !== "false";
+const NEGATIVE_CACHE_TTL_SECONDS = Math.min(
+    14400, // Max cap: 4 hours
+    Math.max(60, Number(process.env.NEGATIVE_CACHE_TTL_SECONDS || 3600)) // Default: 1 hour
+);
+const DEEP_INDEX_READ_ENABLED = process.env.DEEP_INDEX_READ_ENABLED !== "false";
+const DEEP_PREFILL_ADAPTIVE_ENABLED = process.env.DEEP_PREFILL_ADAPTIVE_ENABLED !== "false";
 
 const SearchSchema = z.object({
     city: z.string().trim().min(2, "Şehir adı en az 2 karakter olmalıdır.").max(50, "Şehir adı çok uzun."),
     keyword: z.string().trim().min(2, "Anahtar kelime en az 2 karakter olmalıdır.").max(50, "Anahtar kelime çok uzun."),
     deepSearch: z.boolean().optional().default(false),
 });
+
+type SearchSource = "default" | "explore";
+type SearchFlags = {
+    useMapScraper?: boolean;
+};
+type SearchExecutionResult = {
+    places: any[];
+    nextPageToken?: string;
+    effectiveSource?: SearchSource;
+    chargedCredits?: number;
+    historyId?: string;
+    reportId?: string;
+    apiCallsUsed?: number;
+};
+
+type SearchBillingMode = "standard" | "external_batch";
+
+type SearchRuntimeOptions = {
+    billingMode?: SearchBillingMode;
+    forceDeepCacheOnly?: boolean;
+    runtimeGuardReason?: string;
+    idempotencyKeyHash?: string;
+};
+
+function shouldUseMapScraper(keyword: string, flags?: SearchFlags) {
+    if (flags?.useMapScraper) return true;
+    return keyword.trim().toLowerCase().startsWith("scrape:");
+}
+
+function stripLegacyScrapePrefix(keyword: string) {
+    const trimmed = keyword.trim();
+    if (trimmed.toLowerCase().startsWith("scrape:")) {
+        return trimmed.slice("scrape:".length).trim();
+    }
+    return trimmed;
+}
+
+function shouldTreatAsStaleEmptyCache(payload: any, initialPageToken?: string) {
+    return !initialPageToken && Array.isArray(payload?.places) && payload.places.length === 0;
+}
 
 type DeepScanTask = {
     viewport: GridViewport;
@@ -40,11 +118,30 @@ function shortHash(value: string) {
     return createHash("sha256").update(value).digest("hex").slice(0, 16);
 }
 
+function logSearchReportFallback(action: string, userId: string, error: unknown) {
+    console.warn("[SearchReportFallback]", {
+        action,
+        userId,
+        prismaCode: (error as { code?: string })?.code || "UNKNOWN",
+        timestamp: new Date().toISOString(),
+    });
+}
+
+function debugSearchLogsEnabled() {
+    return process.env.NODE_ENV !== "production" || process.env.SEARCH_DEBUG_LOGS === "true";
+}
+
+function debugSearchLog(...args: unknown[]) {
+    if (!debugSearchLogsEnabled()) return;
+    console.log(...args);
+}
+
 type DeepScanStateV1 = {
     v: 1;
     keyword: string; // normalizedKeyword for safety/debug
     city: string; // normalizedCity for safety/debug
     baseGridSize: number;
+    recursiveGridSize: number;
     maxPagesPerGrid: number;
     maxDepth: number;
     pageSize: number;
@@ -57,9 +154,23 @@ type DeepScanStateV1 = {
     cellNextPageToken: string | null;
     cellPageCount: number;
     cellResultCount: number;
+    cellUniqueGain: number;
 
     done: boolean;
     updatedAt: string;
+};
+
+type DeepFillStopReason = "target" | "budget" | "exhausted" | "lock_busy" | "low_yield";
+
+type DeepFillSummary = {
+    apiCallsUsed: number;
+    uniqueAdded: number;
+    stopReason: DeepFillStopReason;
+};
+
+type CityViewportCacheV1 = {
+    v: 1;
+    viewport: GridViewport | null;
 };
 
 function deepStateKey(normalizedCity: string, normalizedKeyword: string) {
@@ -68,6 +179,42 @@ function deepStateKey(normalizedCity: string, normalizedKeyword: string) {
 
 function deepFillLockKey(normalizedCity: string, normalizedKeyword: string) {
     return buildGlobalDeepListKeys({ normalizedCity, normalizedKeyword }).deepFillLockKey;
+}
+
+function cityViewportCacheKey(normalizedCity: string) {
+    return `search:cityviewport:global:${normalizedCity}`;
+}
+
+function negativeSearchCacheKey(normalizedCity: string, normalizedKeyword: string) {
+    return `search:negative:global:${normalizedCity}:${normalizedKeyword}`;
+}
+
+function deepQueryIndexKey(normalizedCity: string, normalizedKeyword: string) {
+    return `search:deep:index:global:${normalizedCity}:${normalizedKeyword}`;
+}
+
+async function getQueryHeatScore(queryHeatKey: string): Promise<number> {
+    const redisAny = redis as any;
+    const incrFn = redisAny?.incr;
+    if (typeof incrFn !== "function") return 1;
+
+    try {
+        const next = await incrFn.call(redisAny, queryHeatKey);
+        const expireFn = redisAny?.expire;
+        if (typeof expireFn === "function") {
+            await expireFn.call(redisAny, queryHeatKey, 60 * 60 * 24 * 30).catch(() => { });
+        }
+
+        const numeric = typeof next === "number" ? next : Number(next);
+        return Number.isFinite(numeric) && numeric > 0 ? numeric : 1;
+    } catch {
+        return 1;
+    }
+}
+
+function resolveSearchFieldProfile(): GooglePlacesFieldProfile {
+    const raw = (process.env.GOOGLE_PLACES_FIELD_PROFILE_DEFAULT || "lite").trim().toLowerCase();
+    return raw === "rich" ? "rich" : "lite";
 }
 
 function safeJsonParse<T>(raw: string | null): T | null {
@@ -100,11 +247,81 @@ function cellViewport(parent: GridViewport, gridSize: number, cellIndex: number)
     };
 }
 
+function parseCityViewport(cityResultPlaces: any[]): GridViewport | null {
+    if (!Array.isArray(cityResultPlaces) || cityResultPlaces.length === 0) return null;
+
+    const preferredTypes = [
+        "locality",
+        "administrative_area_level_3",
+        "administrative_area_level_2",
+        "administrative_area_level_1",
+    ];
+    const cityPlace =
+        cityResultPlaces.find(
+            (p: any) => Array.isArray(p?.types) && p.types.some((t: string) => preferredTypes.includes(t))
+        ) || cityResultPlaces[0];
+
+    const viewport = cityPlace?.viewport as any;
+    if (!viewport) return null;
+
+    const northeast = viewport.northeast || viewport.high;
+    const southwest = viewport.southwest || viewport.low;
+    const neLat = Number(northeast?.latitude ?? northeast?.lat ?? 0);
+    const neLng = Number(northeast?.longitude ?? northeast?.lng ?? 0);
+    const swLat = Number(southwest?.latitude ?? southwest?.lat ?? 0);
+    const swLng = Number(southwest?.longitude ?? southwest?.lng ?? 0);
+
+    if (!Number.isFinite(neLat) || !Number.isFinite(neLng) || !Number.isFinite(swLat) || !Number.isFinite(swLng)) {
+        return null;
+    }
+
+    const parsed: GridViewport = {
+        northeast: { lat: neLat, lng: neLng },
+        southwest: { lat: swLat, lng: swLng },
+    };
+
+    if (
+        (parsed.northeast.lat === 0 && parsed.northeast.lng === 0) ||
+        parsed.northeast.lat === parsed.southwest.lat ||
+        parsed.northeast.lng === parsed.southwest.lng
+    ) {
+        return null;
+    }
+
+    return parsed;
+}
+
+async function resolveCityViewport(args: {
+    city: string;
+    normalizedCity: string;
+    userId: string;
+    tier: SubscriptionTier;
+}): Promise<{ viewport: GridViewport | null; apiCallsUsed: number }> {
+    const ttlRaw = Number(process.env.CITY_VIEWPORT_CACHE_TTL_SECONDS || 60 * 60 * 24 * 30);
+    const ttlSeconds = Number.isFinite(ttlRaw) && ttlRaw > 0 ? Math.floor(ttlRaw) : 60 * 60 * 24 * 30;
+    const cacheKey = cityViewportCacheKey(args.normalizedCity);
+    const cached = safeJsonParse<CityViewportCacheV1>(await redis.get(cacheKey));
+    if (cached?.v === 1) {
+        return { viewport: cached.viewport, apiCallsUsed: 0 };
+    }
+
+    const cityResult = await googlePlacesGateway.searchText(args.city, {
+        pageSize: 5,
+        billing: { userId: args.userId, tier: args.tier },
+        fieldProfile: "lite",
+    });
+    const viewport = parseCityViewport(cityResult.places);
+
+    await redis.set(cacheKey, JSON.stringify({ v: 1, viewport } satisfies CityViewportCacheV1), "EX", Math.max(60, ttlSeconds));
+    return { viewport, apiCallsUsed: 1 };
+}
+
 async function loadOrInitDeepState(args: {
     normalizedCity: string;
     normalizedKeyword: string;
     cityViewport: GridViewport;
     baseGridSize: number;
+    recursiveGridSize: number;
     maxPagesPerGrid: number;
     maxDepth: number;
     pageSize: number;
@@ -119,16 +336,25 @@ async function loadOrInitDeepState(args: {
         (existing.v !== 1 ||
             existing.pageSize !== args.pageSize ||
             existing.baseGridSize !== args.baseGridSize ||
+            existing.recursiveGridSize !== args.recursiveGridSize ||
             existing.maxPagesPerGrid !== args.maxPagesPerGrid ||
             existing.maxDepth !== args.maxDepth);
 
-    if (existing && !incompatible) return existing;
+    if (existing && !incompatible) {
+        return {
+            ...existing,
+            cellUniqueGain: Number.isFinite(Number((existing as any).cellUniqueGain))
+                ? Number((existing as any).cellUniqueGain)
+                : 0,
+        };
+    }
 
     const fresh: DeepScanStateV1 = {
         v: 1,
         keyword: args.normalizedKeyword,
         city: args.normalizedCity,
         baseGridSize: args.baseGridSize,
+        recursiveGridSize: args.recursiveGridSize,
         maxPagesPerGrid: args.maxPagesPerGrid,
         maxDepth: args.maxDepth,
         pageSize: args.pageSize,
@@ -138,6 +364,7 @@ async function loadOrInitDeepState(args: {
         cellNextPageToken: null,
         cellPageCount: 0,
         cellResultCount: 0,
+        cellUniqueGain: 0,
         done: false,
         updatedAt: new Date().toISOString(),
     };
@@ -151,7 +378,92 @@ async function saveDeepState(normalizedCity: string, normalizedKeyword: string, 
     await redis.set(deepStateKey(normalizedCity, normalizedKeyword), JSON.stringify(state), "EX", ttlSeconds);
 }
 
+async function upsertDeepQueryIndex(args: {
+    normalizedCity: string;
+    normalizedKeyword: string;
+    placeIds: string[];
+    count: number;
+    ttlSeconds: number;
+}) {
+    if (!DEEP_INDEX_READ_ENABLED) return;
+
+    const queryKey = deepQueryIndexKey(args.normalizedCity, args.normalizedKeyword);
+    const expiresAt = new Date(Date.now() + Math.max(60, args.ttlSeconds) * 1000);
+    try {
+        await (prisma as any).deepQueryIndex.upsert({
+            where: { queryKey },
+            update: {
+                placeIds: args.placeIds,
+                count: args.count,
+                expiresAt,
+            },
+            create: {
+                queryKey,
+                normalizedCity: args.normalizedCity,
+                normalizedKeyword: args.normalizedKeyword,
+                placeIds: args.placeIds,
+                count: args.count,
+                expiresAt,
+            },
+        });
+    } catch {
+        // Keep runtime resilient when migration is not applied yet.
+    }
+}
+
+async function readDeepQueryIndex(args: {
+    normalizedCity: string;
+    normalizedKeyword: string;
+}): Promise<string[] | null> {
+    if (!DEEP_INDEX_READ_ENABLED) return null;
+    try {
+        const row = await (prisma as any).deepQueryIndex.findUnique({
+            where: { queryKey: deepQueryIndexKey(args.normalizedCity, args.normalizedKeyword) },
+            select: { placeIds: true, expiresAt: true },
+        });
+        if (!row || !row.expiresAt || new Date(row.expiresAt) <= new Date()) return null;
+        const ids = Array.isArray(row.placeIds) ? row.placeIds.filter((p: unknown) => typeof p === "string") : [];
+        return ids.length > 0 ? ids : null;
+    } catch {
+        return null;
+    }
+}
+
+async function persistPlaceStubs(places: any[]) {
+    if (!Array.isArray(places) || places.length === 0) return;
+    const rows = places
+        .map((p) => {
+            const id = String(p?.place_id || "");
+            if (!id) return null;
+            const location = p?.geometry?.location || p?.location || {};
+            const lat = Number((location as any).lat ?? (location as any).latitude);
+            const lng = Number((location as any).lng ?? (location as any).longitude);
+            return {
+                googleId: id,
+                name: String(p?.name || "").trim() || id,
+                address: p?.formatted_address || p?.formattedAddress || null,
+                phone: p?.formatted_phone_number || p?.nationalPhoneNumber || null,
+                website: p?.website || p?.websiteUri || null,
+                rating: Number.isFinite(Number(p?.rating)) ? Number(p.rating) : null,
+                userRatingsTotal: Number.isFinite(Number(p?.user_ratings_total ?? p?.userRatingCount))
+                    ? Number(p?.user_ratings_total ?? p?.userRatingCount)
+                    : null,
+                latitude: Number.isFinite(lat) ? lat : null,
+                longitude: Number.isFinite(lng) ? lng : null,
+                types: Array.isArray(p?.types) ? p.types : [],
+            };
+        })
+        .filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+    if (rows.length === 0) return;
+    await Promise.resolve((prisma.place as any).createMany?.({
+        data: rows,
+        skipDuplicates: true,
+    })).catch(() => { });
+}
+
 async function fillDeepCacheToTarget(args: {
+    city: string; // Added raw city for strict filtering
     normalizedCity: string;
     normalizedKeyword: string;
     keyword: string;
@@ -159,6 +471,7 @@ async function fillDeepCacheToTarget(args: {
     billingUserId: string;
     billingTier: SubscriptionTier;
     baseGridSize: number;
+    recursiveGridSize: number;
     maxPagesPerGrid: number;
     maxDepth: number;
     pageSize: number;
@@ -167,10 +480,18 @@ async function fillDeepCacheToTarget(args: {
     ttlSeconds: number;
     targetCount: number;
     apiCallBudget: number;
-}) {
+}): Promise<DeepFillSummary> {
     const lockKey = deepFillLockKey(args.normalizedCity, args.normalizedKeyword);
     const lockToken = await acquireLock(lockKey, 30000);
-    if (!lockToken) return; // Another request is filling; caller can use whatever is already cached.
+    if (!lockToken) {
+        return { apiCallsUsed: 0, uniqueAdded: 0, stopReason: "lock_busy" };
+    }
+
+    let summary: DeepFillSummary = {
+        apiCallsUsed: 0,
+        uniqueAdded: 0,
+        stopReason: "exhausted",
+    };
 
     try {
         const [rawPlaces, rawIds] = await Promise.all([
@@ -182,7 +503,10 @@ async function fillDeepCacheToTarget(args: {
         const cachedPlaces: any[] = Array.isArray(parsedPlaces) ? parsedPlaces : (parsedPlaces?.places || []);
         const cachedIds: string[] = (safeJsonParse<string[]>(rawIds) || cachedPlaces.map((p: any) => p?.place_id).filter(Boolean));
 
-        if (cachedPlaces.length >= args.targetCount) return;
+        if (cachedPlaces.length >= args.targetCount) {
+            summary.stopReason = "target";
+            return summary;
+        }
 
         const seen = new Set<string>(cachedIds.filter(Boolean));
         let state = await loadOrInitDeepState({
@@ -190,12 +514,24 @@ async function fillDeepCacheToTarget(args: {
             normalizedKeyword: args.normalizedKeyword,
             cityViewport: args.cityViewport,
             baseGridSize: args.baseGridSize,
+            recursiveGridSize: args.recursiveGridSize,
             maxPagesPerGrid: args.maxPagesPerGrid,
             maxDepth: args.maxDepth,
             pageSize: args.pageSize,
             ttlSeconds: args.ttlSeconds,
         });
 
+        const lowYieldCellLimitRaw = Number(process.env.DEEP_SEARCH_LOW_YIELD_CELL_LIMIT || 16);
+        const lowYieldCellLimit = Number.isFinite(lowYieldCellLimitRaw)
+            ? Math.max(0, Math.floor(lowYieldCellLimitRaw))
+            : 8;
+        const lowYieldMinResultsRaw = Number(process.env.DEEP_SEARCH_LOW_YIELD_MIN_RESULTS || args.pageSize * 2);
+        const lowYieldMinResults = Math.max(
+            args.pageSize,
+            Number.isFinite(lowYieldMinResultsRaw) ? Math.floor(lowYieldMinResultsRaw) : args.pageSize * 2
+        );
+
+        let consecutiveNoGainCells = 0;
         let budgetLeft = Math.max(0, Math.floor(args.apiCallBudget));
         while (!state.done && budgetLeft > 0 && cachedPlaces.length < args.targetCount) {
             const task = state.tasks[state.taskIndex];
@@ -204,7 +540,7 @@ async function fillDeepCacheToTarget(args: {
                 break;
             }
 
-            const effectiveGridSize = task.depth > 0 ? 2 : state.baseGridSize;
+            const effectiveGridSize = task.depth > 0 ? Math.max(2, state.recursiveGridSize || args.recursiveGridSize) : state.baseGridSize;
             const gridPoints = GridGenerator.generateGrid(task.viewport, effectiveGridSize);
 
             if (state.cellIndex >= gridPoints.length) {
@@ -214,6 +550,7 @@ async function fillDeepCacheToTarget(args: {
                 state.cellNextPageToken = null;
                 state.cellPageCount = 0;
                 state.cellResultCount = 0;
+                state.cellUniqueGain = 0;
                 continue;
             }
 
@@ -229,18 +566,27 @@ async function fillDeepCacheToTarget(args: {
                 locationBias,
                 pageToken: state.cellNextPageToken || undefined,
                 billing: { userId: args.billingUserId, tier: args.billingTier },
+                fieldProfile: "lite",
             });
 
             budgetLeft -= 1;
+            summary.apiCallsUsed += 1;
+            await recordDeepPrefillCallMetric().catch(() => { });
             state.cellPageCount += 1;
 
-            const newPlaces = Array.isArray(resp?.places) ? resp.places : [];
+            const rawNewPlaces = Array.isArray(resp?.places) ? resp.places : [];
+            // Filter strictly by city before adding
+            const newPlaces = filterPlacesByLocation(rawNewPlaces, args.city);
+            await persistPlaceStubs(newPlaces);
+
             state.cellResultCount += newPlaces.length;
 
             for (const p of newPlaces) {
                 const id = p?.place_id;
                 if (!id || seen.has(id)) continue;
                 seen.add(id);
+                summary.uniqueAdded += 1;
+                state.cellUniqueGain += 1;
 
                 // Keep a slim representation for pagination cache.
                 cachedIds.push(id);
@@ -268,6 +614,23 @@ async function fillDeepCacheToTarget(args: {
                 continue;
             }
 
+            const cellUniqueGain = Math.max(0, Number(state.cellUniqueGain || 0));
+            if (cellUniqueGain <= 0) {
+                consecutiveNoGainCells += 1;
+            } else {
+                consecutiveNoGainCells = 0;
+            }
+
+            if (
+                lowYieldCellLimit > 0 &&
+                consecutiveNoGainCells >= lowYieldCellLimit &&
+                cachedPlaces.length >= lowYieldMinResults
+            ) {
+                state.done = true;
+                summary.stopReason = "low_yield";
+                break;
+            }
+
             // Finished this cell. If we hit the 60-cap and have depth budget, enqueue a sub-task.
             if (state.cellResultCount >= 60 && task.depth < state.maxDepth) {
                 const sub = cellViewport(task.viewport, effectiveGridSize, state.cellIndex);
@@ -278,6 +641,7 @@ async function fillDeepCacheToTarget(args: {
             state.cellIndex += 1;
             state.cellPageCount = 0;
             state.cellResultCount = 0;
+            state.cellUniqueGain = 0;
             state.cellNextPageToken = null;
         }
 
@@ -286,11 +650,29 @@ async function fillDeepCacheToTarget(args: {
             state.done = true;
         }
 
+        if (summary.stopReason !== "low_yield") {
+            if (cachedPlaces.length >= args.targetCount) {
+                summary.stopReason = "target";
+            } else if (budgetLeft <= 0 && !state.done) {
+                summary.stopReason = "budget";
+            } else {
+                summary.stopReason = "exhausted";
+            }
+        }
+
         await Promise.all([
             redis.set(args.listCacheKey, JSON.stringify(cachedIds), "EX", args.ttlSeconds),
             redis.set(args.listDataCacheKey, JSON.stringify({ places: cachedPlaces, pageSize: args.pageSize }), "EX", args.ttlSeconds),
             saveDeepState(args.normalizedCity, args.normalizedKeyword, state, args.ttlSeconds),
+            upsertDeepQueryIndex({
+                normalizedCity: args.normalizedCity,
+                normalizedKeyword: args.normalizedKeyword,
+                placeIds: cachedIds,
+                count: cachedIds.length,
+                ttlSeconds: args.ttlSeconds,
+            }),
         ]);
+        return summary;
     } finally {
         await releaseLock(lockKey, lockToken);
     }
@@ -338,16 +720,20 @@ async function ensureLeadsForUser(userId: string, places: any[]) {
     const placeIds = places.map((p) => p?.place_id).filter(Boolean).slice(0, 500);
     if (placeIds.length === 0) return;
 
-    const dbPlaces = await prisma.place.findMany({
-        where: { googleId: { in: placeIds } },
-        select: { id: true },
-    });
+    const dbPlaces = await withTenantTransaction(userId, async (tx) =>
+        tx.place.findMany({
+            where: { googleId: { in: placeIds } },
+            select: { id: true },
+        })
+    );
     if (dbPlaces.length === 0) return;
 
-    await prisma.lead.createMany({
-        data: dbPlaces.map((p) => ({ userId, placeId: p.id, status: "NEW" })),
-        skipDuplicates: true,
-    });
+    await withTenantTransaction(userId, async (tx) =>
+        tx.lead.createMany({
+            data: dbPlaces.map((p) => ({ userId, placeId: p.id, status: "NEW" })),
+            skipDuplicates: true,
+        })
+    );
 }
 
 async function hydratePlacesForUser(userId: string, places: any[]) {
@@ -361,24 +747,28 @@ async function hydratePlacesForUser(userId: string, places: any[]) {
     const placeIds = places.map((p) => p?.place_id).filter(Boolean).slice(0, 300);
     if (placeIds.length === 0) return places;
 
-    const [freshPlaces, leads] = await Promise.all([
-        prisma.place.findMany({
-            where: { googleId: { in: placeIds } },
-            select: {
-                googleId: true,
-                emails: true,
-                emailScores: true,
-                phones: true,
-                socials: true,
-                website: true,
-                scrapeStatus: true,
-            },
-        }),
-        prisma.lead.findMany({
-            where: { userId, place: { googleId: { in: placeIds } } },
-            select: { emailUnlocked: true, place: { select: { googleId: true } } },
-        }),
-    ]);
+    const [freshPlaces, leads] = await withTenantTransaction(userId, async (tx) =>
+        Promise.all([
+            tx.place.findMany({
+                where: { googleId: { in: placeIds } },
+                select: {
+                    googleId: true,
+                    phone: true,
+                    emails: true,
+                    emailScores: true,
+                    phones: true,
+                    socials: true,
+                    website: true,
+                    scrapeStatus: true,
+                    scrapeFailureCode: true,
+                },
+            }),
+            tx.lead.findMany({
+                where: { userId, place: { googleId: { in: placeIds } } },
+                select: { emailUnlocked: true, place: { select: { googleId: true } } },
+            }),
+        ])
+    );
 
     const freshMap = new Map(freshPlaces.map((p) => [p.googleId, p]));
     const unlockedSet = new Set(leads.filter((l) => l.emailUnlocked).map((l) => l.place.googleId));
@@ -401,19 +791,37 @@ async function hydratePlacesForUser(userId: string, places: any[]) {
         out.emailScores = emailUnlocked ? (fresh?.emailScores || {}) : {};
 
         if (fresh) {
+            out.formatted_phone_number =
+                fresh.phone || (Array.isArray(fresh.phones) && fresh.phones.length > 0 ? fresh.phones[0] : out.formatted_phone_number);
             out.phones = Array.isArray(fresh.phones) ? fresh.phones : out.phones;
             out.socials = fresh.socials ?? out.socials;
             out.website = fresh.website || out.website;
             out.scrapeStatus = fresh.scrapeStatus || out.scrapeStatus;
+            out.scrapeFailureCode = fresh.scrapeFailureCode || out.scrapeFailureCode;
         }
 
         return out;
     });
 }
 
-export async function executeSearchCore(city: string, keyword: string, userId: string = "default-user", initialPageToken?: string, deepSearch: boolean = false, jobId?: string) {
+export async function executeSearchCore(
+    city: string,
+    keyword: string,
+    userId: string = "default-user",
+    initialPageToken?: string,
+    deepSearch: boolean = false,
+    jobId?: string,
+    source: SearchSource = "default",
+    flags: SearchFlags = {},
+    runtimeOptions: SearchRuntimeOptions = {}
+): Promise<SearchExecutionResult> {
     const normalizedCity = normalizeSearchInput(city);
     const normalizedKeyword = normalizeSearchInput(keyword);
+    const useMapScraper = shouldUseMapScraper(keyword, flags);
+    const billingMode = runtimeOptions.billingMode || "standard";
+    const forceDeepCacheOnly = Boolean(runtimeOptions.forceDeepCacheOnly);
+    const idempotencyKeyHash = runtimeOptions.idempotencyKeyHash || undefined;
+    const isExternalBatch = billingMode === "external_batch";
     // Only publish streaming updates for background jobs where we have a stable jobId.
     const effectiveJobId = jobId;
     const { ip } = await getRequestMeta();
@@ -421,7 +829,8 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
     // Global Cache Keys (Shared across all users)
     const { listCacheKey, listDataCacheKey } = buildGlobalDeepListKeys({ normalizedCity, normalizedKeyword });
     const cacheKey = buildSearchCacheKey({ userId, normalizedCity, normalizedKeyword, deepSearch, initialPageToken });
-    const LONG_TERM_TTL = 31536000; // 1 Year (Effectively permanent)
+    const queryHeatKey = `search:query:hits:global:${normalizedCity}:${normalizedKeyword}`;
+    const queryHeatScore = await getQueryHeatScore(queryHeatKey);
     const MAX_DEEP_PAGES = Number(process.env.DEEP_SEARCH_MAX_PAGES || 200);
 
     // Helper to Persist & Publish
@@ -464,21 +873,23 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
             });
 
             // Upsert Lead for User
-            const savedLead = await prisma.lead.upsert({
-                where: {
-                    userId_placeId: {
+            const savedLead = await withTenantTransaction(userId, async (tx) =>
+                tx.lead.upsert({
+                    where: {
+                        userId_placeId: {
+                            userId,
+                            placeId: savedPlace.id
+                        }
+                    },
+                    update: {},
+                    create: {
                         userId,
-                        placeId: savedPlace.id
-                    }
-                },
-                update: {},
-                create: {
-                    userId,
-                    placeId: savedPlace.id,
-                    status: "NEW"
-                },
-                select: { emailUnlocked: true }
-            });
+                        placeId: savedPlace.id,
+                        status: "NEW"
+                    },
+                    select: { emailUnlocked: true }
+                })
+            );
 
             const emailUnlocked = Boolean(savedLead.emailUnlocked);
             const emailCount = Array.isArray(savedPlace.emails) ? savedPlace.emails.length : 0;
@@ -491,6 +902,8 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
             return {
                 ...place, // Keep original Google props
                 name: savedPlace.name,
+                formatted_phone_number:
+                    savedPlace.phone || (Array.isArray(savedPlace.phones) && savedPlace.phones.length > 0 ? savedPlace.phones[0] : place.formatted_phone_number),
                 emails: plainEmails,
                 maskedEmails,
                 emailCount,
@@ -535,195 +948,287 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
     // - Deep search init: 15 Credits
     // - Pagination: 1 Credit
     const isPagination = Boolean(initialPageToken);
-    const tier = (user.subscriptionTier as SubscriptionTier) || "FREE";
+    // Determine credit cost and budget limits
+    const tier = resolveSubscriptionTier(user.subscriptionTier);
     const plan = PLANS[tier] || PLANS.FREE;
-
-    // Basic abuse protection: rate-limit search actions (separate bucket for "load more").
-    // Credits already throttle usage, but this prevents rapid-fire automation that can spike external API cost.
-    const searchRpmByTier: Record<SubscriptionTier, number> = {
-        FREE: 6,
-        STARTER: 15,
-        PRO: 30,
-        BUSINESS: 60,
-    };
-    const pageRpmByTier: Record<SubscriptionTier, number> = {
-        FREE: 20,
-        STARTER: 60,
-        PRO: 120,
-        BUSINESS: 240,
-    };
-    const limit = isPagination ? pageRpmByTier[tier] : searchRpmByTier[tier];
-    const bucket = isPagination ? "page" : "search";
-    const rlKey = `rl:${bucket}:user:${userId}`;
-    const rl = await rateLimit(rlKey, { limit, windowMs: 60_000 });
-    if (!rl.allowed) {
-        throw new Error("Çok fazla istek. Lütfen biraz sonra tekrar deneyin.");
-    }
-    if (ip) {
-        // Coarse IP limiter (helps against multi-account bursts behind one client).
-        const ipRl = await rateLimit(`rl:${bucket}:ip:${ip}`, { limit: Math.max(30, limit * 2), windowMs: 60_000 });
-        if (!ipRl.allowed) {
-            throw new Error("Çok fazla istek. Lütfen biraz sonra tekrar deneyin.");
-        }
-    }
 
     const STANDARD_PAGE_SIZE = plan.resultsPerSearch;
     const configuredDeepPageSize = Number(process.env.DEEP_SEARCH_PAGE_SIZE || 60);
     const DEEP_PAGE_SIZE = Math.max(10, Math.min(configuredDeepPageSize, 500));
+    const fieldProfile = resolveSearchFieldProfile();
+    const requestedSource = source;
+    let effectiveSource: SearchSource = requestedSource;
 
-    // Tier-based "Load more" pricing.
-    const pageLoadCost =
-        (CREDIT_COSTS_BY_TIER as any)?.PAGE_LOAD?.[tier] ??
-        CREDIT_COSTS.PAGINATION;
-    const requiredCredits = isPagination ? pageLoadCost : CREDIT_COSTS.SEARCH;
+    // --- 1. Rate Limiting (Safety Knobs) ---
+    const globalLimit = GLOBAL_RATE_LIMIT_PER_MIN > 0 ? GLOBAL_RATE_LIMIT_PER_MIN : 1000;
+    const userLimit = USER_RATE_LIMIT_PER_MIN > 0 ? USER_RATE_LIMIT_PER_MIN : (tier === "BUSINESS" ? 60 : 20);
 
-    if (user.credits < requiredCredits) throw new Error(`Yetersiz bakiye. Bu işlem için ${requiredCredits} kredi gerekiyor.`);
+    // We already have rateLimit calls, but let's reinforce them with the env vars if set
+    const bucket = isPagination ? "page" : "search";
+    const userRlKey = `rl:${bucket}:user:${userId}`;
+    const userRl = await rateLimit(userRlKey, { limit: userLimit, windowMs: 60_000 });
+    if (!userRl.allowed) {
+        throw new Error("Çok fazla istek. Lütfen biraz bekleyin.");
+    }
 
-    const remainingCredits = Math.max(0, user.credits - requiredCredits);
-    const businessGridOverride = Number(process.env.DEEP_SEARCH_BUSINESS_GRID_SIZE || 0);
-    const businessPagesOverride = Number(process.env.DEEP_SEARCH_BUSINESS_MAX_PAGES_PER_GRID || 0);
+    // --- 2. Economics & Throttling (Gradual Braking) ---
+    // Read current spend to determine guardrail state
+    const date = new Date().toISOString().split("T")[0];
+    const month = date.slice(0, 7);
+    const userSpendKey = `google:spend:user:${userId}:month:${month}`;
+    const userSpendRaw = await redis.get(userSpendKey);
+    const userSpend = Number(userSpendRaw || 0);
 
-    // Grid sizes (deep scan)
-    const baseGridSizeByTier: Record<SubscriptionTier, number> = {
-        FREE: 2,       // 2x2 = 4 grid points
-        STARTER: 3,    // 3x3 = 9 grid points
-        PRO: 3,        // 3x3 = 9 grid points
-        BUSINESS: businessGridOverride > 0 ? businessGridOverride : 4,  // 4x4 = 16 grid points
-    };
-    const basePagesByTier: Record<SubscriptionTier, number> = {
-        FREE: 1,       // 1 page per grid cell
-        STARTER: 2,    // 2 pages per grid cell
-        PRO: 3,        // 3 pages per grid cell (needed to hit 60-cap and trigger recursion)
-        BUSINESS: businessPagesOverride > 0 ? businessPagesOverride : 3,  // 3 pages per grid cell
-    };
-    // Keep deep-scan budgets stable per tier.
-    // Previously we increased grid/pages when user had lots of remaining credits; that amplified Google API
-    // usage without changing the search price, which can blow up our unit economics.
-    const gridSize = Math.min(baseGridSizeByTier[tier], 5);  // Max 5x5 grid
-    const maxPagesPerGrid = Math.min(basePagesByTier[tier], 4);  // Max 4 pages per grid cell
-    const maxRecursiveDepthByTier: Record<SubscriptionTier, number> = {
-        FREE: 0,
-        STARTER: 0,
-        PRO: 1,
-        BUSINESS: 2,
-    };
-    const maxDepth = maxRecursiveDepthByTier[tier] || 0;
+    // Calculate effective plan ceiling ($) based on user's plan price
+    const planPrice = Number(plan.price || 0);
+    const spendCeiling = calculatePlanSpendCeiling(planPrice);
 
-    const configuredMaxApiCalls = Number(process.env.MAX_API_CALLS_PER_SEARCH || 0);
-    const estimatedBaseCalls = Math.max(1, gridSize * gridSize * maxPagesPerGrid);
-    const depthFactor = Math.max(1, 1 + maxDepth);
-    const MAX_API_CALLS = configuredMaxApiCalls > 0
-        ? configuredMaxApiCalls
-        : Math.min(300, estimatedBaseCalls * depthFactor);
+    const guardrailState = getGuardrailState(userSpend, spendCeiling);
+
+    if (guardrailState === "BLOCKED") {
+        throw new Error("Aylık güvenli kullanım limitine ulaştınız. Lütfen destek ekibiyle iletişime geçin.");
+    }
+
+    // --- 3. Credit Costs & Budget ---
+    const deepProfile = resolveDeepDiscoveryProfile(tier);
+    const deepCreditQuote =
+        deepSearch && !isPagination
+            ? estimateDeepSearchCredits({
+                tier,
+                profile: {
+                    gridSize: deepProfile.gridSize,
+                    maxPagesPerGrid: deepProfile.maxPagesPerGrid,
+                    maxDepth: deepProfile.maxDepth,
+                    apiBudget: deepProfile.apiBudget,
+                },
+            })
+            : null;
+
+    let requiredCredits = 0;
+    if (isPagination) {
+        const pageLoadCost = (CREDIT_COSTS_BY_TIER as any)?.PAGE_LOAD?.[tier] ?? CREDIT_COSTS.PAGINATION;
+        const explorePageLoadCostRaw = Number(process.env.EXPLORE_PAGE_LOAD_CREDITS || 25);
+        const exploreCost = Number.isFinite(explorePageLoadCostRaw) ? explorePageLoadCostRaw : 25;
+        const allowExplorePagination = process.env.ALLOW_EXPLORE_PAGINATION === "true";
+
+        if (requestedSource === "explore" && !allowExplorePagination) {
+            effectiveSource = "default";
+            requiredCredits = pageLoadCost;
+        } else if (requestedSource === "explore" && user.credits < exploreCost && user.credits >= pageLoadCost) {
+            effectiveSource = "default";
+            requiredCredits = pageLoadCost;
+        } else {
+            requiredCredits = requestedSource === "explore" ? exploreCost : pageLoadCost;
+        }
+    } else {
+        // Base search init cost
+        requiredCredits = (CREDIT_COSTS_BY_TIER as any)?.SEARCH?.[tier] ?? CREDIT_COSTS.SEARCH;
+        if (deepSearch && deepCreditQuote) {
+            requiredCredits = deepCreditQuote.requiredCredits;
+        }
+    }
+
+    if (!isExternalBatch && user.credits < requiredCredits) {
+        throw new Error(`Yetersiz bakiye. Bu işlem için ${requiredCredits} kredi gerekiyor.`);
+    }
+
+    // --- 4. Deep Search Parameters & Budget ---
+    const gridSize = deepProfile.gridSize;
+    const recursiveGridSize = deepProfile.recursiveGridSize;
+    const maxPagesPerGrid = deepProfile.maxPagesPerGrid;
+    const maxDepth = deepProfile.maxDepth;
+
+    // Apply "Cache Only" mode if guardrail is high
+    const MAX_API_CALLS = guardrailState === "CACHE_ONLY" ? 0 : Math.max(1, deepProfile.maxApiCalls);
+
+    // Also user "apiCallBudget" passed to fillDeepCacheToTarget should reflect the throttling
+    const deepScanApiBudget = guardrailState === "CACHE_ONLY" ? 0 : Math.min(deepProfile.apiBudget, MAX_API_CALLS);
 
     // --- EXECUTION OR RETRIEVAL ---
     let limitedPlaces: any[] = [];
     let nextToken: string | undefined = undefined;
     let enrichedPlaces: any[] = [];
+    let chargedCredits = 0;
+    let cacheHit = false;
+    let apiCallsUsed = 0;
+    let deepFillSummary: DeepFillSummary = {
+        apiCallsUsed: 0,
+        uniqueAdded: 0,
+        stopReason: "exhausted",
+    };
+    let deepResultPoolCount = 0;
 
-    // A. Handle "Next Page" of Deep Search
+    // A. Handle "Next Page" of Deep Search (Progressive)
     if (initialPageToken && initialPageToken.startsWith("deep:")) {
+
         const rawStartIndex = parseInt(initialPageToken.split(":")[1]);
         const startIndex = Number.isFinite(rawStartIndex) ? Math.max(0, rawStartIndex) : NaN;
         if (isNaN(startIndex)) throw new Error("Geçersiz sayfa tokenı.");
 
-        // IMPORTANT (unit economics): deep pagination must not trigger additional Google API scans,
-        // otherwise users can force large external spend for a small per-click credit charge.
-        // We only paginate over already-cached deep results here.
-
-        // Fetch from Redis List (prefer full cached place data if available)
-        const [allPlacesParam, allIdsParam] = await Promise.all([
+        // Deep pagination order: DeepQueryIndex -> Redis deep payloads.
+        const [deepIndexedIds, allPlacesParam, allIdsParam] = await Promise.all([
+            readDeepQueryIndex({ normalizedCity, normalizedKeyword }),
             redis.get(listDataCacheKey),
             redis.get(listCacheKey),
         ]);
 
+        let allPlaces: any[] = [];
         if (allPlacesParam) {
             const parsed = safeJsonParse<any>(allPlacesParam);
-            const allPlaces = Array.isArray(parsed) ? parsed : (parsed?.places || []);
+            allPlaces = Array.isArray(parsed) ? parsed : (parsed?.places || []);
+        }
 
-            const safeStart = Math.min(startIndex, allPlaces.length);
-            limitedPlaces = allPlaces.slice(safeStart, safeStart + DEEP_PAGE_SIZE);
+        const safeStart = Math.min(startIndex, allPlaces.length);
+        let hasEnoughCached = safeStart + DEEP_PAGE_SIZE <= allPlaces.length;
+        let didProgressiveSearch = false;
+
+        // PROGRESSIVE DEEP SEARCH: If cache doesn't have enough results and deep state
+        // is not done yet, trigger additional API calls to find more results.
+        if (!hasEnoughCached && deepSearch && guardrailState === "NORMAL") {
+            const deepStateKeyVal = deepStateKey(normalizedCity, normalizedKeyword);
+            const existingState = safeJsonParse<DeepScanStateV1>(await redis.get(deepStateKeyVal));
+
+            if (existingState && !existingState.done) {
+                // Resolve city viewport for progressive fill
+                const cityViewportResult = await resolveCityViewport({ city, normalizedCity, userId, tier });
+                const cityViewport = cityViewportResult.viewport;
+
+                if (cityViewport) {
+                    const progressiveBudget = Math.max(8, Math.floor(deepScanApiBudget * 0.5));
+                    const progressiveTarget = allPlaces.length + DEEP_PAGE_SIZE + 20; // Aim for at least one more page
+
+                    const progressiveFill = await fillDeepCacheToTarget({
+                        city,
+                        normalizedCity,
+                        normalizedKeyword,
+                        keyword,
+                        cityViewport,
+                        billingUserId: userId,
+                        billingTier: tier,
+                        baseGridSize: gridSize,
+                        recursiveGridSize,
+                        maxPagesPerGrid,
+                        maxDepth,
+                        pageSize: DEEP_PAGE_SIZE,
+                        listCacheKey,
+                        listDataCacheKey,
+                        ttlSeconds: DEEP_SEARCH_CACHE_TTL_SECONDS,
+                        targetCount: progressiveTarget,
+                        apiCallBudget: progressiveBudget,
+                    });
+                    apiCallsUsed += progressiveFill.apiCallsUsed;
+                    didProgressiveSearch = progressiveFill.apiCallsUsed > 0;
+
+                    // Re-read updated cache
+                    const updatedRaw = await redis.get(listDataCacheKey);
+                    const updatedParsed = safeJsonParse<any>(updatedRaw);
+                    allPlaces = Array.isArray(updatedParsed) ? updatedParsed : (updatedParsed?.places || []);
+                }
+            }
+        }
+
+        // Now paginate from the (possibly expanded) cache
+        const finalStart = Math.min(startIndex, allPlaces.length);
+        limitedPlaces = allPlaces.slice(finalStart, finalStart + DEEP_PAGE_SIZE);
+
+        if (limitedPlaces.length === 0) {
+            // Try fallback to DB via IDs
+            const redisIds = safeJsonParse<string[]>(allIdsParam) || [];
+            const allIds = Array.isArray(deepIndexedIds) && deepIndexedIds.length > 0 ? deepIndexedIds : redisIds;
+            if (allIds.length > 0) {
+                const idStart = Math.min(startIndex, allIds.length);
+                const sliceIds = allIds.slice(idStart, idStart + DEEP_PAGE_SIZE);
+                if (sliceIds.length > 0) {
+                    const placesFromDb = await prisma.place.findMany({
+                        where: { googleId: { in: sliceIds } }
+                    });
+                    limitedPlaces = placesFromDb.map(p => ({
+                        place_id: p.googleId,
+                        name: p.name,
+                        formatted_address: p.address,
+                        formatted_phone_number: p.phone || (Array.isArray(p.phones) && p.phones.length > 0 ? p.phones[0] : undefined),
+                        rating: p.rating,
+                        user_ratings_total: p.userRatingsTotal,
+                        photos: [],
+                        geometry: { location: { lat: p.latitude, lng: p.longitude } },
+                        location: (p.latitude && p.longitude) ? { latitude: p.latitude, longitude: p.longitude } : undefined,
+                        website: p.website,
+                        types: p.types,
+                    }));
+                    const nextStart = idStart + DEEP_PAGE_SIZE;
+                    if (nextStart < allIds.length) nextToken = `deep:${nextStart}`;
+                }
+            }
+
             if (limitedPlaces.length === 0) {
-                return { places: [], nextPageToken: undefined };
+                return { places: [], nextPageToken: undefined, effectiveSource, chargedCredits: 0, apiCallsUsed: 0 };
             }
-
-            enrichedPlaces = await persistAndPublish(limitedPlaces);
-
-            const nextStart = safeStart + limitedPlaces.length;
-            if (nextStart < allPlaces.length) nextToken = `deep:${nextStart}`;
         } else {
-            if (!allIdsParam) throw new Error("Arama süresi dolmuş, lütfen tekrar arayın.");
-            const allIds = JSON.parse(allIdsParam);
-            const safeStart = Math.min(startIndex, allIds.length);
-            const sliceIds = allIds.slice(safeStart, safeStart + DEEP_PAGE_SIZE);
-            if (sliceIds.length === 0) {
-                return { places: [], nextPageToken: undefined };
-            }
+            const nextStart = finalStart + limitedPlaces.length;
+            // Check if deep state is still active → always offer "load more"
+            const deepStateKeyVal = deepStateKey(normalizedCity, normalizedKeyword);
+            const currentState = safeJsonParse<DeepScanStateV1>(await redis.get(deepStateKeyVal));
+            const deepStillActive = currentState && !currentState.done;
 
-            // Fetch details from DB
-            const placesFromDb = await prisma.place.findMany({
-                where: { googleId: { in: sliceIds } }
-            });
-
-            // Map DB objects to Google-like for uniformity, then re-run persistAndPublish
-            // to apply per-user email gating (unlocked vs masked).
-            limitedPlaces = placesFromDb.map(p => ({
-                place_id: p.googleId,
-                name: p.name,
-                formatted_address: p.address,
-                formatted_phone_number: p.phone,
-                rating: p.rating,
-                user_ratings_total: p.userRatingsTotal,
-                photos: [],
-                geometry: { location: { lat: p.latitude, lng: p.longitude } },
-                location: (p.latitude && p.longitude) ? { latitude: p.latitude, longitude: p.longitude } : undefined,
-                website: p.website,
-                types: p.types,
-            }));
-
-            enrichedPlaces = await persistAndPublish(limitedPlaces);
-
-            const nextStart = safeStart + DEEP_PAGE_SIZE;
-            if (nextStart < allIds.length) {
+            if (nextStart < allPlaces.length || deepStillActive) {
                 nextToken = `deep:${nextStart}`;
             }
         }
 
+        enrichedPlaces = await persistAndPublish(limitedPlaces);
+
         // --- BILLING TRANSACTION (deep pagination) ---
-        await prisma.$transaction(async (tx: any) => {
-            const updated = await tx.user.updateMany({
-                where: { id: userId, credits: { gte: requiredCredits } },
-                data: { credits: { decrement: requiredCredits } }
-            });
-            if (updated.count === 0) throw new Error("Yetersiz bakiye.");
+        // Charge DEEP_PAGE_LOAD if we made new API calls, PAGE_LOAD if cache-only
+        const deepPageLoadCost = (CREDIT_COSTS_BY_TIER as any)?.DEEP_PAGE_LOAD?.[tier] ?? CREDIT_COSTS.DEEP_PAGE_LOAD ?? 5;
+        const cachePageLoadCost = (CREDIT_COSTS_BY_TIER as any)?.PAGE_LOAD?.[tier] ?? CREDIT_COSTS.PAGINATION ?? 1;
+        const actualPageCost = didProgressiveSearch ? deepPageLoadCost : cachePageLoadCost;
 
-            await tx.creditTransaction.create({
-                data: {
-                    userId,
-                    amount: -requiredCredits,
-                    type: "PAGE_LOAD",
-                    description: `"${keyword}" için ${city} derin sayfa yüklemesi`,
-                    metadata: {
-                        city: normalizedCity,
-                        keyword: normalizedKeyword,
-                        deepSearch: true,
-                        pageToken: initialPageToken,
-                        startIndex,
-                        resultCount: enrichedPlaces.length,
-                        timestamp: new Date().toISOString()
+        if (!isExternalBatch) {
+            await withTenantTransaction(userId, async (tx: any) => {
+                const updated = await tx.user.updateMany({
+                    where: { id: userId, credits: { gte: actualPageCost } },
+                    data: { credits: { decrement: actualPageCost } }
+                });
+                if (updated.count === 0) throw new Error("Yetersiz bakiye.");
+
+                await tx.creditTransaction.create({
+                    data: {
+                        userId,
+                        amount: -actualPageCost,
+                        type: didProgressiveSearch ? "DEEP_PAGE_LOAD" : "PAGE_LOAD",
+                        description: didProgressiveSearch
+                            ? `"${keyword}" için ${city} ek derin arama`
+                            : `"${keyword}" için ${city} derin sayfa yüklemesi`,
+                        metadata: {
+                            city: normalizedCity,
+                            keyword: normalizedKeyword,
+                            deepSearch: true,
+                            progressive: didProgressiveSearch,
+                            source: effectiveSource,
+                            requestedSource,
+                            effectiveSource,
+                            chargedCredits: actualPageCost,
+                            pageToken: initialPageToken,
+                            startIndex,
+                            resultCount: enrichedPlaces.length,
+                            apiCallsUsed,
+                            idempotencyKeyHash,
+                            timestamp: new Date().toISOString()
+                        }
                     }
-                }
+                });
             });
-        });
+        }
+        chargedCredits = actualPageCost;
 
-        const finalResult = { places: enrichedPlaces, nextPageToken: nextToken };
+        const finalResult = { places: enrichedPlaces, nextPageToken: nextToken, effectiveSource, chargedCredits, apiCallsUsed };
         const cacheResult = { places: enrichedPlaces.map(stripPlaceForCache), nextPageToken: nextToken };
         await Promise.all([
-            redis.set(cacheKey, JSON.stringify(cacheResult), "EX", LONG_TERM_TTL),
+            redis.set(cacheKey, JSON.stringify(cacheResult), "EX", SEARCH_CACHE_TTL_SECONDS),
             prisma.searchCache.upsert({
                 where: { queryKey: cacheKey },
-                update: { results: cacheResult as any, expiresAt: new Date(Date.now() + LONG_TERM_TTL * 1000) },
-                create: { queryKey: cacheKey, results: cacheResult as any, expiresAt: new Date(Date.now() + LONG_TERM_TTL * 1000) }
+                update: { results: cacheResult as any, expiresAt: new Date(Date.now() + SEARCH_CACHE_TTL_SECONDS * 1000) },
+                create: { queryKey: cacheKey, results: cacheResult as any, expiresAt: new Date(Date.now() + SEARCH_CACHE_TTL_SECONDS * 1000) }
             })
         ]);
 
@@ -743,54 +1248,96 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
                 allPlaces = Array.isArray(parsedGlobal) ? parsedGlobal : (parsedGlobal?.places || []);
             }
 
-            if (allPlaces.length > 0) {
-                // No need to call Google again; proceed to slicing/persisting below.
-            } else {
-                // 1. Get Viewport (using a cheap TextSearch for city)
-                const cityResult = await googlePlacesGateway.searchText(city, {
-                    pageSize: 5,
-                    billing: { userId, tier },
-                });
-
-                // Prefer localities (cities) over broader administrative areas or countries
-                const preferredTypes = ['locality', 'administrative_area_level_3', 'administrative_area_level_2', 'administrative_area_level_1'];
-                let cityPlace = cityResult.places.find((p: any) =>
-                    p.types?.some((t: string) => preferredTypes.includes(t))
-                ) || cityResult.places[0];
-
-                console.log(`[Deep Search] Viewport check for "${city}":`, {
-                    hasPlace: !!cityPlace,
-                    hasViewport: !!cityPlace?.viewport,
-                    placeTypes: cityPlace?.types,
-                    placeName: cityPlace?.displayName?.text || cityPlace?.name
-                });
-
-                const cityViewport = cityPlace?.viewport ? {
-                    northeast: {
-                        lat: Number((cityPlace.viewport as any).northeast?.latitude || (cityPlace.viewport as any).high?.latitude || 0),
-                        lng: Number((cityPlace.viewport as any).northeast?.longitude || (cityPlace.viewport as any).high?.longitude || 0)
-                    },
-                    southwest: {
-                        lat: Number((cityPlace.viewport as any).southwest?.latitude || (cityPlace.viewport as any).low?.latitude || 0),
-                        lng: Number((cityPlace.viewport as any).southwest?.longitude || (cityPlace.viewport as any).low?.longitude || 0)
+            // Redis deep cache expired → re-hydrate from DB via DeepQueryIndex
+            if (allPlaces.length === 0 && DEEP_INDEX_READ_ENABLED) {
+                const indexedPlaceIds = await readDeepQueryIndex({ normalizedCity, normalizedKeyword });
+                if (indexedPlaceIds && indexedPlaceIds.length > 0) {
+                    const dbPlaces = await prisma.place.findMany({
+                        where: { googleId: { in: indexedPlaceIds.slice(0, 2000) } },
+                        select: {
+                            googleId: true, name: true, address: true, phone: true,
+                            website: true, rating: true, userRatingsTotal: true,
+                            latitude: true, longitude: true, types: true,
+                        },
+                    });
+                    if (dbPlaces.length > 0) {
+                        allPlaces = dbPlaces.map((p) => ({
+                            place_id: p.googleId,
+                            name: p.name,
+                            formatted_address: p.address,
+                            formatted_phone_number: p.phone,
+                            website: p.website,
+                            rating: p.rating,
+                            user_ratings_total: p.userRatingsTotal,
+                            location: p.latitude && p.longitude
+                                ? { latitude: p.latitude, longitude: p.longitude }
+                                : undefined,
+                            types: Array.isArray(p.types) ? p.types : [],
+                        }));
+                        // Re-warm Redis so subsequent requests hit fast path
+                        await redis.set(
+                            listDataCacheKey,
+                            JSON.stringify({ places: allPlaces }),
+                            "EX",
+                            DEEP_SEARCH_CACHE_TTL_SECONDS,
+                        ).catch(() => { });
+                        debugSearchLog(`[Deep Search] Re-hydrated ${dbPlaces.length} places from DB for ${normalizedCity}:${normalizedKeyword}`);
                     }
-                } : null;
+                }
+            }
+
+            if (allPlaces.length > 0) {
+                const allIds = allPlaces.map((p: any) => p?.place_id).filter((id: unknown): id is string => typeof id === "string");
+                if (allIds.length > 0) {
+                    await upsertDeepQueryIndex({
+                        normalizedCity,
+                        normalizedKeyword,
+                        placeIds: allIds,
+                        count: allIds.length,
+                        ttlSeconds: DEEP_SEARCH_CACHE_TTL_SECONDS,
+                    });
+                }
+                // No need to call Google again; cache hit!
+                cacheHit = true;
+                deepResultPoolCount = allPlaces.length;
+                if (await shouldChargeCacheHit(userId, listDataCacheKey)) {
+                    requiredCredits = METERING_CONFIG.CACHE_HIT_COST; // Charge only 1 credit
+                    chargedCredits = requiredCredits;
+                } else {
+                    requiredCredits = 0; // Grace period or already charged
+                    chargedCredits = 0;
+                }
+            } else {
+                if (forceDeepCacheOnly) {
+                    throw new Error("Sistem koruma modunda: derin arama geçici olarak yalnızca önbellekten servis ediliyor.");
+                }
+                // 1. Resolve viewport with global city cache to avoid repeated probe calls across keywords/users.
+                const cityViewportResult = await resolveCityViewport({
+                    city,
+                    normalizedCity,
+                    userId,
+                    tier,
+                });
+                const cityViewport = cityViewportResult.viewport;
+                apiCallsUsed += cityViewportResult.apiCallsUsed;
 
                 if (!cityViewport || (cityViewport.northeast.lat === 0 && cityViewport.northeast.lng === 0)) {
-                    console.log("Deep Search fallback: No viewport found for city.");
+                    debugSearchLog("Deep Search fallback: No viewport found for city.");
                     const result = await googlePlacesGateway.searchText(`${keyword} in ${city}`, {
                         billing: { userId, tier },
+                        fieldProfile,
                     });
+                    apiCallsUsed += 1;
                     allPlaces = result.places;
                     // Persist & Publish Fallback Batch
                     const persistedBatch = await persistAndPublish(allPlaces);
                     enrichedPlaces.push(...persistedBatch);
                 } else {
-                    // Optional "hybrid" mode via explicit prefix, but default deep search uses API only.
-                    if (keyword.startsWith("scrape:")) {
+                    // Optional hybrid mode via explicit flag and legacy "scrape:" prefix.
+                    if (useMapScraper) {
                         try {
-                            const cleanKeyword = keyword.replace("scrape:", "").trim();
-                            console.log(`[Search] HYBRID MODE: Scraping for "${cleanKeyword}" in ${city}...`);
+                            const cleanKeyword = stripLegacyScrapePrefix(keyword);
+                            debugSearchLog(`[Search] HYBRID MODE: Scraping for "${cleanKeyword}" in ${city}...`);
                             const { scraperGateway } = await import('@/lib/gateway/scraper-gateway');
                             const scrapedPlaces = await scraperGateway.scanRegion(`${cleanKeyword} in ${city}`, cityViewport);
 
@@ -820,31 +1367,28 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
 
                     // API deep search should be incremental: do not pre-scan the whole city.
                     if (allPlaces.length === 0) {
-                        // Budgeted Google API calls for the initial deep scan.
-                        // Keep aligned with unit economics (see KARLILIK_ANALIZI.md).
-                        const deepInitialApiBudgetByTier: Record<SubscriptionTier, number> = {
-                            FREE: 8,
-                            STARTER: 10,
-                            PRO: 15,
-                            BUSINESS: 20,
-                        };
-
                         // Prefill multiple pages up-front to keep "Load more" cheap (cache-only).
                         // This avoids re-triggering external API calls on every pagination click.
-                        const prefillPagesByTier: Record<SubscriptionTier, number> = {
-                            FREE: 1,
-                            STARTER: 2,
-                            PRO: 3,
-                            BUSINESS: 5,
-                        };
-                        const prefillMaxResultsRaw = Number(process.env.DEEP_SEARCH_PREFILL_MAX_RESULTS || 300);
-                        const prefillMaxResults = Math.max(DEEP_PAGE_SIZE, Math.min(3000, prefillMaxResultsRaw));
-                        const prefillTargetCount = Math.min(
+                        const prefillMaxResults = Math.max(DEEP_PAGE_SIZE, deepProfile.prefillMaxResults);
+                        const basePrefillTargetCount = Math.min(
                             prefillMaxResults,
-                            DEEP_PAGE_SIZE * (prefillPagesByTier[tier] || 1)
+                            DEEP_PAGE_SIZE * Math.max(1, deepProfile.prefillPages)
+                        );
+                        const tierBudget = Math.max(1, Math.floor(deepScanApiBudget || 1));
+                        const adaptiveApiBudget = adaptDeepPrefillBudget({
+                            normalizedKeyword,
+                            tierBudget,
+                            heatScore: Number(queryHeatScore || 0),
+                            adaptiveEnabled: DEEP_PREFILL_ADAPTIVE_ENABLED,
+                        });
+                        const budgetRatio = tierBudget > 0 ? adaptiveApiBudget / tierBudget : 1;
+                        const prefillTargetCount = Math.max(
+                            DEEP_PAGE_SIZE,
+                            Math.floor(basePrefillTargetCount * budgetRatio)
                         );
 
-                        await fillDeepCacheToTarget({
+                        deepFillSummary = await fillDeepCacheToTarget({
+                            city, // Pass raw city
                             normalizedCity,
                             normalizedKeyword,
                             keyword,
@@ -852,15 +1396,17 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
                             billingUserId: userId,
                             billingTier: tier,
                             baseGridSize: gridSize,
+                            recursiveGridSize,
                             maxPagesPerGrid,
                             maxDepth,
                             pageSize: DEEP_PAGE_SIZE,
                             listCacheKey,
                             listDataCacheKey,
-                            ttlSeconds: LONG_TERM_TTL,
+                            ttlSeconds: DEEP_SEARCH_CACHE_TTL_SECONDS,
                             targetCount: prefillTargetCount,
-                            apiCallBudget: deepInitialApiBudgetByTier[tier] || 16,
+                            apiCallBudget: adaptiveApiBudget,
                         });
+                        apiCallsUsed += deepFillSummary.apiCallsUsed;
 
                         const raw = await redis.get(listDataCacheKey);
                         const parsed = safeJsonParse<any>(raw);
@@ -868,6 +1414,7 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
                     }
                 }
             }
+            deepResultPoolCount = allPlaces.length;
 
             // Limit for First Page Return
             limitedPlaces = allPlaces.slice(0, DEEP_PAGE_SIZE);
@@ -882,13 +1429,6 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
             // Usual pattern: Only persist what we show/return.
             // So we persist `limitedPlaces`.
 
-            // Wait, if fallback path above ran `persistAndPublish`, we might double save?
-            // Fallback path added to `enrichedPlaces`.
-            // Standard Deep Search (API-based) - Only run if allPlaces is empty (meaning scraper didn't run or found nothing)
-            if (allPlaces.length === 0) {
-                // 1. Get Viewport (using a cheap TextSearch for city)
-                const cityResult = await googlePlacesGateway.searchText(city, { pageSize: 5 });
-            }
             if (enrichedPlaces.length === 0) {
                 const batch = await persistAndPublish(limitedPlaces);
                 enrichedPlaces = batch;
@@ -897,7 +1437,7 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
         } else {
             // Standard Search Logic
             const query = `${keyword} in ${city}`;
-            console.log(`[Search] Executing query: "${query}"`);
+            debugSearchLog(`[Search] Executing query: "${query}"`);
 
             let fetchCount = 0;
             const MAX_FETCHES = Math.ceil(STANDARD_PAGE_SIZE / 20) + 1;
@@ -907,8 +1447,18 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
                 const result = await googlePlacesGateway.searchText(query, {
                     pageToken: currentToken,
                     billing: { userId, tier },
+                    fieldProfile,
                 });
-                const newPlaces = result.places;
+                apiCallsUsed += 1;
+                let newPlaces = result.places;
+
+                // --- STRICT FILTERING ---
+                const originalCount = newPlaces.length;
+                newPlaces = filterPlacesByLocation(newPlaces, city);
+                if (originalCount > newPlaces.length) {
+                    debugSearchLog(`[Search-Filter] Filtered ${originalCount - newPlaces.length} places not in ${city}`);
+                }
+
 
                 // Incremental Publish!
                 if (newPlaces.length > 0) {
@@ -940,53 +1490,184 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
             ? `"${keyword}" için ${city} bölgesinde derin arama`
             : `"${keyword}" için ${city} bölgesinde arama`;
 
-        const totalCost = requiredCredits;
+        const safeResultCount = Array.isArray(limitedPlaces)
+            ? Math.max(0, Number.isFinite(limitedPlaces.length) ? Math.floor(limitedPlaces.length) : 0)
+            : 0;
 
-        await prisma.$transaction(async (tx: any) => {
-            const updated = await tx.user.updateMany({
-                where: { id: userId, credits: { gte: totalCost } },
-                data: { credits: { decrement: totalCost } }
-            });
-            if (updated.count === 0) throw new Error("Yetersiz bakiye.");
+        const effectiveRequiredCredits =
+            deepSearch && !isPagination && !cacheHit
+                ? estimateDeepSearchUsageCharge({
+                    plannedCredits: requiredCredits,
+                    apiCallsUsed: deepFillSummary.apiCallsUsed,
+                    resultCount: deepResultPoolCount,
+                    pageSize: DEEP_PAGE_SIZE,
+                })
+                : requiredCredits;
 
-            await tx.creditTransaction.create({
-                data: {
-                    userId,
-                    amount: -requiredCredits,
-                    type: deepSearch && !isPagination ? "DEEP_SEARCH" : (isPagination ? "PAGE_LOAD" : "SEARCH"),
-                    description: searchDescription,
-                    metadata: {
-                        city: normalizedCity,
-                        keyword: normalizedKeyword,
-                        resultCount: limitedPlaces.length,
-                        deepSearch,
-                        timestamp: new Date().toISOString()
-                    }
-                }
-            });
+        const totalCost = effectiveRequiredCredits;
+        let reportId: string | undefined;
 
-            // Only log history for new searches, not pagination
-            if (!isPagination) {
-                await tx.searchHistory.create({
+        const txResult = isExternalBatch
+            ? { history: null as { id: string; city: string; keyword: string } | null }
+            : await withTenantTransaction(userId, async (tx: any) => {
+                let history: { id: string; city: string; keyword: string } | null = null;
+                const updated = await tx.user.updateMany({
+                    where: { id: userId, credits: { gte: totalCost } },
+                    data: { credits: { decrement: totalCost } }
+                });
+                if (updated.count === 0) throw new Error("Yetersiz bakiye.");
+
+                await tx.creditTransaction.create({
                     data: {
                         userId,
-                        // Store user-facing values (not normalized) for nicer history UX.
-                        city: city.trim(),
-                        keyword: keyword.trim(),
-                        resultCount: deepSearch ? 999 : limitedPlaces.length // Indicator for deep search?
+                        amount: -effectiveRequiredCredits,
+                        type: deepSearch && !isPagination ? "DEEP_SEARCH" : (isPagination ? "PAGE_LOAD" : "SEARCH"),
+                        description: searchDescription,
+                        metadata: {
+                            city: normalizedCity,
+                            keyword: normalizedKeyword,
+                            source: effectiveSource,
+                            requestedSource,
+                            effectiveSource,
+                            chargedCredits: effectiveRequiredCredits,
+                            plannedCredits: requiredCredits,
+                            resultCount: safeResultCount,
+                            deepSearch,
+                            deepCoverage: deepSearch
+                                ? {
+                                    gridSize,
+                                    recursiveGridSize,
+                                    maxPagesPerGrid,
+                                    maxDepth,
+                                    apiBudget: deepScanApiBudget,
+                                    maxApiCalls: MAX_API_CALLS,
+                                    prefillPages: deepProfile.prefillPages,
+                                    prefillMaxResults: deepProfile.prefillMaxResults,
+                                    deepFillStopReason: deepFillSummary.stopReason,
+                                    deepFillApiCallsUsed: deepFillSummary.apiCallsUsed,
+                                    deepFillUniqueAdded: deepFillSummary.uniqueAdded,
+                                }
+                                : undefined,
+                            deepPricing: deepCreditQuote
+                                ? {
+                                    baseCredits: deepCreditQuote.baseCredits,
+                                    complexityCredits: deepCreditQuote.complexityCredits,
+                                    budgetCredits: deepCreditQuote.budgetCredits,
+                                    complexityScore: deepCreditQuote.complexityScore,
+                                    baselineComplexityScore: deepCreditQuote.baselineComplexityScore,
+                                }
+                                : undefined,
+                            idempotencyKeyHash,
+                            timestamp: new Date().toISOString()
+                        }
                     }
                 });
-            }
-        });
 
-        const finalResult = { places: enrichedPlaces, nextPageToken: nextToken };
+                // Only log history for new searches, not pagination
+                if (!isPagination) {
+                    history = await tx.searchHistory.create({
+                        data: {
+                            userId,
+                            // Store user-facing values (not normalized) for nicer history UX.
+                            city: city.trim(),
+                            keyword: keyword.trim(),
+                            resultCount: deepSearch ? Math.max(safeResultCount, deepResultPoolCount) : safeResultCount
+                        },
+                        select: {
+                            id: true,
+                            city: true,
+                            keyword: true,
+                        },
+                    });
+                }
+                return { history };
+            });
+        chargedCredits = effectiveRequiredCredits;
+        const createdHistory = txResult?.history || null;
+
+        if (createdHistory) {
+            try {
+                const snapshot = buildSearchReportSnapshotV1({
+                    city: createdHistory.city,
+                    keyword: createdHistory.keyword,
+                    results: enrichedPlaces || [],
+                });
+                try {
+                    const report = await withTenantTransaction(userId, async (tx: any) =>
+                        tx.searchReport.upsert({
+                            where: { searchHistoryId: createdHistory.id },
+                            update: {
+                                status: "READY",
+                                reportVersion: 1,
+                                snapshot: snapshot as any,
+                                errorReason: null,
+                            },
+                            create: {
+                                userId,
+                                searchHistoryId: createdHistory.id,
+                                status: "READY",
+                                reportVersion: 1,
+                                snapshot: snapshot as any,
+                            },
+                            select: { id: true },
+                        })
+                    );
+                    reportId = report.id;
+                } catch (error) {
+                    if (!isMissingSearchReportTableError(error)) {
+                        throw error;
+                    }
+                    logSearchReportFallback("searchPlaces.createReadyReport", userId, error);
+                }
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : "Rapor snapshot oluşturulamadı.";
+                try {
+                    const report = await withTenantTransaction(userId, async (tx: any) =>
+                        tx.searchReport.upsert({
+                            where: { searchHistoryId: createdHistory.id },
+                            update: {
+                                status: "FAILED",
+                                reportVersion: 1,
+                                snapshot: Prisma.JsonNull,
+                                errorReason: reason.slice(0, 500),
+                            },
+                            create: {
+                                userId,
+                                searchHistoryId: createdHistory.id,
+                                status: "FAILED",
+                                reportVersion: 1,
+                                snapshot: Prisma.JsonNull,
+                                errorReason: reason.slice(0, 500),
+                            },
+                            select: { id: true },
+                        })
+                    );
+                    reportId = report.id;
+                } catch (upsertError) {
+                    if (!isMissingSearchReportTableError(upsertError)) {
+                        throw upsertError;
+                    }
+                    logSearchReportFallback("searchPlaces.createFailedReport", userId, upsertError);
+                }
+            }
+        }
+
+        const finalResult = {
+            places: enrichedPlaces,
+            nextPageToken: nextToken,
+            effectiveSource,
+            chargedCredits,
+            historyId: createdHistory?.id,
+            reportId,
+            apiCallsUsed,
+        };
         const cacheResult = { places: enrichedPlaces.map(stripPlaceForCache), nextPageToken: nextToken };
         await Promise.all([
-            redis.set(cacheKey, JSON.stringify(cacheResult), "EX", LONG_TERM_TTL),
+            redis.set(cacheKey, JSON.stringify(cacheResult), "EX", SEARCH_CACHE_TTL_SECONDS),
             prisma.searchCache.upsert({
                 where: { queryKey: cacheKey },
-                update: { results: cacheResult as any, expiresAt: new Date(Date.now() + LONG_TERM_TTL * 1000) },
-                create: { queryKey: cacheKey, results: cacheResult as any, expiresAt: new Date(Date.now() + LONG_TERM_TTL * 1000) }
+                update: { results: cacheResult as any, expiresAt: new Date(Date.now() + SEARCH_CACHE_TTL_SECONDS * 1000) },
+                create: { queryKey: cacheKey, results: cacheResult as any, expiresAt: new Date(Date.now() + SEARCH_CACHE_TTL_SECONDS * 1000) }
             })
         ]);
 
@@ -999,43 +1680,53 @@ export async function executeSearchCore(city: string, keyword: string, userId: s
         const result = await googlePlacesGateway.searchText(query, {
             pageToken: initialPageToken,
             billing: { userId, tier },
+            fieldProfile,
         });
+        apiCallsUsed += 1;
         limitedPlaces = result.places; // Google returns 20
         nextToken = result.nextPageToken;
 
-        await prisma.$transaction(async (tx: any) => {
-            const updated = await tx.user.updateMany({
-                where: { id: userId, credits: { gte: requiredCredits } },
-                data: { credits: { decrement: requiredCredits } }
-            });
-            if (updated.count === 0) throw new Error("Yetersiz bakiye.");
-            await tx.creditTransaction.create({
-                data: {
-                    userId,
-                    amount: -requiredCredits,
-                    type: "PAGE_LOAD",
-                    description: `"${keyword}" araması sayfa yüklemesi`,
-                    metadata: {
-                        city: normalizedCity,
-                        keyword: normalizedKeyword,
-                        pageToken: initialPageToken,
-                        timestamp: new Date().toISOString()
+        if (!isExternalBatch) {
+            await withTenantTransaction(userId, async (tx: any) => {
+                const updated = await tx.user.updateMany({
+                    where: { id: userId, credits: { gte: requiredCredits } },
+                    data: { credits: { decrement: requiredCredits } }
+                });
+                if (updated.count === 0) throw new Error("Yetersiz bakiye.");
+                await tx.creditTransaction.create({
+                    data: {
+                        userId,
+                        amount: -requiredCredits,
+                        type: "PAGE_LOAD",
+                        description: `"${keyword}" araması sayfa yüklemesi`,
+                        metadata: {
+                            city: normalizedCity,
+                            keyword: normalizedKeyword,
+                            source: effectiveSource,
+                            requestedSource,
+                            effectiveSource,
+                            chargedCredits: requiredCredits,
+                            pageToken: initialPageToken,
+                            idempotencyKeyHash,
+                            timestamp: new Date().toISOString()
+                        }
                     }
-                }
+                });
             });
-        });
+        }
+        chargedCredits = requiredCredits;
 
         // Persist & Publish
         enrichedPlaces = await persistAndPublish(limitedPlaces);
 
-        const finalResult = { places: enrichedPlaces, nextPageToken: nextToken };
+        const finalResult = { places: enrichedPlaces, nextPageToken: nextToken, effectiveSource, chargedCredits, apiCallsUsed };
         const cacheResult = { places: enrichedPlaces.map(stripPlaceForCache), nextPageToken: nextToken };
         await Promise.all([
-            redis.set(cacheKey, JSON.stringify(cacheResult), "EX", LONG_TERM_TTL),
+            redis.set(cacheKey, JSON.stringify(cacheResult), "EX", SEARCH_CACHE_TTL_SECONDS),
             prisma.searchCache.upsert({
                 where: { queryKey: cacheKey },
-                update: { results: cacheResult as any, expiresAt: new Date(Date.now() + LONG_TERM_TTL * 1000) },
-                create: { queryKey: cacheKey, results: cacheResult as any, expiresAt: new Date(Date.now() + LONG_TERM_TTL * 1000) }
+                update: { results: cacheResult as any, expiresAt: new Date(Date.now() + SEARCH_CACHE_TTL_SECONDS * 1000) },
+                create: { queryKey: cacheKey, results: cacheResult as any, expiresAt: new Date(Date.now() + SEARCH_CACHE_TTL_SECONDS * 1000) }
             })
         ]);
 
@@ -1050,17 +1741,22 @@ export async function searchPlacesInternal(
     initialPageToken?: string,
     userId?: string,
     deepSearch: boolean = false,
-    jobId?: string
+    jobId?: string,
+    source: SearchSource = "default",
+    flags: SearchFlags = {},
+    runtimeOptions: SearchRuntimeOptions = {}
 ) {
     const normalizedCity = normalizeSearchInput(city);
     const normalizedKeyword = normalizeSearchInput(keyword);
     const effectiveUserId = userId || "default-user";
+    const requestFieldProfile = resolveSearchFieldProfile();
+    await recordSearchRequestMetric().catch(() => { });
 
     if (!normalizedCity || !normalizedKeyword) {
         throw new Error("Şehir ve anahtar kelime zorunludur.");
     }
 
-    console.log(`[DEBUG] searchPlaces called for city: ${normalizedCity}, keyword: ${normalizedKeyword}, deepSearch: ${deepSearch}`);
+    debugSearchLog(`[DEBUG] searchPlaces called for city: ${normalizedCity}, keyword: ${normalizedKeyword}, deepSearch: ${deepSearch}`);
 
     const cacheKey = buildSearchCacheKey({
         userId: effectiveUserId,
@@ -1069,15 +1765,30 @@ export async function searchPlacesInternal(
         deepSearch,
         initialPageToken,
     });
+    const negativeKey = negativeSearchCacheKey(normalizedCity, normalizedKeyword);
     const lockKey = `lock:${cacheKey}`;
+
+    if (NEGATIVE_CACHE_ENABLED && !initialPageToken) {
+        const negativeCached = await redis.get(negativeKey);
+        if (negativeCached === "1") {
+            await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
+            return { places: [], nextPageToken: undefined };
+        }
+    }
 
     // 1) Redis cache (Global)
     const cachedResults = await redis.get(cacheKey);
     if (cachedResults) {
         const parsed = stripJobId(JSON.parse(cachedResults)) as any;
-        parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
-        console.log(`[Search] Global Redis Cache Hit: ${cacheKey}`);
-        return parsed;
+        if (shouldTreatAsStaleEmptyCache(parsed, initialPageToken)) {
+            await redis.del(cacheKey).catch(() => { });
+        } else {
+            parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
+            debugSearchLog(`[Search] Global Redis Cache Hit: ${cacheKey}`);
+            await recordSearchCacheHitMetric("redis").catch(() => { });
+            await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
+            return parsed;
+        }
     }
 
     // 2) Legacy Redis cache (User-specific fallback)
@@ -1086,9 +1797,15 @@ export async function searchPlacesInternal(
     const legacyCached = await redis.get(legacyKey);
     if (legacyCached) {
         const parsed = stripJobId(JSON.parse(legacyCached)) as any;
-        parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
-        console.log(`[Search] Legacy Redis Cache Hit: ${legacyKey}`);
-        return parsed;
+        if (shouldTreatAsStaleEmptyCache(parsed, initialPageToken)) {
+            await redis.del(legacyKey).catch(() => { });
+        } else {
+            parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
+            debugSearchLog(`[Search] Legacy Redis Cache Hit: ${legacyKey}`);
+            await recordSearchCacheHitMetric("legacy").catch(() => { });
+            await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
+            return parsed;
+        }
     }
 
     // 3) DB cache (Global fallback)
@@ -1097,13 +1814,17 @@ export async function searchPlacesInternal(
     });
 
     if (dbCache && dbCache.expiresAt > new Date()) {
-        const ttlSeconds = Math.max(1, Math.floor((dbCache.expiresAt.getTime() - Date.now()) / 1000));
         const safe = stripJobId(dbCache.results as any);
-        await redis.set(cacheKey, JSON.stringify(safe), "EX", ttlSeconds);
-        const parsed = safe as any;
-        parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
-        console.log(`[Search] Global DB Cache Hit: ${cacheKey}`);
-        return parsed;
+        if (!shouldTreatAsStaleEmptyCache(safe, initialPageToken)) {
+            const ttlSeconds = Math.max(1, Math.floor((dbCache.expiresAt.getTime() - Date.now()) / 1000));
+            await redis.set(cacheKey, JSON.stringify(safe), "EX", ttlSeconds);
+            const parsed = safe as any;
+            parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
+            debugSearchLog(`[Search] Global DB Cache Hit: ${cacheKey}`);
+            await recordSearchCacheHitMetric("db").catch(() => { });
+            await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
+            return parsed;
+        }
     }
 
     // 4) DB cache (Legacy fallback)
@@ -1112,11 +1833,35 @@ export async function searchPlacesInternal(
     });
     if (legacyDbCache && legacyDbCache.expiresAt > new Date()) {
         const safe = stripJobId(legacyDbCache.results as any);
-        const parsed = safe as any;
-        parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
-        console.log(`[Search] Legacy DB Cache Hit: ${legacyKey}`);
-        return parsed;
+        if (!shouldTreatAsStaleEmptyCache(safe, initialPageToken)) {
+            const parsed = safe as any;
+            parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
+            debugSearchLog(`[Search] Legacy DB Cache Hit: ${legacyKey}`);
+            await recordSearchCacheHitMetric("legacy").catch(() => { });
+            await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
+            return parsed;
+        }
     }
+
+    const runtimeGuard = await evaluateRuntimeTamperGuard({
+        provider: (process.env.SCRAPER_PROVIDER || "legacy").trim().toLowerCase(),
+        failClose: process.env.RUNTIME_TAMPER_FAIL_CLOSE === "true",
+    }).catch(() => ({ mode: "normal" as const }));
+
+    if (runtimeGuard.mode === "blocked") {
+        const error = new Error("Arama servisi geçici koruma modunda. Lütfen kısa süre sonra tekrar deneyin.");
+        (error as any).statusCode = 503;
+        throw error;
+    }
+
+    const effectiveRuntimeOptions: SearchRuntimeOptions =
+        runtimeGuard.mode === "cache_only"
+            ? {
+                ...runtimeOptions,
+                forceDeepCacheOnly: true,
+                runtimeGuardReason: runtimeGuard.reason,
+            }
+            : runtimeOptions;
 
     let lockToken: string | null = null;
     try {
@@ -1125,14 +1870,43 @@ export async function searchPlacesInternal(
             const cachedFromWait = await waitForValue(cacheKey, WAIT_FOR_CACHE_MS, WAIT_POLL_MS);
             if (cachedFromWait) {
                 const parsed = stripJobId(JSON.parse(cachedFromWait)) as any;
-                parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
-                return parsed;
+                if (shouldTreatAsStaleEmptyCache(parsed, initialPageToken)) {
+                    await redis.del(cacheKey).catch(() => { });
+                } else {
+                    parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
+                    await recordSearchCacheHitMetric("redis").catch(() => { });
+                    await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
+                    return parsed;
+                }
             }
             lockToken = await acquireLock(lockKey, LOCK_TTL_MS);
             if (!lockToken) throw new Error("Sistem şu an bu aramayı gerçekleştiriyor.");
         }
 
-        return await executeSearchCore(city, keyword, effectiveUserId, initialPageToken, deepSearch, jobId);
+        const result = await executeSearchCore(
+            city,
+            keyword,
+            effectiveUserId,
+            initialPageToken,
+            deepSearch,
+            jobId,
+            source,
+            flags,
+            effectiveRuntimeOptions
+        );
+        await recordSearchApiCallsForRequest({
+            apiCalls: Math.max(0, Math.floor(result.apiCallsUsed || 0)),
+            fieldProfile: requestFieldProfile,
+        }).catch(() => { });
+        if (!initialPageToken && NEGATIVE_CACHE_ENABLED) {
+            const count = Array.isArray(result?.places) ? result.places.length : 0;
+            if (count === 0) {
+                await redis.set(negativeKey, "1", "EX", NEGATIVE_CACHE_TTL_SECONDS).catch(() => { });
+            } else {
+                await Promise.resolve((redis as any).del?.(negativeKey)).catch(() => { });
+            }
+        }
+        return result;
     } finally {
         if (lockToken) await releaseLock(lockKey, lockToken);
     }
@@ -1143,7 +1917,9 @@ export async function searchPlaces(
     city: string,
     keyword: string,
     initialPageToken?: string,
-    deepSearch: boolean = false
+    deepSearch: boolean = false,
+    source: SearchSource = "default",
+    flags: SearchFlags = {}
 ) {
     const session = await auth();
     if (!session?.user?.id) {
@@ -1152,7 +1928,8 @@ export async function searchPlaces(
 
     const userId = session.user.id;
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    const tier = (user?.subscriptionTier as SubscriptionTier) || "FREE";
+    if (!user) throw new Error("Kullanıcı bulunamadı.");
+    const tier = resolveSubscriptionTier(user.subscriptionTier);
     const plan = PLANS[tier] || PLANS.FREE;
 
     {
@@ -1162,7 +1939,15 @@ export async function searchPlaces(
             action: "SEARCH_REQUEST",
             ip,
             userAgent,
-            metadata: { city, keyword, deepSearch, hasPageToken: Boolean(initialPageToken), tier },
+            metadata: {
+                city,
+                keyword,
+                deepSearch,
+                source,
+                hasPageToken: Boolean(initialPageToken),
+                tier,
+                useMapScraper: Boolean(flags.useMapScraper),
+            },
         });
     }
 
@@ -1175,14 +1960,71 @@ export async function searchPlaces(
 
     if (useBackgroundWorker) {
         try {
-            const asyncRes = await searchPlacesAsyncInternal(city, keyword, userId, initialPageToken, deepSearch);
+            const asyncRes = await searchPlacesAsyncInternal(city, keyword, userId, initialPageToken, deepSearch, source, flags);
 
             if (asyncRes.type === "CACHED") {
+                let finalCharged = asyncRes.results?.chargedCredits || 0;
+
+                // Metering logic for async cache hits (similar to API/Search routes)
+                if (finalCharged === 0) {
+                    const cacheKey = buildSearchCacheKey({
+                        userId,
+                        normalizedCity: normalizeSearchInput(city),
+                        normalizedKeyword: normalizeSearchInput(keyword),
+                        deepSearch,
+                        initialPageToken,
+                    });
+
+                    const shouldCharge = await shouldChargeCacheHit(userId, cacheKey);
+                    if (shouldCharge) {
+                        const cost = METERING_CONFIG.CACHE_HIT_COST;
+
+                        if ((user.credits ?? 0) < cost) {
+                            // Fail gracefully for cache access if no credits, or throw? 
+                            // Throwing stops the user from seeing data they technically "have" in cache but can't pay for access.
+                            throw new Error("Yetersiz bakiye (Önbellek Erişimi).");
+                        }
+
+                        await withTenantTransaction(userId, async (tx: any) => {
+                            const updated = await tx.user.updateMany({
+                                where: { id: userId, credits: { gte: cost } },
+                                data: { credits: { decrement: cost } },
+                            });
+                            if (updated.count === 0) throw new Error("Yetersiz bakiye.");
+
+                            await tx.creditTransaction.create({
+                                data: {
+                                    userId,
+                                    amount: -cost,
+                                    type: "CACHE_HIT",
+                                    description: `"${keyword}" için ${city} bölgesinde arama (önbellek)`,
+                                    metadata: buildCreditMetadata({
+                                        action: "CACHE_HIT",
+                                        cacheKey,
+                                        googleApiCalls: 0,
+                                        estimatedGoogleSpend: 0,
+                                        chargedCredits: cost,
+                                        city: normalizeSearchInput(city),
+                                        keyword: normalizeSearchInput(keyword),
+                                        source: source,
+                                        meteringChannel: "background_worker_cache"
+                                    })
+                                }
+                            });
+                        });
+                        finalCharged = cost;
+                    }
+                }
+
                 return {
                     success: true,
                     data: asyncRes.results?.places || [],
                     nextPageToken: asyncRes.results?.nextPageToken,
-                    credits: user?.credits || 0,
+                    effectiveSource: asyncRes.results?.effectiveSource,
+                    chargedCredits: finalCharged,
+                    historyId: asyncRes.results?.historyId,
+                    reportId: asyncRes.results?.reportId,
+                    credits: (user?.credits || 0) - finalCharged,
                 };
             }
 
@@ -1193,7 +2035,15 @@ export async function searchPlaces(
                     action: "SEARCH_JOB_ENQUEUED",
                     ip,
                     userAgent,
-                    metadata: { jobId: asyncRes.jobId, city, keyword, deepSearch, tier },
+                    metadata: {
+                        jobId: asyncRes.jobId,
+                        city,
+                        keyword,
+                        deepSearch,
+                        tier,
+                        source,
+                        useMapScraper: Boolean(flags.useMapScraper),
+                    },
                 });
             }
 
@@ -1203,17 +2053,24 @@ export async function searchPlaces(
                 message: asyncRes.message || "Arama işlemi arka planda başlatıldı.",
                 data: [],
                 nextPageToken: undefined,
+                effectiveSource: undefined,
+                chargedCredits: undefined,
+                historyId: undefined,
+                reportId: undefined,
                 credits: user?.credits || 0,
             };
         } catch (e) {
             console.error("Failed to enqueue job:", e);
-            // Fallback to inline execution if queue fails?
-            // Or throw?
-            // Let's fallback to inline for resilience.
+            const allowInlineFallback =
+                process.env.NODE_ENV !== "production" ||
+                process.env.SEARCH_INLINE_FALLBACK_ENABLED === "true";
+            if (!allowInlineFallback) {
+                throw new Error("Arama servisi şu an yoğun. Lütfen birkaç saniye sonra tekrar deneyin.");
+            }
         }
     }
 
-    const res = await searchPlacesInternal(city, keyword, undefined, initialPageToken, userId, deepSearch);
+    const res = await searchPlacesInternal(city, keyword, undefined, initialPageToken, userId, deepSearch, undefined, source, flags);
 
     {
         const { ip, userAgent } = await getRequestMeta();
@@ -1222,7 +2079,18 @@ export async function searchPlaces(
             action: "SEARCH_COMPLETED_INLINE",
             ip,
             userAgent,
-            metadata: { city, keyword, deepSearch, hasPageToken: Boolean(initialPageToken), resultCount: (res?.places || []).length, nextPageToken: res?.nextPageToken || null },
+            metadata: {
+                city,
+                keyword,
+                deepSearch,
+                source,
+                effectiveSource: res?.effectiveSource || source,
+                chargedCredits: res?.chargedCredits ?? null,
+                hasPageToken: Boolean(initialPageToken),
+                useMapScraper: Boolean(flags.useMapScraper),
+                resultCount: (res?.places || []).length,
+                nextPageToken: res?.nextPageToken || null
+            },
         });
     }
 
@@ -1230,11 +2098,23 @@ export async function searchPlaces(
         success: true,
         data: res.places || [],
         nextPageToken: res.nextPageToken,
+        effectiveSource: res.effectiveSource,
+        chargedCredits: res.chargedCredits,
+        historyId: res.historyId,
+        reportId: res.reportId,
         credits: user?.credits || 0 // approximate, actual credits deducted in internal
     };
 }
 
-export async function searchPlacesAsyncInternal(city: string, keyword: string, userId: string = "default-user", initialPageToken?: string, deepSearch: boolean = false) {
+export async function searchPlacesAsyncInternal(
+    city: string,
+    keyword: string,
+    userId: string = "default-user",
+    initialPageToken?: string,
+    deepSearch: boolean = false,
+    source: SearchSource = "default",
+    flags: SearchFlags = {}
+) {
     // 1. Validate Input
     const validated = SearchSchema.safeParse({ city, keyword, deepSearch });
     if (!validated.success) {
@@ -1258,8 +2138,13 @@ export async function searchPlacesAsyncInternal(city: string, keyword: string, u
     const cachedResults = await redis.get(cacheKey);
     if (cachedResults) {
         const parsed = stripJobId(JSON.parse(cachedResults)) as any;
-        parsed.places = await hydratePlacesForUser(userId, parsed.places || []);
-        return { type: "CACHED", results: parsed };
+        if (shouldTreatAsStaleEmptyCache(parsed, initialPageToken)) {
+            await redis.del(cacheKey).catch(() => { });
+        } else {
+            parsed.places = await hydratePlacesForUser(userId, parsed.places || []);
+            await recordSearchCacheHitMetric("redis").catch(() => { });
+            return { type: "CACHED", results: parsed };
+        }
     }
 
     // 3. Thundering Herd Protection:
@@ -1287,8 +2172,13 @@ export async function searchPlacesAsyncInternal(city: string, keyword: string, u
         const secondCacheCheck = await redis.get(cacheKey);
         if (secondCacheCheck) {
             const parsed = stripJobId(JSON.parse(secondCacheCheck)) as any;
-            parsed.places = await hydratePlacesForUser(userId, parsed.places || []);
-            return { type: "CACHED", results: parsed };
+            if (shouldTreatAsStaleEmptyCache(parsed, initialPageToken)) {
+                await redis.del(cacheKey).catch(() => { });
+            } else {
+                parsed.places = await hydratePlacesForUser(userId, parsed.places || []);
+                await recordSearchCacheHitMetric("redis").catch(() => { });
+                return { type: "CACHED", results: parsed };
+            }
         }
 
         // Double check active-job tracker inside lock too
@@ -1296,7 +2186,16 @@ export async function searchPlacesAsyncInternal(city: string, keyword: string, u
         if (activeJobId) return { type: "JOB", jobId: activeJobId, message: "Arama zaten devrededir." };
 
         // 4. Add to Queue
-        const jobId = await addSearchJob({ city: validatedCity, keyword: validatedKeyword, userId, initialPageToken, deepSearch });
+        await assertWorkerOnline();
+        const jobId = await addSearchJob({
+            city: validatedCity,
+            keyword: validatedKeyword,
+            userId,
+            initialPageToken,
+            deepSearch,
+            source,
+            flags,
+        });
 
         // 5. Set status and tracker in Redis
         await redis.set(`job:${jobId}:status`, "pending", "EX", 3600);
@@ -1313,11 +2212,13 @@ export async function searchPlacesAsync(
     city: string,
     keyword: string,
     initialPageToken?: string,
-    deepSearch: boolean = false
+    deepSearch: boolean = false,
+    source: SearchSource = "default",
+    flags: SearchFlags = {}
 ) {
     const session = await auth();
     if (!session?.user?.id) {
         throw new Error("Oturum açmanız gerekiyor.");
     }
-    return searchPlacesAsyncInternal(city, keyword, session.user.id, initialPageToken, deepSearch);
+    return searchPlacesAsyncInternal(city, keyword, session.user.id, initialPageToken, deepSearch, source, flags);
 }

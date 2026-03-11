@@ -1,0 +1,33 @@
+#!/usr/bin/expect -f
+
+set timeout -1
+set ip "89.167.7.159"
+set user "root"
+set password "210104203Ss."
+
+spawn ssh -o StrictHostKeyChecking=no $user@$ip
+expect {
+    "password:" {
+        send "$password\r"
+        exp_continue
+    }
+    "# " {
+        send "echo '--- STARTING APP ---\'\r"
+        send "pm2 start zakrom-web\r"
+        
+        # Wait a bit
+        sleep 5
+        
+        send "echo '--- PM2 STATUS ---\'\r"
+        send "pm2 list\r"
+        
+        send "echo '--- NETSTAT ---\'\r"
+        send "netstat -tulnp | grep 3001\r"
+
+        send "echo '--- LOGS ---\'\r"
+        send "pm2 logs zakrom-web --lines 50 --nostream\r"
+
+        send "exit\r"
+    }
+}
+expect eof

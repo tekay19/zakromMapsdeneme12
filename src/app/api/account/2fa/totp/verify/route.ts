@@ -24,7 +24,7 @@ export async function POST(req: Request) {
         );
     }
 
-    let body: { secret?: string; code?: string };
+    let body: { secret?: string; code?: string; token?: string };
     try {
         body = await req.json();
     } catch {
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
     }
 
     const secret = body.secret ?? "";
-    const code = body.code ?? "";
+    const code = (body.code ?? body.token ?? "").trim();
     if (!secret || !code) {
         return NextResponse.json({ ok: false, message: "Gecersiz istek." }, { status: 400 });
     }

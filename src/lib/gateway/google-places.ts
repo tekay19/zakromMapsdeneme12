@@ -1,6 +1,8 @@
+import { createHash } from "crypto";
 import { redis } from "@/lib/redis";
 import { withCircuitBreaker, withInflightLimiter, sleep } from "@/lib/traffic-control";
 import { GridGenerator, Viewport } from "@/lib/grid-generator";
+import { recordSearchApiCallMetric } from "@/lib/search/metrics";
 
 function readGoogleApiKeys(): string[] {
     const raw =
@@ -24,7 +26,12 @@ if (process.env.GOOGLE_PLACES_DEBUG_KEYS === "true" && process.env.NODE_ENV !== 
 }
 const FETCH_TIMEOUT_MS = Number(process.env.GOOGLE_PLACES_FETCH_TIMEOUT_MS || 10000);
 // Keep this conservative by default; high concurrency can spike costs and trigger quota issues.
-const MAX_CONCURRENCY = Number(process.env.GOOGLE_PLACES_MAX_CONCURRENCY || 20);
+const MAX_CONCURRENCY = Math.max(1, Number(process.env.GOOGLE_PLACES_MAX_CONCURRENCY || 6));
+const MIN_REQUEST_INTERVAL_MS = Math.max(
+    0,
+    Number(process.env.GOOGLE_PLACES_MIN_INTERVAL_MS || (GOOGLE_API_KEYS.length > 1 ? 120 : 250))
+);
+const KEY_COOLDOWN_FALLBACK_MS = Math.max(1000, Number(process.env.GOOGLE_PLACES_KEY_COOLDOWN_MS || 15000));
 const MOCK_MODE = process.env.GOOGLE_PLACES_MOCK === "1" || process.env.GOOGLE_PLACES_MOCK === "true";
 const MOCK_WEBSITE_BASE = (process.env.GOOGLE_PLACES_MOCK_WEBSITE_BASE || "").trim();
 
@@ -38,9 +45,102 @@ type BillingContext = {
     tier?: string;
 };
 
+type GatewayErrorOptions = {
+    code?: string;
+    retryAfterSec?: number;
+    statusCode?: number;
+};
+
+export type GooglePlacesFieldProfile = "lite" | "rich";
+
+const SEARCH_LITE_FIELD_MASK =
+    "places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.websiteUri,places.rating,places.userRatingCount,places.businessStatus,places.location,places.viewport,places.types,nextPageToken";
+const SEARCH_RICH_FIELD_MASK =
+    "places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.websiteUri,places.rating,places.userRatingCount,places.regularOpeningHours,places.businessStatus,places.location,places.viewport,places.photos,places.types,nextPageToken";
+
+function resolveFieldProfile(input?: GooglePlacesFieldProfile): GooglePlacesFieldProfile {
+    if (input === "lite" || input === "rich") return input;
+    const fallback = (process.env.GOOGLE_PLACES_FIELD_PROFILE_DEFAULT || "lite").trim().toLowerCase();
+    return fallback === "rich" ? "rich" : "lite";
+}
+
+export function getGooglePlacesFieldMask(input?: GooglePlacesFieldProfile) {
+    const profile = resolveFieldProfile(input);
+    return profile === "rich" ? SEARCH_RICH_FIELD_MASK : SEARCH_LITE_FIELD_MASK;
+}
+
+function resolveEstimatedCostPerCall(fieldProfile: GooglePlacesFieldProfile): number {
+    const defaultLite = 0.012;
+    const defaultRich = 0.017;
+    if (fieldProfile === "rich") {
+        const raw = Number(
+            process.env.GOOGLE_PLACES_ESTIMATED_COST_PER_CALL_RICH_USD ??
+            process.env.GOOGLE_PLACES_ESTIMATED_COST_PER_CALL_USD ??
+            defaultRich
+        );
+        return Number.isFinite(raw) && raw > 0 ? raw : defaultRich;
+    }
+    const raw = Number(
+        process.env.GOOGLE_PLACES_ESTIMATED_COST_PER_CALL_LITE_USD ??
+        process.env.GOOGLE_PLACES_ESTIMATED_COST_PER_CALL_USD ??
+        defaultLite
+    );
+    return Number.isFinite(raw) && raw > 0 ? raw : defaultLite;
+}
+
+function createGatewayError(message: string, options: GatewayErrorOptions = {}) {
+    const error = new Error(message) as Error & GatewayErrorOptions;
+    if (options.code) error.code = options.code;
+    if (typeof options.retryAfterSec === "number" && Number.isFinite(options.retryAfterSec)) {
+        error.retryAfterSec = Math.max(1, Math.floor(options.retryAfterSec));
+    }
+    if (typeof options.statusCode === "number" && Number.isFinite(options.statusCode)) {
+        error.statusCode = Math.floor(options.statusCode);
+    }
+    return error;
+}
+
+function parseRetryAfterSeconds(value: string | null) {
+    if (!value) return null;
+
+    const seconds = Number(value);
+    if (Number.isFinite(seconds) && seconds > 0) {
+        return Math.max(1, Math.floor(seconds));
+    }
+
+    const absoluteDateMs = Date.parse(value);
+    if (!Number.isFinite(absoluteDateMs)) return null;
+
+    const deltaMs = absoluteDateMs - Date.now();
+    if (deltaMs <= 0) return 1;
+    return Math.max(1, Math.ceil(deltaMs / 1000));
+}
+
+function looksLikeQuotaError(status: number, errorText: string) {
+    if (status === 429) return true;
+    if (status !== 403) return false;
+
+    const normalized = errorText.toLowerCase();
+    return (
+        normalized.includes("quota") ||
+        normalized.includes("resource_exhausted") ||
+        normalized.includes("rate limit") ||
+        normalized.includes("too many requests")
+    );
+}
+
+function resolveRateLimitBackoffMs(attempt: number, retryAfterSec?: number | null) {
+    if (retryAfterSec && retryAfterSec > 0) {
+        return retryAfterSec * 1000;
+    }
+    return Math.min(KEY_COOLDOWN_FALLBACK_MS, 1500 * 2 ** attempt);
+}
+
 class GooglePlacesGateway {
     private static instance: GooglePlacesGateway;
     private currentKeyIndex = 0;
+    private requestPacer: Promise<void> = Promise.resolve();
+    private lastRequestStartedAt = 0;
 
     private constructor() { }
 
@@ -51,12 +151,73 @@ class GooglePlacesGateway {
         return GooglePlacesGateway.instance;
     }
 
-    private getNextApiKey(): string {
+    private fingerprintApiKey(apiKey: string) {
+        return createHash("sha256").update(apiKey).digest("hex").slice(0, 12);
+    }
+
+    private keyCooldownRedisKey(apiKey: string) {
+        return `google:places:key-cooldown:${this.fingerprintApiKey(apiKey)}`;
+    }
+
+    private async markKeyCoolingDown(apiKey: string, retryAfterSec?: number | null) {
+        const ttlMs = Math.max(
+            1000,
+            retryAfterSec && retryAfterSec > 0 ? retryAfterSec * 1000 : KEY_COOLDOWN_FALLBACK_MS
+        );
+
+        await redis
+            .set(this.keyCooldownRedisKey(apiKey), String(Date.now() + ttlMs), "PX", ttlMs)
+            .catch(() => { });
+    }
+
+    private async getNextApiKey(): Promise<string> {
         if (MOCK_MODE) return "mock-key";
         if (GOOGLE_API_KEYS.length === 0) throw new Error("Google API Keys configuration is missing.");
+
+        let shortestCooldownMs = Number.POSITIVE_INFINITY;
+
+        for (let offset = 0; offset < GOOGLE_API_KEYS.length; offset++) {
+            const index = (this.currentKeyIndex + offset) % GOOGLE_API_KEYS.length;
+            const key = GOOGLE_API_KEYS[index];
+            const ttlMs = Number(await redis.pttl(this.keyCooldownRedisKey(key)).catch(() => -2));
+
+            if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+                this.currentKeyIndex = (index + 1) % GOOGLE_API_KEYS.length;
+                return key;
+            }
+
+            shortestCooldownMs = Math.min(shortestCooldownMs, ttlMs);
+        }
+
+        if (Number.isFinite(shortestCooldownMs) && shortestCooldownMs > 0) {
+            await sleep(Math.min(Math.max(shortestCooldownMs, 250), KEY_COOLDOWN_FALLBACK_MS));
+            return this.getNextApiKey();
+        }
+
         const key = GOOGLE_API_KEYS[this.currentKeyIndex];
         this.currentKeyIndex = (this.currentKeyIndex + 1) % GOOGLE_API_KEYS.length;
         return key;
+    }
+
+    private async waitForPacedSlot() {
+        if (MIN_REQUEST_INTERVAL_MS <= 0) return;
+
+        let releaseCurrent: () => void = () => { };
+        const previous = this.requestPacer;
+        this.requestPacer = new Promise<void>((resolve) => {
+            releaseCurrent = resolve;
+        });
+
+        await previous;
+        try {
+            const waitMs = Math.max(0, this.lastRequestStartedAt + MIN_REQUEST_INTERVAL_MS - Date.now());
+            if (waitMs > 0) {
+                await sleep(waitMs);
+            }
+            this.lastRequestStartedAt = Date.now();
+        } finally {
+            releaseCurrent();
+        }
     }
 
     private async fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number) {
@@ -69,8 +230,10 @@ class GooglePlacesGateway {
         }
     }
 
-    private async checkBudgets(ctx?: BillingContext) {
+    // Atomic Check & Reserve logic to prevent concurrent overspending
+    private async checkAndReserve(cost: number, ctx?: BillingContext) {
         if (MOCK_MODE) return;
+        if (cost <= 0) return;
 
         // Default low to protect unit economics. Override via env for production.
         const globalDailyLimit = Number(
@@ -78,8 +241,7 @@ class GooglePlacesGateway {
             process.env.GOOGLE_PLACES_DAILY_BUDGET ??
             10
         ); // Default $10/day
-
-        const globalMonthlyLimit = Number(process.env.GOOGLE_PLACES_GLOBAL_MONTHLY_BUDGET_USD || 0); // 0 = disabled
+        const globalMonthlyLimit = Number(process.env.GOOGLE_PLACES_GLOBAL_MONTHLY_BUDGET_USD || 0);
 
         const tier = (ctx?.tier || "").toUpperCase();
         const perUserMonthlyLimitByTier: Record<string, number> = {
@@ -88,44 +250,8 @@ class GooglePlacesGateway {
             PRO: Number(process.env.GOOGLE_PLACES_MONTHLY_BUDGET_PRO_USD ?? 60),
             BUSINESS: Number(process.env.GOOGLE_PLACES_MONTHLY_BUDGET_BUSINESS_USD ?? 220),
         };
-        const userMonthlyLimit = perUserMonthlyLimitByTier[tier] ?? 0; // 0 = disabled/unknown tier
+        const userMonthlyLimit = perUserMonthlyLimitByTier[tier] ?? 0;
 
-        const date = new Date().toISOString().split("T")[0];
-        const month = date.slice(0, 7); // YYYY-MM
-
-        const globalDailyKey = `google:spend:global:day:${date}`;
-        const globalMonthlyKey = `google:spend:global:month:${month}`;
-        const userMonthlyKey = ctx?.userId ? `google:spend:user:${ctx.userId}:month:${month}` : null;
-
-        const [globalDailySpendRaw, globalMonthlySpendRaw, userMonthlySpendRaw] = await Promise.all([
-            redis.get(globalDailyKey),
-            redis.get(globalMonthlyKey),
-            userMonthlyKey ? redis.get(userMonthlyKey) : Promise.resolve(null),
-        ]);
-
-        const globalDailySpend = Number(globalDailySpendRaw || 0);
-        const globalMonthlySpend = Number(globalMonthlySpendRaw || 0);
-        const userMonthlySpend = Number(userMonthlySpendRaw || 0);
-
-        if (Number.isFinite(globalDailyLimit) && globalDailyLimit > 0 && globalDailySpend >= globalDailyLimit) {
-            throw new Error(
-                `Günlük Google API bütçesi ($${globalDailyLimit}) aşıldı. Lütfen yarın tekrar deneyin veya limiti artırın.`
-            );
-        }
-        if (Number.isFinite(globalMonthlyLimit) && globalMonthlyLimit > 0 && globalMonthlySpend >= globalMonthlyLimit) {
-            throw new Error(
-                `Bu ayki Google API bütçesi ($${globalMonthlyLimit}) aşıldı. Lütfen gelecek ay tekrar deneyin veya limiti artırın.`
-            );
-        }
-        if (userMonthlyKey && Number.isFinite(userMonthlyLimit) && userMonthlyLimit > 0 && userMonthlySpend >= userMonthlyLimit) {
-            throw new Error(
-                `Bu ayki plan bazlı Google API limitinize ulaştınız ($${userMonthlyLimit}). Lütfen gelecek ay tekrar deneyin veya plan yükseltin.`
-            );
-        }
-    }
-
-    private async incrementSpend(cost: number, ctx?: BillingContext) {
-        if (MOCK_MODE) return;
         const date = new Date().toISOString().split("T")[0];
         const month = date.slice(0, 7);
 
@@ -133,19 +259,89 @@ class GooglePlacesGateway {
         const globalMonthlyKey = `google:spend:global:month:${month}`;
         const userMonthlyKey = ctx?.userId ? `google:spend:user:${ctx.userId}:month:${month}` : null;
 
-        // Keep for ~45 days to cover month boundary + audits.
-        const ttlSeconds = 60 * 60 * 24 * 45;
+        // Call counters
+        const globalCallsDayKey = `google:calls:global:day:${date}`;
+        const globalCallsMonthKey = `google:calls:global:month:${month}`;
+        const userCallsMonthKey = ctx?.userId ? `google:calls:user:${ctx.userId}:month:${month}` : null;
 
-        const ops: Promise<any>[] = [
-            redis.incrbyfloat(globalDailyKey, cost),
-            redis.expire(globalDailyKey, ttlSeconds),
-            redis.incrbyfloat(globalMonthlyKey, cost),
-            redis.expire(globalMonthlyKey, ttlSeconds),
+        const ttlSeconds = 60 * 60 * 24 * 45; // 45 days
+
+        try {
+            // 1. Increment Globally (Daily)
+            const currentDailySpend = Number(await redis.incrbyfloat(globalDailyKey, cost));
+            await redis.expire(globalDailyKey, ttlSeconds);
+            await redis.incr(globalCallsDayKey);
+            await redis.expire(globalCallsDayKey, ttlSeconds);
+
+            if (Number.isFinite(globalDailyLimit) && globalDailyLimit > 0 && currentDailySpend > globalDailyLimit) {
+                // Rollback and Block
+                this.releaseReservation(cost, ctx).catch(console.error);
+                throw new Error("Günlük sistem limiti aşıldı. Lütfen yarın tekrar deneyin.");
+            }
+
+            // 2. Increment Globally (Monthly)
+            if (globalMonthlyLimit > 0) {
+                const currentMonthlySpend = Number(await redis.incrbyfloat(globalMonthlyKey, cost));
+                await redis.expire(globalMonthlyKey, ttlSeconds);
+                await redis.incr(globalCallsMonthKey);
+
+                if (currentMonthlySpend > globalMonthlyLimit) {
+                    this.releaseReservation(cost, ctx).catch(console.error);
+                    throw new Error("Aylık sistem limiti aşıldı.");
+                }
+            } else {
+                // Even if limit disabled, track stat
+                await redis.incrbyfloat(globalMonthlyKey, cost);
+                await redis.incr(globalCallsMonthKey);
+            }
+
+            // 3. Increment User (Monthly)
+            if (userMonthlyKey && userMonthlyLimit > 0) {
+                const currentUserSpend = Number(await redis.incrbyfloat(userMonthlyKey, cost));
+                await redis.expire(userMonthlyKey, ttlSeconds);
+                if (userCallsMonthKey) await redis.incr(userCallsMonthKey);
+
+                if (currentUserSpend > userMonthlyLimit) {
+                    this.releaseReservation(cost, ctx).catch(console.error);
+                    throw new Error(`Aylık kullanım limitinize ulaştınız ($${userMonthlyLimit}).`);
+                }
+            }
+        } catch (error: any) {
+            // Fail Closed: If Redis fails, we block the request to be safe.
+            // If it's our logic error (limit reached), rethrow.
+            if (error.message.includes("limit") || error.message.includes("ulaştınız")) throw error;
+
+            console.error("[GoogleGateway] Guardrail check failed (Fail-Closed):", error);
+            throw new Error("Sistem yoğunluğu nedeniyle işlem gerçekleştirilemedi.");
+        }
+    }
+
+    private async releaseReservation(cost: number, ctx?: BillingContext) {
+        if (MOCK_MODE || cost <= 0) return;
+        const date = new Date().toISOString().split("T")[0];
+        const month = date.slice(0, 7);
+
+        const globalDailyKey = `google:spend:global:day:${date}`;
+        const globalMonthlyKey = `google:spend:global:month:${month}`;
+        const userMonthlyKey = ctx?.userId ? `google:spend:user:${ctx.userId}:month:${month}` : null;
+
+        // Counters
+        const globalCallsDayKey = `google:calls:global:day:${date}`;
+        const globalCallsMonthKey = `google:calls:global:month:${month}`;
+        const userCallsMonthKey = ctx?.userId ? `google:calls:user:${ctx.userId}:month:${month}` : null;
+
+        // Best effort rollback (decrement)
+        const ops = [
+            redis.incrbyfloat(globalDailyKey, -cost),
+            redis.decr(globalCallsDayKey),
+            redis.incrbyfloat(globalMonthlyKey, -cost),
+            redis.decr(globalCallsMonthKey)
         ];
         if (userMonthlyKey) {
-            ops.push(redis.incrbyfloat(userMonthlyKey, cost), redis.expire(userMonthlyKey, ttlSeconds));
+            ops.push(redis.incrbyfloat(userMonthlyKey, -cost));
+            if (userCallsMonthKey) ops.push(redis.decr(userCallsMonthKey));
         }
-        await Promise.all(ops);
+        await Promise.all(ops).catch(e => console.warn("[GoogleGateway] Release reservation failed:", e));
     }
 
     public async scanCity(
@@ -287,94 +483,119 @@ class GooglePlacesGateway {
 
     public async searchText(
         query: string,
-        options: { pageToken?: string; pageSize?: number; locationBias?: any; billing?: BillingContext } = {}
+        options: {
+            pageToken?: string;
+            pageSize?: number;
+            locationBias?: any;
+            billing?: BillingContext;
+            fieldProfile?: GooglePlacesFieldProfile;
+        } = {}
     ): Promise<GatewayResponse> {
         if (MOCK_MODE) {
             return mockSearchText(query, options);
         }
 
-        // Check budget before making the call
-        await this.checkBudgets(options.billing);
-
         const url = "https://places.googleapis.com/v1/places:searchText";
-        const fieldMask = "places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.websiteUri,places.rating,places.userRatingCount,places.regularOpeningHours,places.businessStatus,places.location,places.viewport,places.photos,places.types,nextPageToken";
+        const fieldProfile = resolveFieldProfile(options.fieldProfile);
+        const fieldMask = getGooglePlacesFieldMask(fieldProfile);
 
-        // Estimated cost per call (USD). Default matches our profitability analysis; override via env if pricing changes.
-        const raw = Number(process.env.GOOGLE_PLACES_ESTIMATED_COST_PER_CALL_USD ?? 0.017);
-        const ESTIMATED_COST_PER_CALL = Number.isFinite(raw) && raw > 0 ? raw : 0.017;
+        // Estimated cost per call (USD), profile-aware.
+        const ESTIMATED_COST_PER_CALL = resolveEstimatedCostPerCall(fieldProfile);
 
-        return withCircuitBreaker("google-places", { resetTimeoutSec: 60 }, async () => {
-            return withInflightLimiter("google-places:inflight", MAX_CONCURRENCY, 30, async () => {
-                let attempt = 0;
-                const maxAttempts = 3;
+        // RESERVE BUDGET BEFORE CALL
+        await this.checkAndReserve(ESTIMATED_COST_PER_CALL, options.billing);
 
-                while (attempt < maxAttempts) {
-                    const apiKey = this.getNextApiKey();
-                    try {
-                        const body: any = {
-                            textQuery: query,
-                            languageCode: "tr",
-                            pageSize: options.pageSize || 20,
-                            pageToken: options.pageToken,
-                        };
+        try {
+            return await withCircuitBreaker("google-places", { resetTimeoutSec: 60 }, async () => {
+                return withInflightLimiter("google-places:inflight", MAX_CONCURRENCY, 30, async () => {
+                    let attempt = 0;
+                    const maxAttempts = 3;
 
-                        if (options.locationBias) {
-                            body.locationBias = options.locationBias;
-                        }
+                    while (attempt < maxAttempts) {
+                        const apiKey = await this.getNextApiKey();
+                        try {
+                            await this.waitForPacedSlot();
 
-                        const response = await this.fetchWithTimeout(
-                            url,
-                            {
-                                method: "POST",
-                                headers: {
-                                    "Content-Type": "application/json",
-                                    "X-Goog-Api-Key": apiKey,
-                                    "X-Goog-FieldMask": fieldMask,
-                                },
-                                body: JSON.stringify(body),
-                            },
-                            FETCH_TIMEOUT_MS
-                        );
+                            const body: any = {
+                                textQuery: query,
+                                languageCode: "tr",
+                                pageSize: options.pageSize || 20,
+                                pageToken: options.pageToken,
+                            };
 
-                        if (!response.ok) {
-                            const errorText = await response.text();
-                            // Handle Quota Errors specifically
-                            if (response.status === 429) {
-                                console.error("Google API Quota Exceeded:", errorText);
-                                throw new Error("Google API kotası aşıldı. Lütfen daha sonra tekrar deneyin.");
+                            if (options.locationBias) {
+                                body.locationBias = options.locationBias;
                             }
 
-                            const isRetryable = [500, 502, 503, 504].includes(response.status);
+                            const response = await this.fetchWithTimeout(
+                                url,
+                                {
+                                    method: "POST",
+                                    headers: {
+                                        "Content-Type": "application/json",
+                                        "X-Goog-Api-Key": apiKey,
+                                        "X-Goog-FieldMask": fieldMask,
+                                    },
+                                    body: JSON.stringify(body),
+                                },
+                                FETCH_TIMEOUT_MS
+                            );
+                            recordSearchApiCallMetric(fieldProfile).catch(() => { });
 
-                            if (isRetryable && attempt < maxAttempts - 1) {
-                                const backoff = Math.min(1000 * 2 ** attempt, 4000);
-                                await sleep(backoff);
+                            if (!response.ok) {
+                                const errorText = await response.text();
+                                const retryAfterSec = parseRetryAfterSeconds(response.headers.get("retry-after"));
+                                if (looksLikeQuotaError(response.status, errorText)) {
+                                    await this.markKeyCoolingDown(apiKey, retryAfterSec);
+                                    if (attempt < maxAttempts - 1) {
+                                        const backoffMs = resolveRateLimitBackoffMs(attempt, retryAfterSec);
+                                        await sleep(backoffMs);
+                                        attempt++;
+                                        continue;
+                                    }
+                                    console.error("Google API quota/rate limit reached:", errorText);
+                                    throw createGatewayError(
+                                        "Google Places arama limiti dolu. Biraz sonra tekrar deneyin.",
+                                        {
+                                            code: "GOOGLE_PLACES_RATE_LIMIT",
+                                            retryAfterSec: retryAfterSec ?? Math.ceil(KEY_COOLDOWN_FALLBACK_MS / 1000),
+                                            statusCode: 429,
+                                        }
+                                    );
+                                    throw new Error("Google API kotası aşıldı. Lütfen daha sonra tekrar deneyin.");
+                                }
+                                const isRetryable = [500, 502, 503, 504].includes(response.status);
+                                if (isRetryable && attempt < maxAttempts - 1) {
+                                    const backoff = Math.min(1000 * 2 ** attempt, 4000);
+                                    await sleep(backoff);
+                                    attempt++;
+                                    continue;
+                                }
+                                throw new Error(`Google Places API Error: ${response.status} - ${errorText}`);
+                            }
+
+                            const data = await response.json();
+                            // SUCCCESS: Already reserved. No increment needed.
+                            return {
+                                places: (data.places || []).map(this.transformPlace),
+                                nextPageToken: data.nextPageToken
+                            };
+                        } catch (error: any) {
+                            if (error.name === 'AbortError' && attempt < maxAttempts - 1) {
                                 attempt++;
                                 continue;
                             }
-                            throw new Error(`Google Places API Error: ${response.status} - ${errorText}`);
+                            throw error;
                         }
-
-                        const data = await response.json();
-
-                        // Track spend on success
-                        await this.incrementSpend(ESTIMATED_COST_PER_CALL, options.billing);
-
-                        return {
-                            places: (data.places || []).map(this.transformPlace),
-                            nextPageToken: data.nextPageToken
-                        };
-                    } catch (error: any) {
-                        if (error.name === 'AbortError' && attempt < maxAttempts - 1) {
-                            attempt++;
-                            continue;
-                        }
-                        throw error;
                     }
-                }
-                throw new Error("Google Places API: Max retries exceeded.");
+                    throw new Error("Google Places API: Max retries exceeded.");
+                });
             });
-        });
+        } catch (error) {
+            // FAILURE: Release the reservation
+            this.releaseReservation(ESTIMATED_COST_PER_CALL, options.billing).catch(console.error);
+            throw error;
+        }
     }
 
     private transformPlace(place: any) {
@@ -444,7 +665,10 @@ function isCityViewportProbe(query: string, options: { pageSize?: number }) {
     return (options.pageSize !== undefined && options.pageSize <= 5) && !query.toLowerCase().includes(" in ");
 }
 
-function mockSearchText(query: string, options: { pageToken?: string; pageSize?: number; locationBias?: any }): GatewayResponse {
+function mockSearchText(
+    query: string,
+    options: { pageToken?: string; pageSize?: number; locationBias?: any; fieldProfile?: GooglePlacesFieldProfile }
+): GatewayResponse {
     const pageSize = clamp(options.pageSize || 20, 1, 20);
 
     // City viewport probe for deep search.

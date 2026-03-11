@@ -1,62 +1,47 @@
-import { prisma } from "@/lib/prisma";
-import { hashPassword } from "@/lib/auth/password";
+import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 
-async function createProUser() {
-    const email = "pro@zakrom.pro";
-    const password = "ZakromPro123!";
-    const hashedPassword = await hashPassword(password);
+const prisma = new PrismaClient();
+
+async function main() {
+    const email = 'pro@example.com';
+    const password = 'Password123!';
+    const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = await prisma.user.upsert({
         where: { email },
         update: {
+            subscriptionTier: 'PRO',
+            credits: 10000,
             passwordHash: hashedPassword,
-            emailVerified: new Date(), // skip email verification for this user
-            subscriptionTier: "PRO",
-            credits: 2500,
+            emailVerified: new Date(),
             twoFactorEnabled: false,
             twoFactorEmailEnabled: false,
-            twoFactorTotpEnabled: false,
-            name: "Pro User",
+            twoFactorTotpEnabled: false
         },
         create: {
             email,
-            name: "Pro User",
+            name: 'Pro User',
             passwordHash: hashedPassword,
+            subscriptionTier: 'PRO',
+            credits: 10000,
             emailVerified: new Date(),
-            subscriptionTier: "PRO",
-            credits: 2500,
             twoFactorEnabled: false,
             twoFactorEmailEnabled: false,
-            twoFactorTotpEnabled: false,
-        },
-        select: {
-            id: true,
-            email: true,
-            subscriptionTier: true,
-            credits: true,
-            emailVerified: true,
-            twoFactorEmailEnabled: true,
-            twoFactorTotpEnabled: true,
-        },
+            twoFactorTotpEnabled: false
+        }
     });
 
-    console.log("✅ PRO user created/updated successfully.");
-    console.log(`ID: ${user.id}`);
+    console.log(`[ SUCCESS ] Pro user created/updated!`);
     console.log(`Email: ${user.email}`);
-    console.log(`Tier: ${user.subscriptionTier}`);
-    console.log(`Credits: ${user.credits}`);
-    console.log(`EmailVerified: ${user.emailVerified ? "YES" : "NO"}`);
-    console.log(`2FA Email Enabled: ${user.twoFactorEmailEnabled}`);
-    console.log(`2FA TOTP Enabled: ${user.twoFactorTotpEnabled}`);
-    console.log("");
-    console.log("Credentials:");
-    console.log(`Email: ${email}`);
     console.log(`Password: ${password}`);
+    console.log(`Credits: ${user.credits}`);
+    console.log(`Tier: ${user.subscriptionTier}`);
 }
 
-createProUser()
-    .catch((e) => {
-        console.error("❌ Error creating PRO user:", e);
+main()
+    .catch(e => {
+        console.error(e);
         process.exit(1);
     })
     .finally(async () => {

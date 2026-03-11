@@ -3,6 +3,7 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { PLANS, SubscriptionTier } from "@/lib/plans";
+import { withTenantTransaction } from "@/lib/db/tenant-context";
 
 /**
  * Mock payment handler — simulates a Stripe checkout completion.
@@ -28,7 +29,10 @@ export async function processMockPayment(params: {
             throw new Error("Geçersiz plan.");
         }
 
-        await prisma.$transaction(async (tx: any) => {
+        const user = await prisma.user.findUnique({ where: { id: userId } });
+        if (!user) throw new Error("Kullanıcı bulunamadı. Lütfen çıkış yapıp tekrar girin.");
+
+        await withTenantTransaction(userId, async (tx: any) => {
             await tx.user.update({
                 where: { id: userId },
                 data: {
@@ -60,7 +64,10 @@ export async function processMockPayment(params: {
     }
 
     if (params.type === "topup" && params.credits && params.credits > 0) {
-        await prisma.$transaction(async (tx: any) => {
+        const user = await prisma.user.findUnique({ where: { id: userId } });
+        if (!user) throw new Error("Kullanıcı bulunamadı. Lütfen çıkış yapıp tekrar girin.");
+
+        await withTenantTransaction(userId, async (tx: any) => {
             await tx.user.update({
                 where: { id: userId },
                 data: {

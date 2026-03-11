@@ -1,0 +1,212 @@
+"use client";
+
+import { createContext, useCallback, useContext, useMemo, useRef } from "react";
+import { DashboardDataCache, parsePositiveInt } from "@/components/dashboard/dashboard-data-cache";
+import {
+    dashboardAnalyticsSummaryRequest,
+    dashboardApiKeyStatusRequest,
+    dashboardCreditSummaryRequest,
+    dashboardLeadsRequest,
+    dashboardReportDetailRequest,
+    dashboardReportsHistoryRequest,
+} from "@/app/dashboard/dashboard-api";
+import type {
+    DashboardAnalyticsSummary as DashboardAnalyticsSummaryType,
+    DashboardApiKeyStatus as DashboardApiKeyStatusType,
+    DashboardCreditSummary as DashboardCreditSummaryType,
+    DashboardSearchReportDetail as DashboardSearchReportDetailType,
+    DashboardSearchReportHistoryResult as DashboardSearchReportHistoryResultType,
+} from "@/lib/dashboard/types";
+import type { PlaceResult } from "@/lib/types";
+
+type FetchOptions = { force?: boolean };
+type DashboardCacheKey =
+    | "creditSummary"
+    | "leads"
+    | "analyticsSummary"
+    | "apiKeyStatus"
+    | "searchReportHistory"
+    | "searchReportDetail";
+
+type CreditSummary = DashboardCreditSummaryType;
+type Leads = PlaceResult[];
+type AnalyticsSummary = DashboardAnalyticsSummaryType;
+type ApiKeyStatus = DashboardApiKeyStatusType;
+type SearchReportHistory = DashboardSearchReportHistoryResultType;
+type SearchReportDetail = DashboardSearchReportDetailType;
+
+export type DashboardCreditSummary = CreditSummary;
+export type DashboardLeads = Leads;
+export type DashboardAnalyticsSummary = AnalyticsSummary;
+export type DashboardApiKeyStatus = ApiKeyStatus;
+export type DashboardSearchReportHistory = SearchReportHistory;
+export type DashboardSearchReportDetail = SearchReportDetail;
+
+type DashboardDataContextValue = {
+    getCreditSummary: (options?: FetchOptions) => Promise<CreditSummary>;
+    getLeads: (options?: FetchOptions & { limit?: number }) => Promise<Leads>;
+    getAnalyticsSummary: (options?: FetchOptions) => Promise<AnalyticsSummary>;
+    getApiKeyStatus: (options?: FetchOptions) => Promise<ApiKeyStatus>;
+    getSearchReportHistory: (options?: FetchOptions & { limit?: number; offset?: number; query?: string }) => Promise<SearchReportHistory>;
+    getSearchReportDetail: (reportId: string, options?: FetchOptions) => Promise<SearchReportDetail>;
+    invalidate: (keys?: DashboardCacheKey[]) => void;
+};
+
+const DashboardDataContext = createContext<DashboardDataContextValue | null>(null);
+
+export function DashboardDataProvider({ children }: { children: React.ReactNode }) {
+    const ttlMs = useMemo(
+        () =>
+            parsePositiveInt(
+                process.env.NEXT_PUBLIC_DASHBOARD_CACHE_TTL_MS || process.env.DASHBOARD_CACHE_TTL_MS,
+                45000
+            ),
+        []
+    );
+    const cacheRef = useRef(new DashboardDataCache(ttlMs));
+    const leadCacheKeysRef = useRef<Set<string>>(new Set());
+    const reportHistoryKeysRef = useRef<Set<string>>(new Set());
+    const reportDetailKeysRef = useRef<Set<string>>(new Set());
+
+    const getCreditSummaryCached = useCallback(async (options?: FetchOptions) => {
+        return cacheRef.current.get("creditSummary", () => dashboardCreditSummaryRequest(), {
+            force: options?.force,
+        });
+    }, []);
+
+    const getLeadsCached = useCallback(async (options?: FetchOptions & { limit?: number }) => {
+        const limit = Math.min(Math.max(1, options?.limit ?? 150), 500);
+        const leadKey = `leads:${limit}`;
+        leadCacheKeysRef.current.add(leadKey);
+        const resolved = await cacheRef.current.get(leadKey, async () => ({
+            limit,
+            data: await dashboardLeadsRequest(limit),
+        }), {
+            force: options?.force,
+            isValid: (cached) => cached.limit === limit,
+        });
+        return resolved.data;
+    }, []);
+
+    const getAnalyticsSummaryCached = useCallback(async (options?: FetchOptions) => {
+        return cacheRef.current.get("analyticsSummary", () => dashboardAnalyticsSummaryRequest(), {
+            force: options?.force,
+        });
+    }, []);
+
+    const getApiKeyStatusCached = useCallback(async (options?: FetchOptions) => {
+        return cacheRef.current.get("apiKeyStatus", () => dashboardApiKeyStatusRequest(), {
+            force: options?.force,
+        });
+    }, []);
+
+    const getSearchReportHistoryCached = useCallback(
+        async (options?: FetchOptions & { limit?: number; offset?: number; query?: string }) => {
+            const limit = Math.min(Math.max(1, options?.limit ?? 20), 100);
+            const offset = Math.max(0, options?.offset ?? 0);
+            const query = (options?.query || "").trim();
+            const key = `searchReportHistory:${limit}:${offset}:${query}`;
+            reportHistoryKeysRef.current.add(key);
+            return cacheRef.current.get(
+                key,
+                () => dashboardReportsHistoryRequest({ limit, offset, query }),
+                { force: options?.force }
+            );
+        },
+        []
+    );
+
+    const getSearchReportDetailCached = useCallback(
+        async (reportId: string, options?: FetchOptions) => {
+            const normalizedId = reportId.trim();
+            if (!normalizedId) {
+                throw new Error("Rapor kimligi gerekli.");
+            }
+            const key = `searchReportDetail:${normalizedId}`;
+            reportDetailKeysRef.current.add(key);
+            return cacheRef.current.get(
+                key,
+                () => dashboardReportDetailRequest(normalizedId),
+                { force: options?.force }
+            );
+        },
+        []
+    );
+
+    const invalidate = useCallback((keys?: DashboardCacheKey[]) => {
+        if (!keys?.length) {
+            cacheRef.current.invalidate();
+            leadCacheKeysRef.current.clear();
+            reportHistoryKeysRef.current.clear();
+            reportDetailKeysRef.current.clear();
+            return;
+        }
+
+        const resolvedKeys = new Set<string>();
+        let invalidatedLeads = false;
+        let invalidatedReportHistory = false;
+        let invalidatedReportDetail = false;
+        for (const key of keys) {
+            if (key === "leads") {
+                invalidatedLeads = true;
+                for (const leadKey of leadCacheKeysRef.current) {
+                    resolvedKeys.add(leadKey);
+                }
+                continue;
+            }
+            if (key === "searchReportHistory") {
+                invalidatedReportHistory = true;
+                for (const historyKey of reportHistoryKeysRef.current) {
+                    resolvedKeys.add(historyKey);
+                }
+                continue;
+            }
+            if (key === "searchReportDetail") {
+                invalidatedReportDetail = true;
+                for (const detailKey of reportDetailKeysRef.current) {
+                    resolvedKeys.add(detailKey);
+                }
+                continue;
+            }
+            resolvedKeys.add(key);
+        }
+        cacheRef.current.invalidate(Array.from(resolvedKeys));
+        if (invalidatedLeads) {
+            leadCacheKeysRef.current.clear();
+        }
+        if (invalidatedReportHistory) {
+            reportHistoryKeysRef.current.clear();
+        }
+        if (invalidatedReportDetail) {
+            reportDetailKeysRef.current.clear();
+        }
+    }, []);
+
+    const value = useMemo<DashboardDataContextValue>(() => ({
+        getCreditSummary: getCreditSummaryCached,
+        getLeads: getLeadsCached,
+        getAnalyticsSummary: getAnalyticsSummaryCached,
+        getApiKeyStatus: getApiKeyStatusCached,
+        getSearchReportHistory: getSearchReportHistoryCached,
+        getSearchReportDetail: getSearchReportDetailCached,
+        invalidate,
+    }), [
+        getAnalyticsSummaryCached,
+        getApiKeyStatusCached,
+        getCreditSummaryCached,
+        getLeadsCached,
+        getSearchReportDetailCached,
+        getSearchReportHistoryCached,
+        invalidate,
+    ]);
+
+    return <DashboardDataContext.Provider value={value}>{children}</DashboardDataContext.Provider>;
+}
+
+export function useDashboardData() {
+    const context = useContext(DashboardDataContext);
+    if (!context) {
+        throw new Error("useDashboardData must be used within DashboardDataProvider.");
+    }
+    return context;
+}

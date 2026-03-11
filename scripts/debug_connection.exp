@@ -1,0 +1,27 @@
+#!/usr/bin/expect -f
+
+set timeout -1
+set ip "89.167.7.159"
+set user "root"
+set password "210104203Ss."
+
+spawn ssh -o StrictHostKeyChecking=no $user@$ip
+expect {
+    "password:" {
+        send "$password\r"
+        exp_continue
+    }
+    "# " {
+        send "echo '--- NETSTAT 3001 ---\'\r"
+        send "netstat -tulnp | grep 3001\r"
+        
+        send "echo '--- NGINX SITES ---\'\r"
+        send "ls -la /etc/nginx/sites-enabled/\r"
+        
+        send "echo '--- NGINX CONF ---\'\r"
+        send "cat /etc/nginx/sites-enabled/*\r"
+
+        send "exit\r"
+    }
+}
+expect eof

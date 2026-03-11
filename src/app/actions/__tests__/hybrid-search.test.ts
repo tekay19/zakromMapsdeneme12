@@ -6,8 +6,8 @@ jest.mock('@/auth', () => ({
     auth: jest.fn(),
 }));
 
-jest.mock('@/lib/prisma', () => ({
-    prisma: {
+jest.mock('@/lib/prisma', () => {
+    const prisma = {
         place: {
             findMany: jest.fn(),
             upsert: jest.fn(),
@@ -31,9 +31,11 @@ jest.mock('@/lib/prisma', () => ({
             findUnique: jest.fn(),
             upsert: jest.fn(),
         },
-        $transaction: jest.fn((callback: any) => callback(prisma)),
-    },
-}));
+    } as any;
+    prisma.$executeRaw = jest.fn(async () => undefined);
+    prisma.$transaction = jest.fn((callback: any) => callback(prisma));
+    return { prisma };
+});
 
 jest.mock('@/lib/redis', () => {
     // Simple in-memory Redis mock so deep-search fill logic can persist list caches.
@@ -136,6 +138,38 @@ describe('Hybrid Search Integration', () => {
         expect(result.data).toHaveLength(1);
         expect(result.data[0].name).toBe('Scraped Kebab');
         expect(result.data[0].place_id).toBe('scrape:123'); // Or whatever the logic maps it to
+    });
+
+    it("should trigger scraperGateway when useMapScraper flag is enabled", async () => {
+        (googlePlacesGateway.searchText as any).mockResolvedValue({
+            places: [{
+                name: "Istanbul",
+                types: ["locality"],
+                viewport: {
+                    northeast: { latitude: 41.1, longitude: 29.1 },
+                    southwest: { latitude: 40.9, longitude: 28.9 },
+                }
+            }]
+        });
+
+        (scraperGateway.scanRegion as any).mockResolvedValue([
+            {
+                googleId: "scrape:flagged",
+                name: "Flagged Kebab",
+                latitude: 41.0,
+                longitude: 29.0,
+                address: "Flag Address",
+                rating: 4.4,
+                userRatingsTotal: 80,
+                types: ["restaurant"],
+                imgUrl: "http://example.com/flag.jpg",
+            },
+        ]);
+
+        const result = await searchPlaces("Istanbul", "Kebab", undefined, true, "explore", { useMapScraper: true });
+
+        expect(scraperGateway.scanRegion).toHaveBeenCalledWith("Kebab in Istanbul", expect.anything());
+        expect(result.data[0].name).toBe("Flagged Kebab");
     });
 
     it('should fall back to API if scraper returns nothing', async () => {

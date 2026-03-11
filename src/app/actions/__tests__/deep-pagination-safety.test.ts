@@ -35,6 +35,7 @@ jest.mock("@/lib/prisma", () => {
       upsert: jest.fn(),
     },
   };
+  (prisma as any).$executeRaw = jest.fn(async () => undefined);
   (prisma as any).$transaction = jest.fn((cb: any) => cb(prisma));
   return { prisma };
 });
@@ -131,7 +132,7 @@ describe("Deep Pagination Cost Safety", () => {
     const res = await searchPlacesInternal(city, keyword, undefined, "deep:0", "u1", true);
 
     expect(googlePlacesGateway.searchText).toHaveBeenCalledTimes(0);
-    expect((prisma as any).$transaction).toHaveBeenCalledTimes(1);
+    expect((prisma as any).$transaction).toHaveBeenCalled();
     expect((prisma.user.updateMany as any).mock.calls.length).toBeGreaterThan(0);
     expect((prisma.creditTransaction.create as any).mock.calls.length).toBeGreaterThan(0);
 

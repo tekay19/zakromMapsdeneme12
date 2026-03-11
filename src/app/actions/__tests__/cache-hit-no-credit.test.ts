@@ -28,6 +28,7 @@ jest.mock("@/lib/prisma", () => {
       findUnique: jest.fn(),
     },
   };
+  (prisma as any).$executeRaw = jest.fn(async () => undefined);
   (prisma as any).$transaction = jest.fn((cb: any) => cb(prisma));
   return { prisma };
 });

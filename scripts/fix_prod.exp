@@ -1,0 +1,59 @@
+#!/usr/bin/expect -f
+# =============================================================================
+# fix_prod.exp  –  Üretim ortamı hızlı düzeltme scripti
+# (DB push + Chrome bağımlılıkları + tüm servisleri yeniden başlat)
+# =============================================================================
+
+set timeout -1
+set ip       "89.167.7.159"
+set user     "root"
+set password "210104203Ss."
+set app_dir  "/root/zakrom-backend"
+
+spawn ssh -o StrictHostKeyChecking=no $user@$ip
+expect {
+    "password:" { send "$password\r"; exp_continue }
+    "# " { }
+}
+
+# --- Veritabanı şemasını güncelle ---
+puts "\n🗄️  Prisma DB push...\n"
+set timeout 120
+send "cd $app_dir && npx prisma db push --accept-data-loss && echo DONE_DB\r"
+expect "DONE_DB"
+expect "# "
+
+# --- Chromium sistem bağımlılıklarını yükle ---
+puts "\n🔧 Chrome bağımlılıkları yükleniyor...\n"
+set timeout 300
+send "apt-get update -qq && echo DONE_UPDATE\r"
+expect "DONE_UPDATE"
+expect "# "
+
+send "DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates fonts-liberation libappindicator3-1 libasound2 libatk-bridge2.0-0 libatk1.0-0 libc6 libcairo2 libcups2 libdbus-1-3 libexpat1 libfontconfig1 libgbm1 libgcc1 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 libpangocairo-1.0-0 libstdc++6 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1 libxdamage1 libxext6 libxfixes3 libxi6 libxrandr2 libxrender1 libxss1 libxtst6 lsb-release wget xdg-utils && echo DONE_DEPS\r"
+expect "DONE_DEPS"
+expect "# "
+
+# --- Tüm PM2 servislerini yeniden başlat ---
+puts "\n🔄 PM2 servisleri yeniden başlatılıyor...\n"
+set timeout 60
+send "pm2 restart all && echo DONE_RESTART\r"
+expect "DONE_RESTART"
+expect "# "
+
+# --- Durum kontrol ---
+send "sleep 3 && pm2 list && echo DONE_STATUS\r"
+expect "DONE_STATUS"
+expect "# "
+
+send "netstat -tulnp | grep -E '3001|8000' && echo DONE_PORTS\r"
+expect "DONE_PORTS"
+expect "# "
+
+send "echo '=== FIX TAMAMLANDI ==='\r"
+expect "# "
+
+send "exit\r"
+expect eof
+
+puts "\n✅ Üretim ortamı düzeltildi!\n"

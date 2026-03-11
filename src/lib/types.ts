@@ -1,4 +1,6 @@
 
+import type { ScrapeStatus } from "@/lib/scraper/status";
+
 export interface PlaceResult {
     place_id: string; // Google Place ID
     name: string;
@@ -21,7 +23,9 @@ export interface PlaceResult {
         linkedin?: string;
         [key: string]: string | undefined;
     };
-    scrapeStatus?: string;
+    scrapeStatus?: ScrapeStatus;
+    scrapeFailureCode?: string;
+    scrapeFailureMessage?: string;
     location?: {
         latitude: number;
         longitude: number;

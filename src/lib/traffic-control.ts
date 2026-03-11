@@ -109,24 +109,43 @@ export async function rateLimitSlidingWindow(key: string, limit: number, windowS
     return { allowed: count <= limit };
 }
 
-export async function withInflightLimiter<T>(key: string, maxConcurrent: number, ttlSec: number, work: () => Promise<T>) {
+export async function withInflightLimiter<T>(
+    key: string,
+    maxConcurrent: number,
+    ttlSec: number,
+    work: () => Promise<T>,
+    options?: { waitTimeoutMs?: number; pollMs?: number }
+) {
     if (!Number.isFinite(maxConcurrent) || maxConcurrent <= 0) {
         return work();
     }
 
-    const current = await redis.incr(key);
-    if (current === 1) {
-        await redis.expire(key, ttlSec);
-    }
+    const waitTimeoutMs = Math.max(
+        0,
+        Number(options?.waitTimeoutMs ?? process.env.INFLIGHT_LIMITER_WAIT_TIMEOUT_MS ?? 4000)
+    );
+    const pollMs = Math.max(25, Number(options?.pollMs ?? process.env.INFLIGHT_LIMITER_POLL_MS ?? 50));
+    const deadline = Date.now() + waitTimeoutMs;
 
-    if (current > maxConcurrent) {
-        await redis.decr(key);
-        throw new Error("Sistem yoğun. Lütfen biraz sonra tekrar deneyin.");
-    }
+    while (true) {
+        const current = await redis.incr(key);
+        if (current === 1) {
+            await redis.expire(key, ttlSec);
+        }
 
-    try {
-        return await work();
-    } finally {
+        if (current <= maxConcurrent) {
+            try {
+                return await work();
+            } finally {
+                await redis.decr(key);
+            }
+        }
+
         await redis.decr(key);
+        if (Date.now() >= deadline) {
+            throw new Error("Sistem yoğun. Lütfen biraz sonra tekrar deneyin.");
+        }
+
+        await sleep(pollMs);
     }
 }

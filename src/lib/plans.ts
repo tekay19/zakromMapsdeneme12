@@ -1,4 +1,5 @@
 export type SubscriptionTier = 'FREE' | 'STARTER' | 'PRO' | 'BUSINESS';
+export type LegacySubscriptionTier = SubscriptionTier | 'ENTERPRISE';
 
 export interface PlanConfig {
     name: string;
@@ -90,3 +91,12 @@ export const PLANS: Record<SubscriptionTier, PlanConfig> = {
         },
     },
 };
+
+export function resolveSubscriptionTier(rawTier: unknown): SubscriptionTier {
+    const value = String(rawTier || "").trim().toUpperCase();
+    if (value === "ENTERPRISE") return "BUSINESS";
+    if (value === "FREE" || value === "STARTER" || value === "PRO" || value === "BUSINESS") {
+        return value;
+    }
+    return "FREE";
+}

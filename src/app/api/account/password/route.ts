@@ -7,7 +7,7 @@ import { isStrongPassword } from "@/lib/auth/validation";
 import { verifyPassword, hashPassword } from "@/lib/auth/password";
 import { logAuditEvent } from "@/lib/auth/audit";
 
-export async function POST(req: Request) {
+async function handlePasswordChange(req: Request) {
     const session = await auth();
     const userId = session?.user?.id;
     if (!userId) {
@@ -77,4 +77,12 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ ok: true });
+}
+
+export async function POST(req: Request) {
+    return handlePasswordChange(req);
+}
+
+export async function PUT(req: Request) {
+    return handlePasswordChange(req);
 }

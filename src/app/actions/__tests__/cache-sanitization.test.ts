@@ -50,6 +50,7 @@ jest.mock("@/lib/prisma", () => {
       upsert: jest.fn(),
     },
   };
+  (prisma as any).$executeRaw = jest.fn(async () => undefined);
   (prisma as any).$transaction = jest.fn((cb: any) => cb(prisma));
   return { prisma };
 });

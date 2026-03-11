@@ -97,3 +97,53 @@ export async function sendEmailChangeEmail(to: string, verifyUrl: string) {
         console.warn("Email change email failed.", error);
     }
 }
+
+export async function sendLoginAlertEmail(to: string, ipAddress: string, timeStr: string) {
+    if (!isSmtpConfigured()) {
+        console.warn("SMTP not configured. Login alert email suppressed.");
+        return;
+    }
+
+    const transporter = getTransporter();
+    try {
+        await transporter.sendMail({
+            from: smtpFrom,
+            to,
+            subject: "Hesabiniza yeni bir giris yapildi",
+            text: `Hesabiniza ${timeStr} tarihinde yeni bir cihaz/IP uzerinden giris yapilmistir.\nIP Adresi: ${ipAddress}\n\nBu islem size ait degilse lutfen derhal parolanizi degistirin ve tum cihazlardan cikis yapin.`,
+            html: `<p>Hesabiniza <strong>${timeStr}</strong> tarihinde yeni bir cihaz/IP uzerinden giris yapilmistir.</p>
+                   <p><strong>IP Adresi:</strong> ${ipAddress}</p>
+                   <p style="color:red; font-size: 14px; margin-top:20px;">Bu islem size ait degilse lutfen derhal parolanizi degistirin ve profilinizden <b>Tum cihazlardan cikis yap</b> secenegini kullanin.</p>`,
+        });
+    } catch (error) {
+        console.warn("Login alert email failed.", error);
+    }
+}
+
+export async function sendAdminAlertEmail(to: string, adminEmail: string, targetUserEmail: string, actionDetails: string) {
+    if (!isSmtpConfigured()) {
+        console.warn("SMTP not configured. Admin alert email suppressed.");
+        return;
+    }
+
+    const transporter = getTransporter();
+    try {
+        await transporter.sendMail({
+            from: smtpFrom,
+            to,
+            subject: "[GUVENLIK UYARISI] Hassas Admin Islemi Gerceklesti",
+            text: `Sistem uzerinde yetkili bir islem gerceklestirildi:\nYapan Admin: ${adminEmail}\nHedef Kullanici: ${targetUserEmail}\nIslem: ${actionDetails}\n\nBu islem SUPHELI ISE lutfen derhal sisteme mudahale edin.`,
+            html: `<p>Sistem uzerinde hassas bir admin islemi gerceklestirildi:</p>
+                   <ul>
+                    <li><strong>Yapan Admin:</strong> ${adminEmail}</li>
+                    <li><strong>Hedef Kullanici:</strong> ${targetUserEmail}</li>
+                    <li><strong>Islem:</strong> ${actionDetails}</li>
+                   </ul>
+                   <p style="color:red; font-size: 14px; margin-top:20px;">Bu islem rutininiz disinda ise veya supheliyse lutfen derhal mudahale ediniz.</p>`,
+        });
+    } catch (error) {
+        console.warn("Admin alert email failed.", error);
+    }
+}
+
+

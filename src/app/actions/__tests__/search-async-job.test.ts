@@ -18,13 +18,19 @@ jest.mock("@/lib/queue/search-queue", () => ({
   addSearchJob: jest.fn().mockResolvedValue("job-uuid-123"),
 }));
 
+jest.mock("@/lib/queue/worker-health", () => ({
+  assertWorkerOnline: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { redis } from "@/lib/redis";
+import { assertWorkerOnline } from "@/lib/queue/worker-health";
 import { searchPlacesAsyncInternal } from "../search-places";
 
 describe("Async Search Job Enqueue", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (redis.get as any).mockResolvedValue(null);
+    (assertWorkerOnline as any).mockResolvedValue(undefined);
   });
 
   it("should create job status keys in Redis and return JOB", async () => {
@@ -38,5 +44,13 @@ describe("Async Search Job Enqueue", () => {
 
     const hasActiveJob = setCalls.some((c) => String(c[0]).startsWith("active-job:search:global:"));
     expect(hasActiveJob).toBe(true);
+  });
+
+  it("IT-SEARCH-003 Worker offline fail-fast (search async path)", async () => {
+    (assertWorkerOnline as any).mockRejectedValue(new Error("Arka plan işlem servisi şu an erişilemiyor."));
+
+    await expect(searchPlacesAsyncInternal("Istanbul", "Kebab", "u1", undefined, true)).rejects.toThrow(
+      "Arka plan işlem servisi şu an erişilemiyor."
+    );
   });
 });

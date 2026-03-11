@@ -4,8 +4,8 @@ import ExcelJS from "exceljs";
 import { redis } from "../redis";
 import { prisma } from "@/lib/prisma";
 import { Scraper } from "@/lib/scraper";
-import { validateEmails } from "@/lib/email-validator";
-import { PLANS, SubscriptionTier } from "@/lib/plans";
+import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
+import { scrapeAndPersistPlace } from "@/lib/worker/scrape-place";
 
 const EXPORT_QUEUE_NAME = "export-jobs";
 
@@ -63,7 +63,7 @@ const worker = new Worker(EXPORT_QUEUE_NAME, async (job: Job) => {
             }),
         ]);
 
-        const tier = (user?.subscriptionTier as SubscriptionTier) || "FREE";
+        const tier = resolveSubscriptionTier(user?.subscriptionTier);
         const plan = PLANS[tier] || PLANS.FREE;
         const maxScrapes = tier === "BUSINESS" ? 500 : 200;
         const shouldIncludeEmails = Boolean(includeEmails);
@@ -84,49 +84,30 @@ const worker = new Worker(EXPORT_QUEUE_NAME, async (job: Job) => {
                     !hasEmails &&
                     Boolean(p.website) &&
                     scrapeCount < maxScrapes &&
-                    !["PROCESSING"].includes(p.scrapeStatus);
+                    !["PROCESSING", "QUEUED"].includes(p.scrapeStatus);
 
                 if (!canScrape) continue;
 
                 try {
                     scrapeCount++;
-                    await prisma.place.update({
-                        where: { id: p.id },
-                        data: { scrapeStatus: "PROCESSING" },
+                    const persisted = await scrapeAndPersistPlace({
+                        placeId: p.id,
+                        website: p.website,
+                        scraper,
                     });
 
-                    const scrapeRes = await scraper.scrapeWebsite(p.website!);
-                    const validated = await validateEmails(scrapeRes.emails || [], p.website, 40);
-                    const nextEmails = validated.map((v) => v.email);
-                    const nextScores = validated.reduce((acc: Record<string, number>, curr) => {
-                        acc[curr.email] = curr.score;
-                        return acc;
-                    }, {});
-
-                    const updated = await prisma.place.update({
-                        where: { id: p.id },
-                        data: {
-                            emails: nextEmails,
-                            emailScores: nextScores,
-                            socials: scrapeRes.socials || {},
-                            scrapeStatus: "COMPLETED",
-                        },
-                        select: {
-                            emails: true,
-                            emailScores: true,
-                            socials: true,
-                            scrapeStatus: true,
-                        },
-                    });
-
-                    p.emails = updated.emails as any;
-                    (p as any).emailScores = updated.emailScores as any;
-                    p.socials = updated.socials as any;
-                    p.scrapeStatus = updated.scrapeStatus as any;
+                    p.emails = persisted.emails as any;
+                    (p as any).emailScores = persisted.emailScores as any;
+                    p.socials = persisted.socials as any;
+                    p.scrapeStatus = persisted.outcome.status as any;
                 } catch (e) {
                     await prisma.place.update({
                         where: { id: p.id },
-                        data: { scrapeStatus: "FAILED" },
+                        data: {
+                            scrapeStatus: "FAILED",
+                            scrapeFailureCode: "UNKNOWN",
+                            scrapeFailureMessage: (e as any)?.message || "Export scrape failed.",
+                        },
                     }).catch(() => { });
                 }
             }

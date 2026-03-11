@@ -36,8 +36,8 @@ function MockCheckoutContent() {
 
     if (!info) {
         return (
-            <div className="min-h-screen bg-[#030303] flex items-center justify-center p-6">
-                <div className="text-center text-white/60">
+            <div className="min-h-screen bg-background flex items-center justify-center p-6">
+                <div className="text-center text-foreground/60">
                     <p className="text-xl font-bold mb-4">Geçersiz ödeme parametreleri</p>
                     <Link href="/dashboard/settings" className="text-primary hover:underline">
                         ← Ayarlara Dön
@@ -67,7 +67,7 @@ function MockCheckoutContent() {
     };
 
     return (
-        <div className="min-h-screen bg-[#030303] flex items-center justify-center p-6">
+        <div className="min-h-screen bg-background flex items-center justify-center p-6">
             <div className="w-full max-w-md space-y-6">
                 {/* Mock Badge */}
                 <div className="flex items-center justify-center">
@@ -78,28 +78,28 @@ function MockCheckoutContent() {
                 </div>
 
                 {/* Checkout Card */}
-                <div className="rounded-3xl border border-white/10 bg-white/5 backdrop-blur-xl p-8 space-y-6">
+                <div className="rounded-3xl border border-border/10 bg-white/5 backdrop-blur-xl p-8 space-y-6">
                     <div className="flex items-center gap-3">
                         <div className="w-12 h-12 rounded-2xl bg-primary/20 flex items-center justify-center">
                             <CreditCard className="w-6 h-6 text-primary" />
                         </div>
                         <div>
-                            <h1 className="text-xl font-bold text-white">Ödeme Simülasyonu</h1>
-                            <p className="text-xs text-white/40">Zakrom Pro — Mock Checkout</p>
+                            <h1 className="text-xl font-bold text-foreground">Ödeme Simülasyonu</h1>
+                            <p className="text-xs text-foreground/40">Zakrom Pro — Mock Checkout</p>
                         </div>
                     </div>
 
-                    <div className="border-t border-white/10 pt-6 space-y-4">
+                    <div className="border-t border-border/10 pt-6 space-y-4">
                         <div className="flex justify-between items-center">
-                            <span className="text-white/60">Ürün</span>
-                            <span className="text-white font-bold">{info.name}</span>
+                            <span className="text-foreground/60">Ürün</span>
+                            <span className="text-foreground font-bold">{info.name}</span>
                         </div>
                         <div className="flex justify-between items-center">
-                            <span className="text-white/60">Fiyat</span>
-                            <span className="text-white font-bold">{info.price}</span>
+                            <span className="text-foreground/60">Fiyat</span>
+                            <span className="text-foreground font-bold">{info.price}</span>
                         </div>
                         <div className="flex justify-between items-center">
-                            <span className="text-white/60">Kredi</span>
+                            <span className="text-foreground/60">Kredi</span>
                             <span className="text-emerald-400 font-bold flex items-center gap-1">
                                 <Zap className="w-4 h-4" />
                                 {info.credits.toLocaleString()}
@@ -108,10 +108,10 @@ function MockCheckoutContent() {
                     </div>
 
                     {/* Mock Card Info */}
-                    <div className="bg-white/5 rounded-2xl p-4 space-y-3 border border-white/5">
-                        <div className="text-xs font-bold text-white/40 uppercase tracking-widest">Test Kartı</div>
-                        <div className="font-mono text-white text-lg tracking-wider">4242 4242 4242 4242</div>
-                        <div className="flex gap-8 text-sm text-white/50">
+                    <div className="bg-white/5 rounded-2xl p-4 space-y-3 border border-border/5">
+                        <div className="text-xs font-bold text-foreground/40 uppercase tracking-widest">Test Kartı</div>
+                        <div className="font-mono text-foreground text-lg tracking-wider">4242 4242 4242 4242</div>
+                        <div className="flex gap-8 text-sm text-foreground/50">
                             <span>12/29</span>
                             <span>CVC: 123</span>
                         </div>
@@ -126,7 +126,7 @@ function MockCheckoutContent() {
                     <button
                         onClick={handlePay}
                         disabled={loading}
-                        className="w-full py-4 rounded-2xl bg-primary hover:bg-primary/90 text-white font-bold text-lg transition-all shadow-2xl shadow-primary/20 disabled:opacity-60 flex items-center justify-center gap-3"
+                        className="w-full py-4 rounded-2xl bg-primary hover:bg-primary/90 text-foreground font-bold text-lg transition-all shadow-2xl shadow-primary/20 disabled:opacity-60 flex items-center justify-center gap-3"
                     >
                         {loading ? (
                             <>
@@ -143,14 +143,14 @@ function MockCheckoutContent() {
 
                     <Link
                         href="/dashboard/settings"
-                        className="flex items-center justify-center gap-2 text-sm text-white/40 hover:text-white/60 transition-colors"
+                        className="flex items-center justify-center gap-2 text-sm text-foreground/40 hover:text-foreground/60 transition-colors"
                     >
                         <ArrowLeft className="w-4 h-4" />
                         İptal Et — Ayarlara Dön
                     </Link>
                 </div>
 
-                <p className="text-center text-[11px] text-white/20">
+                <p className="text-center text-[11px] text-foreground/20">
                     Bu sayfa yalnızca test amaçlıdır. Gerçek bir ödeme işlemi gerçekleşmez.
                 </p>
             </div>
@@ -162,7 +162,7 @@ export default function MockCheckoutPage() {
     return (
         <Suspense
             fallback={
-                <div className="min-h-screen bg-[#030303] flex items-center justify-center">
+                <div className="min-h-screen bg-background flex items-center justify-center">
                     <Loader2 className="w-8 h-8 animate-spin text-primary" />
                 </div>
             }

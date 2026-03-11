@@ -8,6 +8,7 @@ import { rateLimit } from "@/lib/auth/rate-limit";
 import { isValidEmail, normalizeEmail } from "@/lib/auth/validation";
 import { issueEmailOtp } from "@/lib/auth/email-otp";
 import { logAuditEvent } from "@/lib/auth/audit";
+import { sendLoginAlertEmail } from "@/lib/auth/email";
 
 export async function POST(req: Request) {
     const clientId = getClientId(req);
@@ -56,6 +57,7 @@ export async function POST(req: Request) {
             lockUntil: true,
             lastLoginIp: true,
             lastLoginUserAgent: true,
+            role: true,
         },
     });
 
@@ -150,13 +152,17 @@ export async function POST(req: Request) {
     }
 
     try {
+        const isAdmin = user.role === "SUPER_ADMIN";
+        const defaultRedirect = isAdmin ? "/admin" : "/dashboard";
+
         const redirectUrl = await signIn("credentials", {
             email,
             password,
             redirect: false,
-            redirectTo: "/dashboard",
+            redirectTo: defaultRedirect,
         });
-        const redirectValue = typeof redirectUrl === "string" ? redirectUrl : "/dashboard";
+
+        const redirectValue = typeof redirectUrl === "string" ? redirectUrl : defaultRedirect;
         if (redirectValue.includes("error=")) {
             return NextResponse.json(
                 { ok: false, message: "E-posta veya sifre hatali." },
@@ -181,6 +187,8 @@ export async function POST(req: Request) {
                 userAgent,
                 metadata: { previousIp: user.lastLoginIp },
             });
+            const timeStr = new Date().toLocaleString("tr-TR");
+            await sendLoginAlertEmail(email, clientId, timeStr).catch(() => { });
         }
         if (user.lastLoginUserAgent && user.lastLoginUserAgent !== userAgent) {
             await logAuditEvent({

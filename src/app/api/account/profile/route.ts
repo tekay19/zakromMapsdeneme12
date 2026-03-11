@@ -5,9 +5,65 @@ import { rateLimit } from "@/lib/auth/rate-limit";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
 import { logAuditEvent } from "@/lib/auth/audit";
 
-export async function PATCH(req: Request) {
+async function getAuthenticatedUserId() {
     const session = await auth();
     const userId = session?.user?.id;
+    return userId ?? null;
+}
+
+export async function GET(req: Request) {
+    const userId = await getAuthenticatedUserId();
+    if (!userId) {
+        return NextResponse.json({ ok: false, message: "Yetkisiz." }, { status: 401 });
+    }
+
+    const { allowed, retryAfter } = await rateLimit(`profile:get:${userId}`, { limit: 30, windowMs: 60_000 });
+    if (!allowed) {
+        return NextResponse.json(
+            { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
+            { status: 429, headers: { "Retry-After": `${retryAfter}` } }
+        );
+    }
+
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+            name: true,
+            email: true,
+            emailVerified: true,
+            createdAt: true,
+            lastLoginAt: true,
+            lastLoginIp: true,
+            twoFactorEnabled: true,
+            twoFactorEmailEnabled: true,
+            twoFactorTotpEnabled: true,
+            passwordHash: true,
+        },
+    });
+
+    if (!user) {
+        return NextResponse.json({ ok: false, message: "Kullanici bulunamadi." }, { status: 404 });
+    }
+
+    return NextResponse.json({
+        ok: true,
+        profile: {
+            name: user.name,
+            email: user.email,
+            emailVerified: user.emailVerified,
+            createdAt: user.createdAt,
+            lastLoginAt: user.lastLoginAt,
+            lastLoginIp: user.lastLoginIp,
+            twoFactorEnabled: user.twoFactorEnabled,
+            twoFactorEmailEnabled: user.twoFactorEmailEnabled,
+            twoFactorTotpEnabled: user.twoFactorTotpEnabled,
+            hasPassword: Boolean(user.passwordHash),
+        },
+    });
+}
+
+async function handleProfileUpdate(req: Request) {
+    const userId = await getAuthenticatedUserId();
     if (!userId) {
         return NextResponse.json({ ok: false, message: "Yetkisiz." }, { status: 401 });
     }
@@ -48,4 +104,12 @@ export async function PATCH(req: Request) {
     });
 
     return NextResponse.json({ ok: true });
+}
+
+export async function PATCH(req: Request) {
+    return handleProfileUpdate(req);
+}
+
+export async function PUT(req: Request) {
+    return handleProfileUpdate(req);
 }

@@ -15,5 +15,7 @@ module.exports = {
     ],
     testPathIgnorePatterns: [
         '<rootDir>/tests/integration/',
+        '/__helpers__/',
     ],
+    forceExit: true,
 };
