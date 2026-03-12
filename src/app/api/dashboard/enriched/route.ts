@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+
 import { auth } from "@/auth";
 import { getEnrichedPlaces } from "@/app/actions/get-enriched-places";
+import { jsonBadRequest, jsonErrorFromUnknown, jsonUnauthorized } from "@/lib/api/responses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,31 +15,28 @@ const BodySchema = z.object({
 export async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    return jsonUnauthorized();
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+    return jsonBadRequest("Invalid JSON body", "INVALID_BODY");
   }
 
   const parsed = BodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { ok: false, error: parsed.error.issues[0]?.message || "Invalid payload" },
-      { status: 400 }
-    );
+    return jsonBadRequest(parsed.error.issues[0]?.message || "Invalid payload", "INVALID_PAYLOAD");
   }
 
   try {
     const updates = await getEnrichedPlaces(parsed.data.placeIds);
     return NextResponse.json({ ok: true, updates }, { status: 200 });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, error: error?.message || "Fetch failed" },
-      { status: 500 }
-    );
+  } catch (error) {
+    return jsonErrorFromUnknown(error, {
+      code: "ENRICHED_FETCH_FAILED",
+      fallbackMessage: "Fetch failed",
+    });
   }
 }

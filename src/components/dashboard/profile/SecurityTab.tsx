@@ -168,12 +168,12 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
     return (
         <div className="space-y-8">
             {/* Password Section */}
-            <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-white dark:bg-white/5">
+            <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10">
                 <div className="flex items-center gap-4 mb-6">
                     <div className="p-3 bg-primary/10 rounded-xl text-primary"><KeyRound className="w-6 h-6" /></div>
                     <div>
                         <h3 className="text-xl font-bold text-foreground">Şifre Değiştir</h3>
-                        <p className="text-sm text-foreground/70 dark:text-foreground/50">Hesabınızın şifresini düzenli olarak güncellemeniz önerilir.</p>
+                        <p className="text-sm text-foreground/70 dark:text-foreground/70">Hesabınızın şifresini düzenli olarak güncellemeniz önerilir.</p>
                     </div>
                 </div>
 
@@ -183,7 +183,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                         placeholder="Mevcut Şifre"
                         value={currentPassword}
                         onChange={(e) => setCurrentPassword(e.target.value)}
-                        className="w-full h-12 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-4 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                        className="w-full h-12 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     />
                     <div className="grid grid-cols-2 gap-4">
                         <input
@@ -191,14 +191,14 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                             placeholder="Yeni Şifre"
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
-                            className="w-full h-12 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-4 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                            className="w-full h-12 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                         />
                         <input
                             type="password"
                             placeholder="Yeni Şifre (Tekrar)"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
-                            className="w-full h-12 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-4 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                            className="w-full h-12 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                         />
                     </div>
 
@@ -208,7 +208,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                     <button
                         type="submit"
                         disabled={passwordLoading}
-                        className="px-6 py-3 bg-white dark:bg-white/10 hover:bg-foreground/20 text-foreground rounded-xl font-bold transition-all disabled:opacity-50"
+                        className="px-6 py-3 bg-muted/50 dark:bg-muted/30 hover:bg-muted dark:hover:bg-muted/50 text-foreground rounded-xl font-bold transition-all disabled:opacity-50"
                     >
                         {passwordLoading ? "Güncelleniyor..." : "Şifreyi Güncelle"}
                     </button>
@@ -216,29 +216,29 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
             </div>
 
             {/* 2FA Section */}
-            <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-white dark:bg-white/5">
+            <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10">
                 <div className="flex items-center gap-4 mb-8">
                     <div className="p-3 bg-emerald-500/10 rounded-xl text-emerald-400"><Smartphone className="w-6 h-6" /></div>
                     <div>
                         <h3 className="text-xl font-bold text-foreground">İki Adımlı Doğrulama (2FA)</h3>
-                        <p className="text-sm text-foreground/70 dark:text-foreground/50">Hesabınızı ekstra güvenlik katmanı ile koruyun.</p>
+                        <p className="text-sm text-foreground/70 dark:text-foreground/70">Hesabınızı ekstra güvenlik katmanı ile koruyun.</p>
                     </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {/* Email 2FA */}
-                    <div className="p-6 rounded-2xl border border-border/30 dark:border-border/5 bg-white dark:bg-white/5 flex flex-col justify-between">
+                    <div className="p-6 rounded-2xl border border-border/30 dark:border-border/5 bg-muted/30 dark:bg-muted/20 flex flex-col justify-between">
                         <div>
                             <div className="flex items-center gap-3 mb-2">
                                 <Mail className="w-5 h-5 text-foreground/60" />
                                 <h4 className="font-bold text-foreground">E-posta Doğrulama</h4>
                             </div>
-                            <p className="text-xs text-foreground/60 dark:text-foreground/40 mb-6 group-hover:text-foreground/60 transition-colors">
+                            <p className="text-xs text-foreground/60 dark:text-foreground/65 mb-6 group-hover:text-foreground/60 transition-colors">
                                 Giriş yaparken e-posta adresinize gönderilen kodu girmeniz gerekir.
                             </p>
                         </div>
                         <div className="flex items-center justify-between mt-auto">
-                            <span className={cn("text-xs font-bold uppercase", userProfile?.twoFactorEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/30")}>
+                            <span className={cn("text-xs font-bold uppercase", userProfile?.twoFactorEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/55")}>
                                 {userProfile?.twoFactorEnabled ? "Aktif" : "Pasif"}
                             </span>
                             <button
@@ -248,7 +248,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                                     "px-4 py-2 rounded-lg text-xs font-bold ring-1 transition-all",
                                     userProfile?.twoFactorEnabled
                                         ? "bg-emerald-500/10 ring-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20"
-                                        : "bg-white dark:bg-white/5 ring-white/10 text-foreground hover:bg-gray-50 dark:hover:bg-white/10"
+                                        : "bg-muted/50 dark:bg-muted/30 ring-border/40 text-foreground hover:bg-muted dark:hover:bg-muted/50"
                                 )}
                             >
                                 {userProfile?.twoFactorEnabled ? "Devre Dışı Bırak" : "Etkinleştir"}
@@ -257,20 +257,20 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                     </div>
 
                     {/* TOTP */}
-                    <div className="p-6 rounded-2xl border border-border/30 dark:border-border/5 bg-white dark:bg-white/5 flex flex-col justify-between">
+                    <div className="p-6 rounded-2xl border border-border/30 dark:border-border/5 bg-muted/30 dark:bg-muted/20 flex flex-col justify-between">
                         <div>
                             <div className="flex items-center gap-3 mb-2">
                                 <Lock className="w-5 h-5 text-foreground/60" />
                                 <h4 className="font-bold text-foreground">Authenticator Uygulaması</h4>
                             </div>
-                            <p className="text-xs text-foreground/60 dark:text-foreground/40 mb-6">
+                            <p className="text-xs text-foreground/60 dark:text-foreground/65 mb-6">
                                 Google Authenticator veya Authy gibi uygulamalarla kod üretin.
                             </p>
                         </div>
 
                         {!totpSetup ? (
                             <div className="flex items-center justify-between mt-auto">
-                                <span className={cn("text-xs font-bold uppercase", userProfile?.totpEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/30")}>
+                                <span className={cn("text-xs font-bold uppercase", userProfile?.totpEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/55")}>
                                     {userProfile?.totpEnabled ? "Aktif" : "Pasif"}
                                 </span>
                                 <button
@@ -280,7 +280,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                                         "px-4 py-2 rounded-lg text-xs font-bold ring-1 transition-all",
                                         userProfile?.totpEnabled
                                             ? "bg-red-500/10 ring-red-500/30 text-red-400 hover:bg-red-500/20"
-                                            : "bg-white dark:bg-white/5 ring-white/10 text-foreground hover:bg-gray-50 dark:hover:bg-white/10"
+                                            : "bg-muted/50 dark:bg-muted/30 ring-border/40 text-foreground hover:bg-muted dark:hover:bg-muted/50"
                                     )}
                                 >
                                     {userProfile?.totpEnabled ? "Kaldır" : "Kur"}
@@ -293,7 +293,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                                 </div>
                                 <form onSubmit={handleTotpVerify} className="flex gap-2">
                                     <input
-                                        className="w-full bg-white dark:bg-white/5 dark:bg-black/20 text-foreground text-center tracking-[0.5em] text-sm rounded-lg border border-border/40 dark:border-border/10 focus:border-primary focus:outline-none"
+                                        className="w-full bg-muted/50 dark:bg-muted/30 text-foreground text-center tracking-[0.5em] text-sm rounded-lg border border-border/40 dark:border-border/10 focus:border-primary focus:outline-none"
                                         placeholder="000000"
                                         maxLength={6}
                                         value={totpCode}
@@ -324,7 +324,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                     <div className="w-full md:w-auto flex-1 space-y-2">
                         <label className="text-xs uppercase font-bold text-red-300/50">Onaylamak için "DELETE" yazın</label>
                         <input
-                            className="w-full bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-foreground placeholder:text-red-300/20 focus:outline-none focus:border-red-500/50"
+                            className="w-full bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-foreground placeholder:text-red-400/60 dark:placeholder:text-red-300/60 focus:outline-none focus:border-red-500/50"
                             placeholder="DELETE"
                             value={deleteConfirm}
                             onChange={(e) => setDeleteConfirm(e.target.value)}
@@ -334,7 +334,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                         <label className="text-xs uppercase font-bold text-red-300/50">Mevcut Şifre</label>
                         <input
                             type="password"
-                            className="w-full bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-foreground placeholder:text-red-300/20 focus:outline-none focus:border-red-500/50"
+                            className="w-full bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-foreground placeholder:text-red-400/60 dark:placeholder:text-red-300/60 focus:outline-none focus:border-red-500/50"
                             placeholder="••••••••"
                             value={deletePassword}
                             onChange={(e) => setDeletePassword(e.target.value)}

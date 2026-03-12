@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { resolveSubscriptionTier } from "@/lib/plans";
@@ -11,6 +12,7 @@ import {
   computeWideDiscoveryCanaryBucket,
   resolveWideDiscoveryCanaryPercent,
 } from "@/lib/search/wide-discovery-canary";
+import { jsonBadRequest, jsonError, jsonUnauthorized } from "@/lib/api/responses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +37,7 @@ const BodySchema = z.object({
 function parseAllowedTiers() {
   const raw = (process.env.WIDE_DISCOVERY_ALLOWED_TIERS || "PRO,BUSINESS")
     .split(",")
-    .map((v) => v.trim().toUpperCase())
+    .map((value) => value.trim().toUpperCase())
     .filter(Boolean);
   return new Set(raw);
 }
@@ -53,65 +55,62 @@ function resolveCreditCapByTier(tier: "FREE" | "STARTER" | "PRO" | "BUSINESS") {
 export async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    return jsonUnauthorized();
   }
 
   if (process.env.WIDE_DISCOVERY_ENABLED !== "true") {
-    return NextResponse.json(
-      { ok: false, error: "Geniş keşif şu an kapalı." },
-      { status: 403 }
-    );
+    return jsonError({
+      status: 403,
+      code: "WIDE_DISCOVERY_DISABLED",
+      message: "Genis kesif su an kapali.",
+    });
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+    return jsonBadRequest("Invalid JSON body", "INVALID_BODY");
   }
 
   const parsed = BodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { ok: false, error: parsed.error.issues[0]?.message || "Invalid payload" },
-      { status: 400 }
-    );
+    return jsonBadRequest(parsed.error.issues[0]?.message || "Invalid payload", "INVALID_PAYLOAD");
   }
 
   const user = await prisma.user.findUnique({ where: { id: session.user.id } });
   if (!user) {
-    return NextResponse.json({ ok: false, error: "Kullanıcı bulunamadı." }, { status: 404 });
+    return jsonError({ status: 404, code: "USER_NOT_FOUND", message: "Kullanici bulunamadi." });
   }
 
   const tier = resolveSubscriptionTier(user.subscriptionTier);
   const allowedTiers = parseAllowedTiers();
   if (!allowedTiers.has(tier)) {
-    return NextResponse.json(
-      { ok: false, error: "Geniş keşif yalnızca PRO ve BUSINESS planında kullanılabilir." },
-      { status: 403 }
-    );
+    return jsonError({
+      status: 403,
+      code: "WIDE_DISCOVERY_PLAN_REQUIRED",
+      message: "Genis kesif yalnizca PRO ve BUSINESS planinda kullanilabilir.",
+    });
   }
 
   const canaryPercent = resolveWideDiscoveryCanaryPercent(process.env.WIDE_DISCOVERY_CANARY_PERCENT);
   const bucket = computeWideDiscoveryCanaryBucket(session.user.id);
   if (bucket >= canaryPercent) {
-    return NextResponse.json(
-      {
-        ok: false,
-        code: "WIDE_DISCOVERY_CANARY_BLOCK",
-        error: "Geniş keşif canary aşamasında. Şimdilik standart aramaya geçildi.",
-      },
-      { status: 403 }
-    );
+    return jsonError({
+      status: 403,
+      code: "WIDE_DISCOVERY_CANARY_BLOCK",
+      message: "Genis kesif canary asamasinda. Simdilik standart aramaya gecildi.",
+    });
   }
 
   const searchCost = Number((CREDIT_COSTS_BY_TIER as any)?.SEARCH?.[tier] ?? CREDIT_COSTS.SEARCH);
   const minCredits = Number.isFinite(searchCost) && searchCost > 0 ? Math.floor(searchCost) : CREDIT_COSTS.SEARCH;
   if ((user.credits || 0) < minCredits) {
-    return NextResponse.json(
-      { ok: false, error: `Geniş keşif için en az ${minCredits} kredi gerekiyor.` },
-      { status: 400 }
-    );
+    return jsonError({
+      status: 400,
+      code: "INSUFFICIENT_CREDITS",
+      message: `Genis kesif icin en az ${minCredits} kredi gerekiyor.`,
+    });
   }
 
   const payload = parsed.data;
@@ -157,12 +156,13 @@ export async function POST(request: NextRequest) {
         creditCap,
         maxVariants: 3,
       },
-      message: "Geniş keşif kuyruğa alındı.",
+      message: "Genis kesif kuyruga alindi.",
     });
   } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, code: "WIDE_DISCOVERY_BATCH_START_FAILED", error: error?.message || "Batch arama başlatılamadı." },
-      { status: 500 }
-    );
+    return jsonError({
+      status: 500,
+      code: "WIDE_DISCOVERY_BATCH_START_FAILED",
+      message: error?.message || "Batch arama baslatilamadi.",
+    });
   }
 }

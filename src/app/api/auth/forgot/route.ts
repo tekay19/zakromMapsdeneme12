@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+
 import { prisma } from "@/lib/prisma";
 import { generateToken } from "@/lib/auth/tokens";
 import { getAppUrl, getClientId, getUserAgent } from "@/lib/auth/request";
@@ -6,23 +7,21 @@ import { rateLimit } from "@/lib/auth/rate-limit";
 import { isValidEmail, normalizeEmail } from "@/lib/auth/validation";
 import { sendPasswordResetEmail } from "@/lib/auth/email";
 import { logAuditEvent } from "@/lib/auth/audit";
+import { jsonBadRequest, jsonRateLimited } from "@/lib/api/responses";
 
 export async function POST(req: Request) {
     const clientId = getClientId(req);
     const userAgent = getUserAgent(req);
     const { allowed, retryAfter } = await rateLimit(`forgot:${clientId}`, { limit: 5, windowMs: 60_000 });
     if (!allowed) {
-        return NextResponse.json(
-            { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
-            { status: 429, headers: { "Retry-After": `${retryAfter}` } }
-        );
+        return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
     }
 
     let body: { email?: string };
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ ok: false, message: "Gecersiz istek." }, { status: 400 });
+        return jsonBadRequest("Gecersiz istek.", "INVALID_BODY");
     }
 
     const emailRaw = body.email ?? "";

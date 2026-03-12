@@ -1,8 +1,9 @@
-import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
 import { type UserRole } from "@prisma/client";
 
-// ── Role hierarchy (higher = more privileged) ──
+import { auth } from "@/auth";
+import { jsonError } from "@/lib/api/responses";
+import { prisma } from "@/lib/prisma";
+
 const ROLE_HIERARCHY = new Map<string, number>([
     ["USER", 0],
     ["SUPPORT", 1],
@@ -16,7 +17,8 @@ function getRoleRank(role: string): number {
 
 export class UnauthorizedError extends Error {
     public status = 401;
-    constructor(message = "Oturum açmanız gerekiyor.") {
+
+    constructor(message = "Oturum acmaniz gerekiyor.") {
         super(message);
         this.name = "UnauthorizedError";
     }
@@ -24,7 +26,8 @@ export class UnauthorizedError extends Error {
 
 export class ForbiddenError extends Error {
     public status = 403;
-    constructor(message = "Bu işlem için yetkiniz bulunmuyor.") {
+
+    constructor(message = "Bu islem icin yetkiniz bulunmuyor.") {
         super(message);
         this.name = "ForbiddenError";
     }
@@ -32,17 +35,13 @@ export class ForbiddenError extends Error {
 
 export class BannedError extends Error {
     public status = 403;
-    constructor(message = "Hesabınız askıya alınmıştır.") {
+
+    constructor(message = "Hesabiniz askiya alinmistir.") {
         super(message);
         this.name = "BannedError";
     }
 }
 
-/**
- * Verify the current session belongs to an admin user with the given minimum role.
- * Returns the admin user's id, email, and role on success.
- * Throws UnauthorizedError / ForbiddenError / BannedError otherwise.
- */
 export async function requireAdmin(minRole: UserRole = "SUPER_ADMIN") {
     const session = await auth();
 
@@ -62,7 +61,7 @@ export async function requireAdmin(minRole: UserRole = "SUPER_ADMIN") {
     });
 
     if (!user) {
-        throw new UnauthorizedError("Kullanıcı bulunamadı.");
+        throw new UnauthorizedError("Kullanici bulunamadi.");
     }
 
     if (user.banned) {
@@ -81,43 +80,37 @@ export async function requireAdmin(minRole: UserRole = "SUPER_ADMIN") {
     };
 }
 
-/**
- * Check if a role meets or exceeds the minimum role.
- */
 export function hasMinRole(userRole: UserRole, minRole: UserRole): boolean {
     return getRoleRank(userRole) >= getRoleRank(minRole);
 }
 
-/**
- * Get allowed super admin emails from environment.
- */
 export function getSuperAdminEmails(): string[] {
     const raw = process.env.SUPER_ADMIN_EMAILS || "";
     return raw
         .split(",")
-        .map((e) => e.trim().toLowerCase())
+        .map((value) => value.trim().toLowerCase())
         .filter(Boolean);
 }
 
-/**
- * Check if an email is allowed to be promoted to SUPER_ADMIN.
- */
 export function canBecomeSuperAdmin(email: string | null | undefined): boolean {
     if (!email) return false;
     const allowed = getSuperAdminEmails();
     return allowed.includes(email.toLowerCase().trim());
 }
 
-/**
- * Helper to return a JSON error response from admin API routes.
- */
 export function adminErrorResponse(error: unknown) {
     if (error instanceof UnauthorizedError) {
-        return Response.json({ error: error.message }, { status: 401 });
+        return jsonError({ status: 401, code: "UNAUTHORIZED", message: error.message });
     }
+
     if (error instanceof ForbiddenError || error instanceof BannedError) {
-        return Response.json({ error: error.message }, { status: 403 });
+        return jsonError({ status: 403, code: "FORBIDDEN", message: error.message });
     }
+
     console.error("[Admin API Error]", error);
-    return Response.json({ error: "Sunucu hatası oluştu." }, { status: 500 });
+    return jsonError({
+        status: 500,
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Sunucu hatasi olustu.",
+    });
 }

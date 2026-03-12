@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { redis } from "@/lib/redis";
+
 import { auth } from "@/auth";
+import { jsonError } from "@/lib/api/responses";
+import { redis } from "@/lib/redis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -8,21 +10,58 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ status: "failed", data: null, nextPageToken: undefined, error: "Unauthorized" }, { status: 401 });
+    return jsonError({
+      status: 401,
+      code: "UNAUTHORIZED",
+      message: "Unauthorized",
+      extra: {
+        status: "failed",
+        data: null,
+        nextPageToken: undefined,
+      },
+    });
   }
 
   const jobId = request.nextUrl.searchParams.get("jobId");
   if (!jobId) {
-    return NextResponse.json({ status: "failed", data: null, nextPageToken: undefined, error: "jobId is required" }, { status: 400 });
+    return jsonError({
+      status: 400,
+      code: "JOB_ID_REQUIRED",
+      message: "jobId is required",
+      extra: {
+        status: "failed",
+        data: null,
+        nextPageToken: undefined,
+      },
+    });
   }
 
   try {
     const owner = await redis.get(`job:${jobId}:userId`);
     if (owner && owner !== session.user.id) {
-      return NextResponse.json({ status: "failed", data: null, nextPageToken: undefined, error: "Forbidden" }, { status: 403 });
+      return jsonError({
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Forbidden",
+        extra: {
+          status: "failed",
+          data: null,
+          nextPageToken: undefined,
+        },
+      });
     }
+
     if (!owner && process.env.NODE_ENV === "production") {
-      return NextResponse.json({ status: "missing", data: null, nextPageToken: undefined, error: "Job not found" }, { status: 404 });
+      return jsonError({
+        status: 404,
+        code: "JOB_NOT_FOUND",
+        message: "Job not found",
+        extra: {
+          status: "missing",
+          data: null,
+          nextPageToken: undefined,
+        },
+      });
     }
 
     const [statusRaw, resultRaw, errorRaw] = await Promise.all([
@@ -32,11 +71,15 @@ export async function GET(request: NextRequest) {
     ]);
 
     if (!statusRaw) {
-      return NextResponse.json({
-        status: "missing",
-        data: null,
-        nextPageToken: undefined,
-        error: "Job not found",
+      return jsonError({
+        status: 200,
+        code: "JOB_NOT_FOUND",
+        message: "Job not found",
+        extra: {
+          status: "missing",
+          data: null,
+          nextPageToken: undefined,
+        },
       });
     }
 
@@ -51,15 +94,34 @@ export async function GET(request: NextRequest) {
 
     const data = parsedResult?.places || null;
     const nextPageToken = parsedResult?.nextPageToken;
+    const isFailure = statusRaw === "failed";
+    const message = errorRaw || (isFailure ? "Job failed" : null);
+
     return NextResponse.json({
+      ok: !isFailure,
+      ...(isFailure
+        ? {
+            code: "JOB_FAILED",
+            message,
+          }
+        : {}),
       status: statusRaw,
       data,
       nextPageToken,
-      error: errorRaw || null,
+      error: isFailure ? message : errorRaw || null,
       effectiveSource: parsedResult?.effectiveSource,
       chargedCredits: parsedResult?.chargedCredits,
     });
   } catch {
-    return NextResponse.json({ status: "failed", data: null, nextPageToken: undefined, error: "Internal server error" }, { status: 500 });
+    return jsonError({
+      status: 500,
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Internal server error",
+      extra: {
+        status: "failed",
+        data: null,
+        nextPageToken: undefined,
+      },
+    });
   }
 }

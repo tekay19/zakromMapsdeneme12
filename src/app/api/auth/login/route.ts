@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AuthError } from "next-auth";
+
 import { signIn } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/auth/password";
@@ -9,23 +10,21 @@ import { isValidEmail, normalizeEmail } from "@/lib/auth/validation";
 import { issueEmailOtp } from "@/lib/auth/email-otp";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { sendLoginAlertEmail } from "@/lib/auth/email";
+import { jsonBadRequest, jsonError, jsonForbidden, jsonRateLimited } from "@/lib/api/responses";
 
 export async function POST(req: Request) {
     const clientId = getClientId(req);
     const userAgent = getUserAgent(req);
     const { allowed, retryAfter } = await rateLimit(`login:${clientId}`, { limit: 8, windowMs: 60_000 });
     if (!allowed) {
-        return NextResponse.json(
-            { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
-            { status: 429, headers: { "Retry-After": `${retryAfter}` } }
-        );
+        return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
     }
 
     let body: { email?: string; password?: string };
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ ok: false, message: "Gecersiz istek." }, { status: 400 });
+        return jsonBadRequest("Gecersiz istek.", "INVALID_BODY");
     }
 
     const emailRaw = body.email ?? "";
@@ -33,15 +32,12 @@ export async function POST(req: Request) {
     const email = normalizeEmail(emailRaw);
 
     if (!isValidEmail(email) || !password) {
-        return NextResponse.json({ ok: false, message: "Gecersiz kimlik bilgileri." }, { status: 400 });
+        return jsonBadRequest("Gecersiz kimlik bilgileri.", "INVALID_CREDENTIALS");
     }
 
     const emailLimit = await rateLimit(`login:email:${email}`, { limit: 5, windowMs: 60_000 });
     if (!emailLimit.allowed) {
-        return NextResponse.json(
-            { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
-            { status: 429, headers: { "Retry-After": `${emailLimit.retryAfter}` } }
-        );
+        return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", emailLimit.retryAfter);
     }
 
     const user = await prisma.user.findUnique({
@@ -68,7 +64,7 @@ export async function POST(req: Request) {
             userAgent,
             metadata: { reason: "user_not_found" },
         });
-        return NextResponse.json({ ok: false, message: "E-posta veya sifre hatali." }, { status: 401 });
+        return jsonError({ status: 401, code: "INVALID_CREDENTIALS", message: "E-posta veya sifre hatali." });
     }
 
     if (user.lockUntil && user.lockUntil > new Date()) {
@@ -79,10 +75,11 @@ export async function POST(req: Request) {
             userAgent,
             metadata: { lockUntil: user.lockUntil.toISOString() },
         });
-        return NextResponse.json(
-            { ok: false, message: "Hesap gecici olarak kilitlendi. Lutfen biraz sonra tekrar deneyin." },
-            { status: 423 }
-        );
+        return jsonError({
+            status: 423,
+            code: "ACCOUNT_LOCKED",
+            message: "Hesap gecici olarak kilitlendi. Lutfen biraz sonra tekrar deneyin.",
+        });
     }
 
     const passwordValid = await verifyPassword(password, user.passwordHash);
@@ -108,7 +105,7 @@ export async function POST(req: Request) {
                 lockUntil: lockUntil?.toISOString() ?? null,
             },
         });
-        return NextResponse.json({ ok: false, message: "E-posta veya sifre hatali." }, { status: 401 });
+        return jsonError({ status: 401, code: "INVALID_CREDENTIALS", message: "E-posta veya sifre hatali." });
     }
 
     if (process.env.REQUIRE_EMAIL_VERIFICATION === "true" && !user.emailVerified) {
@@ -118,10 +115,7 @@ export async function POST(req: Request) {
             ip: clientId,
             userAgent,
         });
-        return NextResponse.json(
-            { ok: false, message: "Giris basarisiz veya e-posta dogrulanmamis." },
-            { status: 403 }
-        );
+        return jsonForbidden("Giris basarisiz veya e-posta dogrulanmamis.", "EMAIL_NOT_VERIFIED");
     }
 
     const requireTwoFactor =
@@ -164,10 +158,7 @@ export async function POST(req: Request) {
 
         const redirectValue = typeof redirectUrl === "string" ? redirectUrl : defaultRedirect;
         if (redirectValue.includes("error=")) {
-            return NextResponse.json(
-                { ok: false, message: "E-posta veya sifre hatali." },
-                { status: 401 }
-            );
+            return jsonError({ status: 401, code: "INVALID_CREDENTIALS", message: "E-posta veya sifre hatali." });
         }
         await prisma.user.update({
             where: { id: user.id },
@@ -188,7 +179,7 @@ export async function POST(req: Request) {
                 metadata: { previousIp: user.lastLoginIp },
             });
             const timeStr = new Date().toLocaleString("tr-TR");
-            await sendLoginAlertEmail(email, clientId, timeStr).catch(() => { });
+            await sendLoginAlertEmail(email, clientId, timeStr).catch(() => {});
         }
         if (user.lastLoginUserAgent && user.lastLoginUserAgent !== userAgent) {
             await logAuditEvent({
@@ -215,10 +206,7 @@ export async function POST(req: Request) {
                 userAgent,
                 metadata: { reason: "auth_error" },
             });
-            return NextResponse.json(
-                { ok: false, message: "E-posta veya sifre hatali." },
-                { status: 401 }
-            );
+            return jsonError({ status: 401, code: "INVALID_CREDENTIALS", message: "E-posta veya sifre hatali." });
         }
         throw error;
     }

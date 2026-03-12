@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AuthError } from "next-auth";
+
 import { signIn } from "@/auth";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
 import { rateLimit } from "@/lib/auth/rate-limit";
@@ -7,23 +8,21 @@ import { isValidEmail, normalizeEmail } from "@/lib/auth/validation";
 import { prisma } from "@/lib/prisma";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { sendLoginAlertEmail } from "@/lib/auth/email";
+import { jsonBadRequest, jsonError, jsonRateLimited } from "@/lib/api/responses";
 
 export async function POST(req: Request) {
     const clientId = getClientId(req);
     const userAgent = getUserAgent(req);
     const { allowed, retryAfter } = await rateLimit(`2fa:${clientId}`, { limit: 5, windowMs: 60_000 });
     if (!allowed) {
-        return NextResponse.json(
-            { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
-            { status: 429, headers: { "Retry-After": `${retryAfter}` } }
-        );
+        return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
     }
 
     let body: { email?: string; code?: string };
     try {
         body = await req.json();
     } catch {
-        return NextResponse.json({ ok: false, message: "Gecersiz istek." }, { status: 400 });
+        return jsonBadRequest("Gecersiz istek.", "INVALID_BODY");
     }
 
     const emailRaw = body.email ?? "";
@@ -31,15 +30,12 @@ export async function POST(req: Request) {
     const email = normalizeEmail(emailRaw);
 
     if (!isValidEmail(email) || !code) {
-        return NextResponse.json({ ok: false, message: "Gecersiz kod." }, { status: 400 });
+        return jsonBadRequest("Gecersiz kod.", "INVALID_2FA_CODE");
     }
 
     const emailLimit = await rateLimit(`2fa:email:${email}`, { limit: 5, windowMs: 60_000 });
     if (!emailLimit.allowed) {
-        return NextResponse.json(
-            { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
-            { status: 429, headers: { "Retry-After": `${emailLimit.retryAfter}` } }
-        );
+        return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", emailLimit.retryAfter);
     }
 
     const user = await prisma.user.findUnique({
@@ -64,10 +60,7 @@ export async function POST(req: Request) {
         });
         const redirectValue = typeof redirectUrl === "string" ? redirectUrl : defaultRedirect;
         if (redirectValue.includes("error=")) {
-            return NextResponse.json(
-                { ok: false, message: "Kod hatali veya suresi dolmus." },
-                { status: 401 }
-            );
+            return jsonError({ status: 401, code: "INVALID_2FA_CODE", message: "Kod hatali veya suresi dolmus." });
         }
         if (user?.id) {
             await prisma.user.update({
@@ -89,7 +82,7 @@ export async function POST(req: Request) {
                     metadata: { previousIp: user.lastLoginIp },
                 });
                 const timeStr = new Date().toLocaleString("tr-TR");
-                await sendLoginAlertEmail(email, clientId, timeStr).catch(() => { });
+                await sendLoginAlertEmail(email, clientId, timeStr).catch(() => {});
             }
             if (user.lastLoginUserAgent && user.lastLoginUserAgent !== userAgent) {
                 await logAuditEvent({
@@ -118,10 +111,7 @@ export async function POST(req: Request) {
                     userAgent,
                 });
             }
-            return NextResponse.json(
-                { ok: false, message: "Kod hatali veya suresi dolmus." },
-                { status: 401 }
-            );
+            return jsonError({ status: 401, code: "INVALID_2FA_CODE", message: "Kod hatali veya suresi dolmus." });
         }
         throw error;
     }

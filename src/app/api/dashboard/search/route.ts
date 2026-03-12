@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+
 import { auth } from "@/auth";
 import { searchPlaces } from "@/app/actions/search-places";
+import { jsonBadRequest, jsonError, jsonUnauthorized } from "@/lib/api/responses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +29,7 @@ function resolveDashboardSearchErrorStatus(error: any) {
 
   const message = String(error?.message || "").toLowerCase();
   if (
-    message.includes("çok fazla istek") ||
+    message.includes("cok fazla istek") ||
     message.includes("google places arama limiti") ||
     message.includes("kota") ||
     message.includes("rate limit")
@@ -41,22 +43,19 @@ function resolveDashboardSearchErrorStatus(error: any) {
 export async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    return jsonUnauthorized();
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid JSON body" }, { status: 400 });
+    return jsonBadRequest("Invalid JSON body", "INVALID_BODY");
   }
 
   const parsed = BodySchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { ok: false, error: parsed.error.issues[0]?.message || "Invalid payload" },
-      { status: 400 }
-    );
+    return jsonBadRequest(parsed.error.issues[0]?.message || "Invalid payload", "INVALID_PAYLOAD");
   }
 
   try {
@@ -66,6 +65,7 @@ export async function POST(request: NextRequest) {
     const allowExplorePagination = process.env.ALLOW_EXPLORE_PAGINATION === "true";
     const sourceForRequest =
       pageToken && incomingSource === "explore" && !allowExplorePagination ? "default" : incomingSource;
+
     const result = await searchPlaces(
       city,
       keyword,
@@ -76,10 +76,7 @@ export async function POST(request: NextRequest) {
     );
 
     if (!result?.success) {
-      return NextResponse.json(
-        { ok: false, error: "Search failed" },
-        { status: 500 }
-      );
+      return jsonError({ status: 500, code: "SEARCH_FAILED", message: "Search failed" });
     }
 
     if (result.jobId) {
@@ -109,12 +106,11 @@ export async function POST(request: NextRequest) {
         ? Math.max(1, Math.floor(error.retryAfterSec))
         : undefined;
 
-    return NextResponse.json(
-      { ok: false, error: error?.message || "Search failed" },
-      {
-        status,
-        headers: retryAfterSec ? { "Retry-After": String(retryAfterSec) } : undefined,
-      }
-    );
+    return jsonError({
+      status,
+      code: status === 429 ? "RATE_LIMITED" : "SEARCH_FAILED",
+      message: error?.message || "Search failed",
+      headers: retryAfterSec ? { "Retry-After": String(retryAfterSec) } : undefined,
+    });
   }
 }

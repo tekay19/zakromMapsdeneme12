@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+
 import { auth } from "@/auth";
 import { createTopupCheckoutSession } from "@/app/actions/create-topup-checkout";
+import { jsonBadRequest, jsonErrorFromUnknown, jsonUnauthorized } from "@/lib/api/responses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,27 +16,27 @@ function isCreditPackId(value: unknown): value is CreditPackId {
 export async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ ok: false, code: "UNAUTHORIZED", error: "Unauthorized" }, { status: 401 });
+    return jsonUnauthorized();
   }
 
   let body: any = null;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ ok: false, code: "INVALID_BODY", error: "Geçersiz istek gövdesi." }, { status: 400 });
+    return jsonBadRequest("Gecersiz istek govdesi.", "INVALID_BODY");
   }
 
   if (!isCreditPackId(body?.packId)) {
-    return NextResponse.json({ ok: false, code: "INVALID_PACK", error: "Geçersiz kredi paketi." }, { status: 400 });
+    return jsonBadRequest("Gecersiz kredi paketi.", "INVALID_PACK");
   }
 
   try {
     const data = await createTopupCheckoutSession(body.packId);
     return NextResponse.json({ ok: true, data });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, code: "TOPUP_FAILED", error: error?.message || "Kredi yükleme oturumu başlatılamadı." },
-      { status: 500 }
-    );
+  } catch (error) {
+    return jsonErrorFromUnknown(error, {
+      code: "TOPUP_FAILED",
+      fallbackMessage: "Kredi yukleme oturumu baslatilamadi.",
+    });
   }
 }

@@ -4,6 +4,7 @@ import { type ComponentType, type FormEvent, useCallback, useEffect, useMemo, us
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { useTheme } from "next-themes";
 import {
   AlertTriangle,
   Check,
@@ -14,9 +15,11 @@ import {
   Loader2,
   Lock,
   Mail,
+  Moon,
   Plus,
   ShieldCheck,
   Smartphone,
+  Sun,
   User,
   Zap,
 } from "lucide-react";
@@ -87,6 +90,8 @@ function formatDate(value: string | null) {
 export default function SettingsClient() {
   const searchParams = useSearchParams();
   const initialTab = useMemo<SettingsTab>(() => resolveInitialSettingsTab(searchParams), [searchParams]);
+  const { resolvedTheme, setTheme } = useTheme();
+  const isDark = resolvedTheme !== "light";
 
   const { getCreditSummary, getApiKeyStatus, invalidate } = useDashboardData();
 
@@ -559,6 +564,14 @@ export default function SettingsClient() {
           <p className="text-muted-foreground mt-1">Hesap, guvenlik, faturalandirma ve API ayarlarinizi yonetin.</p>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-card border border-border/40 dark:border-border/10 text-foreground/70 hover:text-foreground hover:bg-muted/50 dark:hover:bg-muted/30 transition-all"
+            title={isDark ? "Light Mod" : "Dark Mod"}
+          >
+            {isDark ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-primary" />}
+            <span>{isDark ? "Light Mod" : "Dark Mod"}</span>
+          </button>
           <Link
             href="/dashboard"
             className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all"
@@ -568,7 +581,7 @@ export default function SettingsClient() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 p-1.5 bg-card/80 dark:bg-white/5 rounded-2xl border border-border/40 dark:border-border/10 w-fit backdrop-blur-md">
+      <div className="flex items-center gap-2 p-1.5 bg-card/80 dark:bg-card/60 rounded-2xl border border-border/40 dark:border-border/10 w-fit backdrop-blur-md">
         {TAB_ITEMS.map((tab) => (
           <button
             key={tab.id}
@@ -577,7 +590,7 @@ export default function SettingsClient() {
               "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
               activeTab === tab.id
                 ? "bg-primary text-primary-foreground shadow-lg shadow-primary/25"
-                : "text-foreground/60 hover:text-foreground hover:bg-gray-50 dark:hover:bg-white/5"
+                : "text-foreground/60 hover:text-foreground hover:bg-muted/60 dark:hover:bg-muted/30"
             )}
           >
             <tab.icon className="w-4 h-4" />
@@ -607,34 +620,34 @@ export default function SettingsClient() {
 
       {activeTab === "general" && (
         <div className="space-y-6">
-          <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
+          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
             <h2 className="text-lg font-bold text-foreground mb-4">Genel Profil</h2>
 
             <form onSubmit={handleNameSave} className="space-y-4 max-w-2xl">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/40 font-bold uppercase tracking-wider">Ad Soyad</label>
+                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Ad Soyad</label>
                   <input
                     type="text"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="Ad Soyad"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/40 font-bold uppercase tracking-wider">E-posta</label>
+                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">E-posta</label>
                   <input
                     type="email"
                     value={profile?.email || ""}
                     disabled
-                    className="mt-2 w-full h-11 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-3 text-foreground/60"
+                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground/60"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-foreground/70 dark:text-foreground/50">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-foreground/70 dark:text-foreground/70">
                 <div>Kayit Tarihi: <span className="text-foreground/80">{formatDate(profile?.createdAt || null)}</span></div>
                 <div>Son Giris: <span className="text-foreground/80">{formatDate(profile?.lastLoginAt || null)}</span></div>
                 <div>Son IP: <span className="text-foreground/80">{profile?.lastLoginIp || "-"}</span></div>
@@ -654,32 +667,32 @@ export default function SettingsClient() {
             </form>
           </div>
 
-          <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
+          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
             <h2 className="text-lg font-bold text-foreground mb-2">E-posta Degistir</h2>
-            <p className="text-sm text-foreground/70 dark:text-foreground/50 mb-4">
+            <p className="text-sm text-foreground/70 dark:text-foreground/70 mb-4">
               Yeni adrese dogrulama baglantisi gonderilir. Hesap tipinize gore sifre veya OTP istenebilir.
             </p>
 
             <form onSubmit={handleEmailChange} className="space-y-4 max-w-2xl">
               <div>
-                <label className="text-xs text-foreground/60 dark:text-foreground/40 font-bold uppercase tracking-wider">Yeni E-posta</label>
+                <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Yeni E-posta</label>
                 <input
                   type="email"
                   value={newEmail}
                   onChange={(event) => setNewEmail(event.target.value)}
-                  className="mt-2 w-full h-11 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                  className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                   placeholder="yeni@ornek.com"
                 />
               </div>
 
               {profile?.hasPassword ? (
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/40 font-bold uppercase tracking-wider">Mevcut Sifre</label>
+                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Mevcut Sifre</label>
                   <input
                     type="password"
                     value={emailPassword}
                     onChange={(event) => setEmailPassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
@@ -687,7 +700,7 @@ export default function SettingsClient() {
 
               {!profile?.hasPassword && emailChangeNeedsOtp ? (
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/40 font-bold uppercase tracking-wider">
+                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">
                     OTP Kodu {emailChangeMethods.length ? `(${emailChangeMethods.join(" + ")})` : ""}
                   </label>
                   <input
@@ -695,7 +708,7 @@ export default function SettingsClient() {
                     maxLength={6}
                     value={emailOtp}
                     onChange={(event) => setEmailOtp(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none tracking-[0.3em] text-center"
+                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none tracking-[0.3em] text-center"
                     placeholder="000000"
                   />
                 </div>
@@ -719,7 +732,7 @@ export default function SettingsClient() {
 
       {activeTab === "security" && (
         <div className="space-y-6">
-          <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
+          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Lock className="w-5 h-5 text-primary" />
               <h2 className="text-lg font-bold text-foreground">Sifre Degistir</h2>
@@ -728,12 +741,12 @@ export default function SettingsClient() {
             <form onSubmit={handlePasswordChange} className="space-y-4 max-w-2xl">
               {profile?.hasPassword ? (
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/40 font-bold uppercase tracking-wider">Mevcut Sifre</label>
+                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Mevcut Sifre</label>
                   <input
                     type="password"
                     value={currentPassword}
                     onChange={(event) => setCurrentPassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
@@ -745,28 +758,28 @@ export default function SettingsClient() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/40 font-bold uppercase tracking-wider">Yeni Sifre</label>
+                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Yeni Sifre</label>
                   <input
                     type="password"
                     value={nextPassword}
                     onChange={(event) => setNextPassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/40 font-bold uppercase tracking-wider">Yeni Sifre Tekrar</label>
+                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Yeni Sifre Tekrar</label>
                   <input
                     type="password"
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/30 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
               </div>
 
-              <p className="text-xs text-foreground/70 dark:text-foreground/50">Sifre en az 10 karakter ve buyuk/kucuk harf, rakam, sembol icermelidir.</p>
+              <p className="text-xs text-foreground/70 dark:text-foreground/70">Sifre en az 10 karakter ve buyuk/kucuk harf, rakam, sembol icermelidir.</p>
 
               {passwordError ? <p className="text-sm text-red-400">{passwordError}</p> : null}
               {passwordNotice ? <p className="text-sm text-emerald-400">{passwordNotice}</p> : null}
@@ -782,22 +795,22 @@ export default function SettingsClient() {
             </form>
           </div>
 
-          <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
+          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Smartphone className="w-5 h-5 text-primary" />
               <h2 className="text-lg font-bold text-foreground">Iki Asamali Dogrulama (2FA)</h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-2xl border border-border/40 dark:border-border/10 bg-white dark:bg-white/5 dark:bg-black/30 p-4">
+              <div className="rounded-2xl border border-border/40 dark:border-border/10 bg-muted/30 dark:bg-muted/20 p-4">
                 <div className="flex items-center gap-2 mb-2">
                   <Mail className="w-4 h-4 text-foreground/60" />
                   <h3 className="text-sm font-bold text-foreground">E-posta 2FA</h3>
                 </div>
-                <p className="text-xs text-foreground/60 dark:text-foreground/40 mb-4">Girislerde e-posta kodu sorulur.</p>
+                <p className="text-xs text-foreground/60 dark:text-foreground/65 mb-4">Girislerde e-posta kodu sorulur.</p>
 
                 <div className="flex items-center justify-between">
-                  <span className={cn("text-xs font-bold uppercase", profile?.twoFactorEmailEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/30")}>
+                  <span className={cn("text-xs font-bold uppercase", profile?.twoFactorEmailEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/55")}>
                     {profile?.twoFactorEmailEnabled ? "Aktif" : "Pasif"}
                   </span>
                   <button
@@ -807,7 +820,7 @@ export default function SettingsClient() {
                       "px-3 py-2 rounded-lg text-xs font-bold transition-all",
                       profile?.twoFactorEmailEnabled
                     ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
-                        : "bg-white dark:bg-white/10 text-foreground hover:bg-foreground/20"
+                        : "bg-muted/50 dark:bg-muted/30 text-foreground hover:bg-muted dark:hover:bg-muted/50"
                     )}
                   >
                     {email2faBusy ? "Isleniyor..." : profile?.twoFactorEmailEnabled ? "Devre Disi" : "Etkinlestir"}
@@ -815,16 +828,16 @@ export default function SettingsClient() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-border/40 dark:border-border/10 bg-white dark:bg-white/5 dark:bg-black/30 p-4">
+              <div className="rounded-2xl border border-border/40 dark:border-border/10 bg-muted/30 dark:bg-muted/20 p-4">
                 <div className="flex items-center gap-2 mb-2">
                   <Lock className="w-4 h-4 text-foreground/60" />
                   <h3 className="text-sm font-bold text-foreground">Authenticator</h3>
                 </div>
-                <p className="text-xs text-foreground/60 dark:text-foreground/40 mb-4">Google Authenticator veya benzeri TOTP uygulamalariyla kullanilir.</p>
+                <p className="text-xs text-foreground/60 dark:text-foreground/65 mb-4">Google Authenticator veya benzeri TOTP uygulamalariyla kullanilir.</p>
 
                 {!totpSetupState ? (
                   <div className="space-y-3">
-                    <div className={cn("text-xs font-bold uppercase", profile?.twoFactorTotpEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/30")}>
+                    <div className={cn("text-xs font-bold uppercase", profile?.twoFactorTotpEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/55")}>
                       {profile?.twoFactorTotpEnabled ? "Aktif" : "Pasif"}
                     </div>
 
@@ -832,7 +845,7 @@ export default function SettingsClient() {
                       <button
                         onClick={handleTotpSetup}
                         disabled={totpBusy || profileLoading}
-                        className="px-3 py-2 rounded-lg text-xs font-bold bg-white dark:bg-white/10 text-foreground hover:bg-foreground/20 transition-all disabled:opacity-60"
+                        className="px-3 py-2 rounded-lg text-xs font-bold bg-muted/50 dark:bg-muted/30 text-foreground hover:bg-muted dark:hover:bg-muted/50 transition-all disabled:opacity-60"
                       >
                         {totpBusy ? "Kuruluyor..." : "Kur"}
                       </button>
@@ -856,7 +869,7 @@ export default function SettingsClient() {
                         <button
                           onClick={() => setConfirmDisableTotp(false)}
                           disabled={totpBusy}
-                          className="px-3 py-2 rounded-lg text-xs font-bold bg-white dark:bg-white/10 text-foreground hover:bg-foreground/20 transition-all"
+                          className="px-3 py-2 rounded-lg text-xs font-bold bg-muted/50 dark:bg-muted/30 text-foreground hover:bg-muted dark:hover:bg-muted/50 transition-all"
                         >
                           Vazgec
                         </button>
@@ -875,7 +888,7 @@ export default function SettingsClient() {
                         maxLength={6}
                         value={totpCode}
                         onChange={(event) => setTotpCode(event.target.value)}
-                        className="w-full h-11 rounded-lg bg-white dark:bg-white/5 dark:bg-black/20 border border-border/40 dark:border-border/10 px-3 text-center text-foreground tracking-[0.3em] focus:border-primary focus:outline-none"
+                        className="w-full h-11 rounded-lg bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-center text-foreground tracking-[0.3em] focus:border-primary focus:outline-none"
                         placeholder="000000"
                       />
                       <button
@@ -895,7 +908,7 @@ export default function SettingsClient() {
             {email2faNotice ? <p className="text-sm text-emerald-400 mt-4">{email2faNotice}</p> : null}
             {totpError ? <p className="text-sm text-red-400 mt-2">{totpError}</p> : null}
             {totpNotice ? <p className="text-sm text-emerald-400 mt-2">{totpNotice}</p> : null}
-            <p className="text-xs text-foreground/60 dark:text-foreground/40 mt-3">Genel 2FA Durumu: {profile?.twoFactorEnabled ? "Aktif" : "Pasif"}</p>
+            <p className="text-xs text-foreground/60 dark:text-foreground/65 mt-3">Genel 2FA Durumu: {profile?.twoFactorEnabled ? "Aktif" : "Pasif"}</p>
           </div>
 
           <div className="bg-red-500/5 border border-red-500/20 rounded-2xl p-6">
@@ -911,7 +924,7 @@ export default function SettingsClient() {
                 <input
                   value={deleteConfirmText}
                   onChange={(event) => setDeleteConfirmText(event.target.value)}
-                  className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground placeholder:text-red-200/40 focus:border-red-400 focus:outline-none"
+                  className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground placeholder:text-red-400/60 dark:placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
                   placeholder="DELETE"
                 />
               </div>
@@ -923,7 +936,7 @@ export default function SettingsClient() {
                     type="password"
                     value={deletePassword}
                     onChange={(event) => setDeletePassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground placeholder:text-red-200/40 focus:border-red-400 focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground placeholder:text-red-400/60 dark:placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
@@ -938,7 +951,7 @@ export default function SettingsClient() {
                     type="text"
                     value={deleteOtp}
                     onChange={(event) => setDeleteOtp(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground tracking-[0.3em] text-center placeholder:text-red-200/40 focus:border-red-400 focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground tracking-[0.3em] text-center placeholder:text-red-400/60 dark:placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
                     placeholder="000000"
                     maxLength={6}
                   />
@@ -969,7 +982,7 @@ export default function SettingsClient() {
             </div>
           ) : null}
 
-          <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6 backdrop-blur-md">
+          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6 backdrop-blur-md">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
@@ -985,15 +998,15 @@ export default function SettingsClient() {
               <div className="text-right">
                 <div className="text-3xl font-black text-foreground tabular-nums">{credits.toLocaleString()}</div>
                 <div className="text-xs text-muted-foreground uppercase font-bold">Kalan Kredi</div>
-                <div className="mt-1 text-[11px] text-foreground/70 dark:text-foreground/50">Plan hakki: {plan.credits.toLocaleString()} / ay</div>
+                <div className="mt-1 text-[11px] text-foreground/70 dark:text-foreground/70">Plan hakki: {plan.credits.toLocaleString()} / ay</div>
               </div>
             </div>
 
             <div className="mt-4">
-              <div className="w-full bg-white dark:bg-white/5 rounded-full h-2 overflow-hidden">
+              <div className="w-full bg-muted/60 dark:bg-muted/40 rounded-full h-2 overflow-hidden">
                 <div className="bg-gradient-to-r from-primary to-purple-600 h-full" style={{ width: `${Math.round(progress * 100)}%` }} />
               </div>
-              <div className="mt-2 flex items-center justify-between text-xs text-foreground/60 dark:text-foreground/40">
+              <div className="mt-2 flex items-center justify-between text-xs text-foreground/60 dark:text-foreground/65">
                 <span>
                   {credits.toLocaleString()} / {plan.credits.toLocaleString()}
                 </span>
@@ -1005,7 +1018,7 @@ export default function SettingsClient() {
               <button
                 onClick={handlePortal}
                 disabled={commerceBusy !== null || billingLoading}
-                className="inline-flex items-center gap-2 bg-white dark:bg-white/5 hover:bg-gray-50 dark:hover:bg-white/10 border border-border/40 dark:border-border/10 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
+                className="inline-flex items-center gap-2 bg-muted/50 dark:bg-muted/30 hover:bg-muted dark:hover:bg-muted/50 border border-border/40 dark:border-border/10 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
               >
                 {commerceBusy === "portal" ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
                 Aboneligi Yonet
@@ -1014,7 +1027,7 @@ export default function SettingsClient() {
           </div>
 
           {summary?.apiUsage && (
-            <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6 backdrop-blur-md">
+            <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6 backdrop-blur-md">
               <div className="flex items-center gap-2 mb-4">
                 <ShieldCheck className={cn("w-5 h-5",
                   summary.apiUsage.state === "NORMAL" ? "text-emerald-400" :
@@ -1041,7 +1054,7 @@ export default function SettingsClient() {
                     <span className="text-sm text-muted-foreground font-normal ml-1">/ ${summary.apiUsage.limit.toFixed(2)}</span>
                   </div>
 
-                  <div className="mt-3 w-full bg-white dark:bg-white/5 rounded-full h-2 overflow-hidden">
+                  <div className="mt-3 w-full bg-muted/60 dark:bg-muted/40 rounded-full h-2 overflow-hidden">
                     <div
                       className={cn("h-full transition-all",
                         summary.apiUsage.state === "NORMAL" ? "bg-emerald-500" :
@@ -1087,7 +1100,7 @@ export default function SettingsClient() {
                       "relative flex flex-col p-6 rounded-2xl border transition-all",
                       isPopular
                         ? "bg-gradient-to-b from-primary/20 to-black/40 border-primary/50 shadow-2xl shadow-primary/10"
-                        : "bg-white dark:bg-white/5 dark:bg-black/40 border-border/40 dark:border-border/10 hover:border-border/60 dark:hover:border-border/20"
+                        : "bg-muted/30 dark:bg-muted/20 border-border/40 dark:border-border/10 hover:border-border/60 dark:hover:border-border/20"
                     )}
                   >
                     {isPopular ? (
@@ -1097,7 +1110,7 @@ export default function SettingsClient() {
                     ) : null}
 
                     <div className="mb-4">
-                      <div className="text-xs font-black uppercase tracking-widest text-foreground/60 dark:text-foreground/40">{nextPlan.name}</div>
+                      <div className="text-xs font-black uppercase tracking-widest text-foreground/60 dark:text-foreground/65">{nextPlan.name}</div>
                       <div className="mt-2 flex items-baseline gap-1">
                         <span className="text-3xl font-black text-foreground">{nextPlan.price}</span>
                         {nextPlan.price !== "$0" ? <span className="text-sm text-muted-foreground">/ay</span> : null}
@@ -1125,7 +1138,7 @@ export default function SettingsClient() {
                       className={cn(
                         "w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
                         isActive
-                          ? "bg-white dark:bg-white/5 text-muted-foreground cursor-not-allowed"
+                          ? "bg-muted/30 dark:bg-muted/20 text-muted-foreground cursor-not-allowed"
                           : isPopular
                 ? "bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/25"
                 : "bg-foreground text-background hover:bg-foreground/85"
@@ -1151,12 +1164,12 @@ export default function SettingsClient() {
             <h3 className="text-lg font-bold text-foreground">Tek Seferlik Kredi Yukle</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {TOPUP_PACKS.map((pack) => (
-                <div key={pack.id} className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-5">
+                <div key={pack.id} className="bg-muted/30 dark:bg-muted/20 border border-border/40 dark:border-border/10 rounded-2xl p-5">
                   <div className="flex items-center justify-between">
                     <div className="text-foreground font-black">{pack.label}</div>
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-foreground/60 dark:text-foreground/40">Top-up</div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-foreground/60 dark:text-foreground/65">Top-up</div>
                   </div>
-                  <div className="mt-1 text-xs text-foreground/70 dark:text-foreground/50">{pack.credits.toLocaleString()} kredi ekler</div>
+                  <div className="mt-1 text-xs text-foreground/70 dark:text-foreground/70">{pack.credits.toLocaleString()} kredi ekler</div>
 
                   <button
                     onClick={() => handleTopup(pack.id)}
@@ -1169,7 +1182,7 @@ export default function SettingsClient() {
                 </div>
               ))}
             </div>
-            <p className="text-xs text-foreground/60 dark:text-foreground/40">
+            <p className="text-xs text-foreground/60 dark:text-foreground/65">
               Stripe kredi paketleri icin <span className="font-mono">STRIPE_TOPUP_1000_PRICE_ID</span>,{" "}
               <span className="font-mono">STRIPE_TOPUP_5000_PRICE_ID</span>,{" "}
               <span className="font-mono">STRIPE_TOPUP_20000_PRICE_ID</span> env degiskenleri gerekir.
@@ -1181,7 +1194,7 @@ export default function SettingsClient() {
       {activeTab === "api" && (
         <div className="space-y-6">
           {plan.features.apiAccess ? (
-            <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
+            <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
               <h2 className="text-lg font-bold text-foreground mb-4">Business API</h2>
 
               <div className="text-sm text-foreground/60">Endpoint: <span className="font-mono">POST /api/v1/search</span></div>
@@ -1192,7 +1205,7 @@ export default function SettingsClient() {
                 </span>
               </div>
               {apiStatus?.activeKey ? (
-                <div className="mt-2 text-xs text-foreground/70 dark:text-foreground/50 space-y-1">
+                <div className="mt-2 text-xs text-foreground/70 dark:text-foreground/70 space-y-1">
                   <div>
                     Fingerprint: <span className="font-mono text-foreground/80">***{apiStatus.activeKey.fingerprint}</span>
                   </div>
@@ -1221,7 +1234,7 @@ export default function SettingsClient() {
                 <button
                   onClick={handleRevokeApiKey}
                   disabled={commerceBusy !== null || !apiStatus?.hasKey || billingLoading}
-                  className="inline-flex items-center gap-2 bg-white dark:bg-white/5 hover:bg-gray-50 dark:hover:bg-white/10 border border-border/40 dark:border-border/10 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
+                  className="inline-flex items-center gap-2 bg-muted/50 dark:bg-muted/30 hover:bg-muted dark:hover:bg-muted/50 border border-border/40 dark:border-border/10 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
                 >
                   {commerceBusy === "api:revoke" ? <Loader2 className="w-4 h-4 animate-spin" /> : "Iptal Et"}
                 </button>
@@ -1240,9 +1253,9 @@ export default function SettingsClient() {
               ) : null}
             </div>
           ) : (
-            <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
+            <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
               <h2 className="text-lg font-bold text-foreground mb-2">Business API</h2>
-              <p className="text-sm text-foreground/70 dark:text-foreground/50 mb-4">API erisimi yalnizca Business planinda aktif.</p>
+              <p className="text-sm text-foreground/70 dark:text-foreground/70 mb-4">API erisimi yalnizca Business planinda aktif.</p>
               <button
                 onClick={() => setActiveTab("billing")}
             className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all"

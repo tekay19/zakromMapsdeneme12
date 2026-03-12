@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+
 import { auth } from "@/auth";
 import { getSearchReportHistory } from "@/app/actions/get-search-report-history";
+import { jsonErrorFromUnknown, jsonUnauthorized } from "@/lib/api/responses";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +16,7 @@ function parsePositiveInt(raw: string | null, fallback: number, min: number, max
 export async function GET(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ ok: false, code: "UNAUTHORIZED", error: "Unauthorized" }, { status: 401 });
+    return jsonUnauthorized();
   }
 
   try {
@@ -23,10 +25,10 @@ export async function GET(request: NextRequest) {
     const query = (request.nextUrl.searchParams.get("query") || "").trim();
     const data = await getSearchReportHistory({ limit, offset, query });
     return NextResponse.json({ ok: true, data });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, code: "REPORT_HISTORY_FAILED", error: error?.message || "Rapor geçmişi yüklenemedi." },
-      { status: 500 }
-    );
+  } catch (error) {
+    return jsonErrorFromUnknown(error, {
+      code: "REPORT_HISTORY_FAILED",
+      fallbackMessage: "Rapor gecmisi yuklenemedi.",
+    });
   }
 }
