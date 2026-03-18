@@ -1705,13 +1705,7 @@ export default function DashboardClient() {
           </h3>
 
           <div className="flex flex-wrap gap-2">
-            <Toggle
-              label="Web"
-              on={filters.website}
-              onToggle={() =>
-                setFilters((f) => ({ ...f, website: !f.website }))
-              }
-            />
+{/* Website filter gizli */}
             <Toggle
               label="Tel"
               on={filters.phone}
@@ -2082,22 +2076,7 @@ const DashboardResultRow = memo(function DashboardResultRow({
               <span className="text-foreground/30 italic">Bilgi yok</span>
             )}
           </div>
-          {item.website ? (
-            <a
-              href={item.website}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[10px] text-primary/80 hover:text-primary hover:underline truncate max-w-full font-black uppercase tracking-[0.15em] italic"
-            >
-              {item.website
-                .replace(/^https?:\/\/(www\.)?/, "")
-                .replace(/\/$/, "")}
-            </a>
-          ) : (
-            <span className="text-[10px] text-foreground/30 font-bold italic tracking-tight">
-              Website yok
-            </span>
-          )}
+{/* Website gizli */}
         </div>
       </td>
       <td className="px-10 py-8">

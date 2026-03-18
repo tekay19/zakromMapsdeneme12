@@ -172,22 +172,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
                 </div>
               )}
 
-              {place.website ? (
-                <a
-                  href={place.website}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-3 text-sm text-blue-400 transition-colors hover:text-blue-300"
-                >
-                  <Globe className="h-4 w-4 shrink-0" />
-                  <span className="max-w-[200px] truncate">{place.website.replace(/^https?:\/\//, "")}</span>
-                </a>
-              ) : (
-                <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                  <Globe className="h-4 w-4 shrink-0 opacity-50" />
-                  <span>Web sitesi yok</span>
-                </div>
-              )}
+{/* Website gizli */}
             </div>
 
             <div className="space-y-4">

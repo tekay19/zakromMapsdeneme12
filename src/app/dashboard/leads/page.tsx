@@ -1294,21 +1294,7 @@ export default function LeadsPage() {
                             <Phone className="w-3 h-3 text-primary" />
                             {resolveVisiblePhone(p) || "Telefon yok"}
                           </span>
-                          <span className="inline-flex items-center gap-1.5 max-w-full">
-                            <Globe className="w-3 h-3 text-primary" />
-                            {p.website ? (
-                              <a
-                                href={p.website}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-primary/90 hover:text-primary underline-offset-2 hover:underline truncate max-w-[260px]"
-                              >
-                                {resolveWebsiteDisplay(p.website)}
-                              </a>
-                            ) : (
-                              <span>Website yok</span>
-                            )}
-                          </span>
+{/* Website gizli */}
                         </div>
                         <div className="mt-2 text-xs text-foreground/60">
                           <LeadEmailCell
