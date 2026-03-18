@@ -9,12 +9,16 @@ import {
   jsonUnauthorized,
 } from "@/lib/api/responses";
 import { logAuditEvent } from "@/lib/auth/audit";
-import { issueEmailOtp, verifyEmailOtp } from "@/lib/auth/email-otp";
-import { decryptSecret } from "@/lib/auth/encryption";
-import { verifyPassword } from "@/lib/auth/password";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
-import { verifyTotp } from "@/lib/auth/totp";
+import {
+  extractUserStepUpPayload,
+  requireUserStepUp,
+  UserStepUpFailedError,
+  UserStepUpRequiredError,
+  UserStepUpUnavailableError,
+  userStepUpErrorResponse,
+} from "@/lib/auth/step-up";
 import { prisma } from "@/lib/prisma";
 
 async function handleAccountDelete(req: Request) {
@@ -46,10 +50,6 @@ async function handleAccountDelete(req: Request) {
     where: { id: userId },
     select: {
       email: true,
-      passwordHash: true,
-      twoFactorEmailEnabled: true,
-      twoFactorTotpEnabled: true,
-      totpSecretEnc: true,
     },
   });
 
@@ -57,48 +57,31 @@ async function handleAccountDelete(req: Request) {
     return jsonNotFound("Kullanici bulunamadi.", "USER_NOT_FOUND");
   }
 
-  const otp = body.otp ?? body.code ?? "";
-  let verified = false;
-  if (user.passwordHash && body.password) {
-    verified = await verifyPassword(body.password, user.passwordHash);
-  } else if (otp) {
-    if (user.twoFactorTotpEnabled && user.totpSecretEnc) {
-      try {
-        const secret = decryptSecret(user.totpSecretEnc);
-        if (verifyTotp(otp, secret)) {
-          verified = true;
-        }
-      } catch {
-        // Fall back to email OTP verification.
-      }
-    }
-    if (!verified && user.twoFactorEmailEnabled) {
-      verified = await verifyEmailOtp(userId, otp);
-    }
-  } else if (!user.passwordHash && (user.twoFactorTotpEnabled || user.twoFactorEmailEnabled)) {
-    const methods: Array<"email" | "totp"> = [];
-    if (user.twoFactorTotpEnabled && user.totpSecretEnc) {
-      methods.push("totp");
-    }
-    if (user.twoFactorEmailEnabled && user.email) {
-      await issueEmailOtp(userId, user.email);
-      methods.push("email");
-    }
-    return NextResponse.json({ ok: true, requiresTwoFactor: true, methods });
-  }
-
-  if (!verified) {
-    await logAuditEvent({
+  try {
+    await requireUserStepUp({
       userId,
-      action: "ACCOUNT_DELETE_FAILED",
-      ip: clientId,
-      userAgent,
+      action: "account_delete",
+      payload: extractUserStepUpPayload(body),
+      request: req,
     });
-    return jsonError({
-      status: 401,
-      code: "VERIFICATION_FAILED",
-      message: "Dogrulama basarisiz.",
-    });
+  } catch (error) {
+    if (
+      error instanceof UserStepUpRequiredError ||
+      error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpUnavailableError
+    ) {
+      if (error instanceof UserStepUpFailedError) {
+        await logAuditEvent({
+          userId,
+          action: "ACCOUNT_DELETE_FAILED",
+          ip: clientId,
+          userAgent,
+          metadata: { reason: "step_up_failed" },
+        });
+      }
+      return userStepUpErrorResponse(error);
+    }
+    throw error;
   }
 
   await logAuditEvent({

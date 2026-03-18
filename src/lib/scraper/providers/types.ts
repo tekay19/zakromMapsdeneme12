@@ -26,6 +26,11 @@ export type PlaceDetailsResult = {
 export interface SearchFallbackResult {
   emails: string[];
   socials: Record<string, string>;
+  emailEvidence?: EmailEvidenceMap;
+  diagnostics?: Record<string, unknown>;
+  providersUsed?: string[];
+  durationMs?: number;
+  pagesVisited?: number;
 }
 
 export type EmailEvidenceSource =
@@ -33,9 +38,15 @@ export type EmailEvidenceSource =
   | "mailto"
   | "visible_text"
   | "obfuscated_text"
+  | "ocr_image"
   | "cloudflare_cfemail"
   | "script_concat"
-  | "contact_page_bonus";
+  | "form_action"
+  | "form_hidden_field"
+  | "contact_page_bonus"
+  | "search_result_snippet"
+  | "search_result_page"
+  | "google_search_result";
 
 export type EmailEvidenceMap = Record<string, EmailEvidenceSource[]>;
 

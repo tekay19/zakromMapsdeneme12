@@ -1,4 +1,5 @@
 import { redis } from "@/lib/redis";
+import { getCreditCost } from "@/lib/constants/pricing";
 import type { ScrapeStatus } from "@/lib/scraper/status";
 
 export interface EnrichmentProgress {
@@ -131,15 +132,16 @@ export async function readEnrichmentOwner(jobId: string): Promise<string | null>
 
 export async function issueTargetRefund(jobId: string, placeId: string): Promise<boolean> {
   const refundKey = `job:${jobId}:refunded:${placeId}`;
+  const refundAmount = String(getCreditCost("UNLOCK_CONTACT"));
 
   if (process.env.NODE_ENV === "test") {
     const existing = await redis.get(refundKey);
     if (existing) return false;
-    await redis.set(refundKey, "5");
+    await redis.set(refundKey, refundAmount);
     return true;
   }
 
-  const claimed = await redis.set(refundKey, "5", "EX", 3600 * 24, "NX");
+  const claimed = await redis.set(refundKey, refundAmount, "EX", 3600 * 24, "NX");
   return claimed === "OK";
 }
 

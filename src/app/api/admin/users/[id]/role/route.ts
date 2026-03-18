@@ -1,29 +1,34 @@
 import { requireAdmin, adminErrorResponse, canBecomeSuperAdmin } from "@/lib/auth/admin-guard";
-import { prisma } from "@/lib/prisma";
+import { APP_USER_ROLES, isManagedUserRole, isPrivilegedManagedRole } from "@/lib/admin/access";
 import { logAuditEvent } from "@/lib/auth/audit";
-import { UserRole } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
+import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
 
 export async function PUT(
     request: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        // Only SUPER_ADMIN can change roles
-        const admin = await requireAdmin("SUPER_ADMIN");
+        const admin = await requireAdmin("manage_user_roles");
         const { id: targetUserId } = await params;
 
-        const body = await request.json();
+        const body = await readOptionalAdminJsonBody(request);
         const { role: newRole } = body;
 
-        // Validate role
-        const validRoles: UserRole[] = ["USER", "SUPER_ADMIN"];
-        if (!validRoles.includes(newRole)) {
-            return Response.json({ error: "Geçersiz rol." }, { status: 400 });
+        await requireAdminStepUp({
+            adminUserId: admin.userId,
+            action: "role_change",
+            payload: extractAdminStepUpPayload(body),
+            request,
+        });
+
+        if (!isManagedUserRole(newRole)) {
+            return Response.json({ error: "Gecersiz rol." }, { status: 400 });
         }
 
-        // Can't change own role
         if (targetUserId === admin.userId) {
-            return Response.json({ error: "Kendi rolünüzü değiştiremezsiniz." }, { status: 400 });
+            return Response.json({ error: "Kendi rolunuzu degistiremezsiniz." }, { status: 400 });
         }
 
         const targetUser = await prisma.user.findUnique({
@@ -32,11 +37,10 @@ export async function PUT(
         });
 
         if (!targetUser) {
-            return Response.json({ error: "Kullanıcı bulunamadı." }, { status: 404 });
+            return Response.json({ error: "Kullanici bulunamadi." }, { status: 404 });
         }
 
-        // SUPER_ADMIN can only be assigned to whitelisted emails
-        if (newRole === "SUPER_ADMIN" && !canBecomeSuperAdmin(targetUser.email)) {
+        if (isPrivilegedManagedRole(newRole) && !canBecomeSuperAdmin(targetUser.email)) {
             return Response.json(
                 { error: "Bu e-posta SUPER_ADMIN yetkisi alamaz. SUPER_ADMIN_EMAILS env listesine ekleyin." },
                 { status: 403 }
@@ -44,13 +48,14 @@ export async function PUT(
         }
 
         if (targetUser.role === newRole) {
-            return Response.json({ error: "Kullanıcı zaten bu rolde." }, { status: 400 });
+            return Response.json({ error: "Kullanici zaten bu rolde." }, { status: 400 });
         }
 
         await prisma.user.update({
             where: { id: targetUserId },
             data: { role: newRole },
         });
+        await invalidateUserSessions(targetUserId, { rotateSessionNonce: true });
 
         void logAuditEvent({
             userId: admin.userId,
@@ -67,6 +72,7 @@ export async function PUT(
             success: true,
             previousRole: targetUser.role,
             newRole,
+            availableRoles: APP_USER_ROLES,
         });
     } catch (error) {
         return adminErrorResponse(error);

@@ -21,6 +21,10 @@ import {
   ADMIN_SUBSCRIPTION_TIERS,
   type AdminSubscriptionTier,
 } from "@/lib/admin/constants";
+import { useRemoteVersionSync } from "@/hooks/use-remote-version-sync";
+import { formatUserRoleLabel, hasAdminCapability, isPrivilegedManagedRole } from "@/lib/admin/access";
+import { adminMutationFetch } from "@/lib/admin/client-fetch";
+import { redirectForAdminSyncError } from "@/lib/panel-sync";
 
 type User = {
   id: string;
@@ -95,11 +99,25 @@ export function UsersListClient({
   const [activeActionKey, setActiveActionKey] = useState<string | null>(null);
   const [createForm, setCreateForm] = useState<CreateUserFormState>(initialCreateForm);
 
-  const canWrite = adminRole === "SUPER_ADMIN";
+  const canCreateUsers = hasAdminCapability(adminRole, "manage_users");
+  const canManageUserTiers = hasAdminCapability(adminRole, "manage_user_tiers");
+  const canDeleteUsers = hasAdminCapability(adminRole, "delete_users");
   const selectedPlanCredits = useMemo(
     () => ADMIN_DEFAULT_CREDITS_BY_TIER[createForm.subscriptionTier],
     [createForm.subscriptionTier]
   );
+
+  useRemoteVersionSync({
+    endpoint: "/api/admin/users/sync",
+    onVersionChange: () => {
+      startTransition(() => {
+        router.refresh();
+      });
+    },
+    onErrorStatus: ({ status, code }) => {
+      redirectForAdminSyncError(status, code);
+    },
+  });
 
   const updateFilters = useCallback(
     (updates: Record<string, string>) => {
@@ -127,16 +145,15 @@ export function UsersListClient({
   );
 
   const handleCreateUser = useCallback(async () => {
-    if (!canWrite) return;
+    if (!canCreateUsers) return;
 
     setIsCreating(true);
     setMessage(null);
 
     try {
-      const res = await fetch("/api/admin/users", {
+      const res = await adminMutationFetch("/api/admin/users", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(createForm),
+        json: createForm,
       });
       const data = await res.json();
 
@@ -154,11 +171,11 @@ export function UsersListClient({
     } finally {
       setIsCreating(false);
     }
-  }, [canWrite, createForm, router]);
+  }, [canCreateUsers, createForm, router]);
 
   const handleTierChange = useCallback(
     async (user: User, nextTier: string) => {
-      if (!canWrite || user.subscriptionTier === nextTier) return;
+      if (!canManageUserTiers || user.subscriptionTier === nextTier) return;
       if (!confirm(`${user.email || "Bu kullanici"} icin paket ${nextTier} olarak guncellensin mi?`)) {
         router.refresh();
         return;
@@ -169,10 +186,9 @@ export function UsersListClient({
       setMessage(null);
 
       try {
-        const res = await fetch(`/api/admin/users/${user.id}/tier`, {
+        const res = await adminMutationFetch(`/api/admin/users/${user.id}/tier`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tier: nextTier }),
+          json: { tier: nextTier },
         });
         const data = await res.json();
         if (!res.ok) {
@@ -188,12 +204,12 @@ export function UsersListClient({
         setActiveActionKey(null);
       }
     },
-    [canWrite, router]
+    [canManageUserTiers, router]
   );
 
   const handleDeleteUser = useCallback(
     async (user: User) => {
-      if (!canWrite) return;
+      if (!canDeleteUsers) return;
       if (!confirm(`${user.email || "Bu kullanici"} kalici olarak silinsin mi? Bu islem geri alinamaz.`)) {
         return;
       }
@@ -203,7 +219,7 @@ export function UsersListClient({
       setMessage(null);
 
       try {
-        const res = await fetch(`/api/admin/users/${user.id}`, { method: "DELETE" });
+        const res = await adminMutationFetch(`/api/admin/users/${user.id}`, { method: "DELETE" });
         const data = await res.json();
         if (!res.ok) {
           setMessage({ type: "error", text: data.error || "Kullanici silinemedi." });
@@ -218,7 +234,7 @@ export function UsersListClient({
         setActiveActionKey(null);
       }
     },
-    [canWrite, router]
+    [canDeleteUsers, router]
   );
 
   return (
@@ -233,7 +249,7 @@ export function UsersListClient({
           </p>
         </div>
 
-        {canWrite && (
+        {canCreateUsers && (
           <button
             type="button"
             onClick={() => setIsCreateOpen(true)}
@@ -330,7 +346,8 @@ export function UsersListClient({
                 const isTierBusy = activeActionKey === `tier:${user.id}`;
                 const isDeleteBusy = activeActionKey === `delete:${user.id}`;
                 const isSelf = user.id === currentAdminId;
-                const deleteDisabled = isDeleteBusy || user.role === "SUPER_ADMIN" || isSelf;
+                const isPrivilegedUser = isPrivilegedManagedRole(user.role);
+                const deleteDisabled = isDeleteBusy || !canDeleteUsers || isPrivilegedUser || isSelf;
 
                 return (
                   <tr
@@ -347,14 +364,14 @@ export function UsersListClient({
                     <td className="p-5">
                       <div className="flex items-center gap-1.5">
                         {RoleIcon && <RoleIcon className="h-4 w-4 text-red-500" />}
-                        <span className="text-xs font-black text-zinc-300">{user.role}</span>
+                        <span className="text-xs font-black text-zinc-300">{formatUserRoleLabel(user.role)}</span>
                       </div>
                     </td>
                     <td className="p-5">
                       <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                         <select
                           value={user.subscriptionTier}
-                          disabled={!canWrite || isTierBusy}
+                          disabled={!canManageUserTiers || isTierBusy}
                           onChange={(e) => handleTierChange(user, e.target.value)}
                           className={`rounded-full px-3 py-1.5 text-[11px] font-black uppercase tracking-wider ${tierColors[user.subscriptionTier] || tierColors.FREE} disabled:opacity-60`}
                         >
@@ -405,8 +422,8 @@ export function UsersListClient({
                           disabled={deleteDisabled}
                           className="inline-flex items-center gap-1 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-300 transition-colors hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-40"
                           title={
-                            user.role === "SUPER_ADMIN"
-                              ? "SUPER_ADMIN hesaplari panelden silinemez."
+                            isPrivilegedUser
+                              ? "Super Admin hesaplari panelden silinemez."
                               : isSelf
                                 ? "Kendi hesabinizi silemezsiniz."
                                 : undefined

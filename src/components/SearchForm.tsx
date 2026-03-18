@@ -1,346 +1,395 @@
 "use client";
 
 import { Search, Loader2, History, X } from "lucide-react";
-import { useState, useMemo, useEffect } from "react";
+import {
+  useState,
+  useMemo,
+  useEffect,
+  type FormEvent,
+  type MouseEvent,
+} from "react";
 import { cn } from "@/lib/utils";
-import { Country, State, City, type ICountry, type IState, type ICity } from 'country-state-city';
+import {
+  Country,
+  State,
+  City,
+  type ICountry,
+  type IState,
+  type ICity,
+} from "country-state-city";
 import { CONTINENTS, COUNTRY_CONTINENT_MAP } from "@/lib/continents";
 
 interface SearchFormProps {
-    onSearch: (city: string, keyword: string, options?: SearchFormSearchOptions) => void;
-    isLoading: boolean;
-    showRecentSearches?: boolean;
+  onSearch: (
+    city: string,
+    keyword: string,
+    options?: SearchFormSearchOptions,
+  ) => void;
+  isLoading: boolean;
+  disabled?: boolean;
+  disabledMessage?: string;
+  showRecentSearches?: boolean;
 }
 
 export interface SearchGeoContext {
-    countryCode: string;
-    stateCode?: string;
-    cityName?: string;
+  countryCode: string;
+  stateCode?: string;
+  cityName?: string;
 }
 
 export interface SearchFormSearchOptions {
-    useMapScraper?: boolean;
-    geoContext?: SearchGeoContext;
-    variants?: string[];
+  useMapScraper?: boolean;
+  geoContext?: SearchGeoContext;
 }
 
 interface SearchHistoryItem {
-    id: string;
-    location: string;
-    keyword: string;
-    timestamp: number;
-    continentCode?: string;
-    countryCode?: string;
-    stateCode?: string;
-    cityName?: string;
+  id: string;
+  location: string;
+  keyword: string;
+  timestamp: number;
+  continentCode?: string;
+  countryCode?: string;
+  stateCode?: string;
+  cityName?: string;
 }
 
-export function SearchForm({ onSearch, isLoading, showRecentSearches = false }: SearchFormProps) {
-    const [selectedContinent, setSelectedContinent] = useState("");
-    const [selectedCountryCode, setSelectedCountryCode] = useState("");
-    const [selectedStateCode, setSelectedStateCode] = useState("");
-    const [selectedCityName, setSelectedCityName] = useState("");
-    const [keyword, setKeyword] = useState("");
-    const [variantsInput, setVariantsInput] = useState("");
+export function SearchForm({
+  onSearch,
+  isLoading,
+  disabled = false,
+  disabledMessage,
+  showRecentSearches = false,
+}: SearchFormProps) {
+  const [selectedContinent, setSelectedContinent] = useState("");
+  const [selectedCountryCode, setSelectedCountryCode] = useState("");
+  const [selectedStateCode, setSelectedStateCode] = useState("");
+  const [selectedCityName, setSelectedCityName] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [history, setHistory] = useState<SearchHistoryItem[]>([]);
 
-    const [history, setHistory] = useState<SearchHistoryItem[]>([]);
+  useEffect(() => {
+    const saved = localStorage.getItem("search_history");
+    if (saved) {
+      try {
+        setHistory(JSON.parse(saved));
+      } catch (error) {
+        console.error("Failed to parse history", error);
+      }
+    }
+  }, []);
 
-    useEffect(() => {
-        const saved = localStorage.getItem("search_history");
-        if (saved) {
-            try {
-                setHistory(JSON.parse(saved));
-            } catch (e) {
-                console.error("Failed to parse history", e);
-            }
-        }
-    }, []);
+  const countries = useMemo<ICountry[]>(() => {
+    let all = Country.getAllCountries();
+    if (selectedContinent) {
+      all = all.filter(
+        (country) =>
+          COUNTRY_CONTINENT_MAP[country.isoCode] === selectedContinent,
+      );
+    }
+    return all;
+  }, [selectedContinent]);
 
-    const countries = useMemo<ICountry[]>(() => {
-        let all = Country.getAllCountries();
-        if (selectedContinent) {
-            all = all.filter(c => COUNTRY_CONTINENT_MAP[c.isoCode] === selectedContinent);
-        }
-        return all;
-    }, [selectedContinent]);
+  const states = useMemo<IState[]>(() => {
+    if (!selectedCountryCode) return [];
+    return State.getStatesOfCountry(selectedCountryCode);
+  }, [selectedCountryCode]);
 
-    const states = useMemo<IState[]>(() => {
-        if (!selectedCountryCode) return [];
-        return State.getStatesOfCountry(selectedCountryCode);
-    }, [selectedCountryCode]);
+  const cities = useMemo<ICity[]>(() => {
+    if (!selectedCountryCode) return [];
+    if (selectedStateCode) {
+      return (
+        City.getCitiesOfState(selectedCountryCode, selectedStateCode) || []
+      );
+    }
+    return City.getCitiesOfCountry(selectedCountryCode) || [];
+  }, [selectedCountryCode, selectedStateCode]);
 
-    const cities = useMemo<ICity[]>(() => {
-        if (!selectedCountryCode || !selectedStateCode) return [];
-        return City.getCitiesOfState(selectedCountryCode, selectedStateCode);
-    }, [selectedCountryCode, selectedStateCode]);
-
-    const saveToHistory = (loc: string, key: string) => {
-        const newItem: SearchHistoryItem = {
-            id: Date.now().toString(),
-            location: loc,
-            keyword: key,
-            timestamp: Date.now(),
-            continentCode: selectedContinent,
-            countryCode: selectedCountryCode,
-            stateCode: selectedStateCode,
-            cityName: selectedCityName
-        };
-
-        const newHistory = [newItem, ...history.filter(h => h.location !== loc || h.keyword !== key)].slice(0, 5); // Keep last 5 unique
-        setHistory(newHistory);
-        localStorage.setItem("search_history", JSON.stringify(newHistory));
+  const saveToHistory = (locationLabel: string, searchKeyword: string) => {
+    const newItem: SearchHistoryItem = {
+      id: Date.now().toString(),
+      location: locationLabel,
+      keyword: searchKeyword,
+      timestamp: Date.now(),
+      continentCode: selectedContinent,
+      countryCode: selectedCountryCode,
+      stateCode: selectedStateCode,
+      cityName: selectedCityName,
     };
 
-    const deleteHistoryItem = (e: React.MouseEvent, id: string) => {
-        e.stopPropagation();
-        const newHistory = history.filter(h => h.id !== id);
-        setHistory(newHistory);
-        localStorage.setItem("search_history", JSON.stringify(newHistory));
+    const newHistory = [
+      newItem,
+      ...history.filter(
+        (item) =>
+          item.location !== locationLabel || item.keyword !== searchKeyword,
+      ),
+    ].slice(0, 5);
+    setHistory(newHistory);
+    localStorage.setItem("search_history", JSON.stringify(newHistory));
+  };
+
+  const deleteHistoryItem = (event: MouseEvent, id: string) => {
+    event.stopPropagation();
+    const newHistory = history.filter((item) => item.id !== id);
+    setHistory(newHistory);
+    localStorage.setItem("search_history", JSON.stringify(newHistory));
+  };
+
+
+  const buildLocationPayload = () => {
+    if (!selectedCountryCode || !keyword.trim()) return null;
+
+    const country = countries.find(
+      (item) => item.isoCode === selectedCountryCode,
+    );
+    const actualCountry =
+      country ||
+      Country.getAllCountries().find(
+        (item) => item.isoCode === selectedCountryCode,
+      );
+    const state = states.find((item) => item.isoCode === selectedStateCode);
+
+    let location = "";
+    let displayLocation = "";
+
+    if (selectedCityName) {
+      const parts = [selectedCityName, state?.name, actualCountry?.name].filter(
+        Boolean,
+      );
+      location = parts.join(", ");
+      displayLocation = [selectedCityName, actualCountry?.isoCode]
+        .filter(Boolean)
+        .join(", ");
+    } else if (selectedStateCode) {
+      location = `${state?.name}, ${actualCountry?.name}`;
+      displayLocation = `${state?.name}, ${actualCountry?.isoCode}`;
+    } else {
+      location = `${actualCountry?.name}`;
+      displayLocation = `${actualCountry?.name}`;
     }
 
-    const parseVariants = (raw: string) => {
-        const seen = new Set<string>();
-        const out: string[] = [];
-        for (const item of raw.split(",")) {
-            const variant = item.trim();
-            if (!variant) continue;
-            const normalized = variant.toLocaleLowerCase("tr-TR");
-            if (seen.has(normalized)) continue;
-            seen.add(normalized);
-            out.push(variant);
-            if (out.length >= 3) break;
-        }
-        return out;
+    const options: SearchFormSearchOptions = {
+      geoContext: {
+        countryCode: selectedCountryCode,
+        stateCode: selectedStateCode || undefined,
+        cityName: selectedCityName || undefined,
+      },
     };
 
-    const buildLocationPayload = () => {
-        if (!selectedCountryCode || !keyword.trim()) return null;
+    return { location, displayLocation, options };
+  };
 
-        const country = countries.find(c => c.isoCode === selectedCountryCode);
-        const actualCountry = country || Country.getAllCountries().find(c => c.isoCode === selectedCountryCode);
-        const state = states.find(s => s.isoCode === selectedStateCode);
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (disabled) return;
+    const payload = buildLocationPayload();
+    if (!payload) return;
 
-        let location = "";
-        let displayLocation = "";
+    onSearch(payload.location, keyword, payload.options);
+    saveToHistory(payload.displayLocation, keyword);
+  };
 
-        if (selectedCityName) {
-            location = `${selectedCityName}, ${state?.name}, ${actualCountry?.name}`;
-            displayLocation = `${selectedCityName}, ${actualCountry?.isoCode}`;
-        } else if (selectedStateCode) {
-            location = `${state?.name}, ${actualCountry?.name}`;
-            displayLocation = `${state?.name}, ${actualCountry?.isoCode}`;
-        } else {
-            location = `${actualCountry?.name}`;
-            displayLocation = `${actualCountry?.name}`;
-        }
+  const handleHistoryClick = (item: SearchHistoryItem) => {
+    if (disabled) return;
+    if (item.continentCode) setSelectedContinent(item.continentCode);
+    setSelectedCountryCode(item.countryCode || "");
+    setSelectedStateCode(item.stateCode || "");
+    setSelectedCityName(item.cityName || "");
 
-        const options: SearchFormSearchOptions = {
-            variants: parseVariants(variantsInput),
-            geoContext: {
-                countryCode: selectedCountryCode,
-                stateCode: selectedStateCode || undefined,
-                cityName: selectedCityName || undefined,
-            },
-        };
+    setKeyword(item.keyword);
 
-        return { location, displayLocation, options };
-    };
-
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        const payload = buildLocationPayload();
-        if (!payload) return;
-        onSearch(payload.location, keyword, payload.options);
-        saveToHistory(payload.displayLocation, keyword);
-    };
-
-    const handleHistoryClick = (item: SearchHistoryItem) => {
-        // Restore state if possible (optional, but good UX)
-        if (item.continentCode) setSelectedContinent(item.continentCode);
-        if (item.countryCode) setSelectedCountryCode(item.countryCode);
-        setTimeout(() => {
-            if (item.stateCode) setSelectedStateCode(item.stateCode);
-            setTimeout(() => {
-                if (item.cityName) setSelectedCityName(item.cityName);
-            }, 50);
-        }, 50);
-
-        setKeyword(item.keyword);
-
-        // Re-construct full location string for search
-        const country = Country.getAllCountries().find(c => c.isoCode === item.countryCode);
-        const state = item.stateCode ? State.getStatesOfCountry(item.countryCode!)?.find(s => s.isoCode === item.stateCode) : null;
-
-        let location = "";
-        if (item.cityName) location = `${item.cityName}, ${state?.name}, ${country?.name}`;
-        else if (item.stateCode) location = `${state?.name}, ${country?.name}`;
-        else location = `${country?.name}`;
-
-        onSearch(location, item.keyword, {
-            geoContext: {
-                countryCode: item.countryCode || "",
-                stateCode: item.stateCode || undefined,
-                cityName: item.cityName || undefined,
-            },
-            variants: [],
-        });
-    };
-
-    return (
-        <div className="w-full max-w-6xl mx-auto space-y-3">
-            <form onSubmit={handleSubmit} className="relative z-10">
-                <div className="glass-card p-3 rounded-2xl flex flex-col md:flex-row md:items-end gap-3 flex-wrap">
-
-                    {/* Continent Dropdown */}
-                    <div className="relative w-full md:w-auto min-w-[120px]">
-                        <select
-                            value={selectedContinent}
-                            onChange={(e) => {
-                                setSelectedContinent(e.target.value);
-                                setSelectedCountryCode("");
-                                setSelectedStateCode("");
-                                setSelectedCityName("");
-                            }}
-                            aria-label="Kıta"
-                            className="w-full bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-foreground focus:ring-1 focus:ring-primary h-10 rounded-xl outline-none px-3 appearance-none"
-                        >
-                            <option value="" className="bg-neutral-900">Tümü</option>
-                            {CONTINENTS.map(c => (
-                                <option key={c.code} value={c.code} className="bg-neutral-900">
-                                    {c.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    {/* Country Dropdown */}
-                    <div className="relative flex-1 w-full min-w-[150px]">
-                        <select
-                            value={selectedCountryCode}
-                            onChange={(e) => {
-                                setSelectedCountryCode(e.target.value);
-                                setSelectedStateCode("");
-                                setSelectedCityName("");
-                            }}
-                            aria-label="Ülke"
-                            className="w-full bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-foreground focus:ring-1 focus:ring-primary h-10 rounded-xl outline-none px-3 appearance-none"
-                            required
-                        >
-                            <option value="" className="bg-neutral-900">Ülke Seç</option>
-                            {countries.map(country => (
-                                <option key={country.isoCode} value={country.isoCode} className="bg-neutral-900">
-                                    {country.name} {country.flag}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    {/* State Dropdown (Province/Region) */}
-                    <div className="relative flex-1 w-full min-w-[150px]">
-                        <select
-                            value={selectedStateCode}
-                            onChange={(e) => {
-                                setSelectedStateCode(e.target.value);
-                                setSelectedCityName("");
-                            }}
-                            aria-label="Bölge / Şehir"
-                            className="w-full bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-foreground focus:ring-1 focus:ring-primary h-10 rounded-xl outline-none px-3 appearance-none"
-                            disabled={!selectedCountryCode || states.length === 0}
-                        >
-                            <option value="" className="bg-neutral-900">Bölge Seç</option>
-                            {states.map((state) => (
-                                <option key={state.isoCode} value={state.isoCode} className="bg-neutral-900">
-                                    {state.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    {/* City Dropdown (District/Locality) */}
-                    <div className="relative flex-1 w-full min-w-[150px]">
-                        <select
-                            value={selectedCityName}
-                            onChange={(e) => setSelectedCityName(e.target.value)}
-                            aria-label="İlçe / Semt"
-                            className="w-full bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-foreground focus:ring-1 focus:ring-primary h-10 rounded-xl outline-none px-3 appearance-none"
-                            disabled={!selectedStateCode || cities.length === 0}
-                        >
-                            <option value="" className="bg-neutral-900">İlçe Seç</option>
-                            {cities.map((city) => (
-                                <option key={`${city.name}-${city.latitude}`} value={city.name} className="bg-neutral-900">
-                                    {city.name}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    <div className="w-px h-10 bg-white dark:bg-white/10 hidden md:block self-center" />
-
-                    <div className="relative flex-1 w-full min-w-[220px]">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground w-4 h-4" />
-                        <input
-                            type="text"
-                            placeholder="Örn: Spor Salonu, Pizza"
-                            value={keyword}
-                            onChange={(e) => setKeyword(e.target.value)}
-                            className="w-full bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary h-10 rounded-xl outline-none pl-10 pr-3"
-                            required
-                        />
-                    </div>
-
-                    <div className="relative flex-1 w-full min-w-[220px]">
-                        <input
-                            type="text"
-                            placeholder="Varyantlar (opsiyonel): gym, fitness, pilates"
-                            value={variantsInput}
-                            onChange={(e) => setVariantsInput(e.target.value)}
-                            className="w-full bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary h-10 rounded-xl outline-none px-3"
-                        />
-                    </div>
-
-                    <button
-                        type="submit"
-                        disabled={isLoading}
-                        className={cn(
-                            "bg-primary hover:bg-blue-600 text-foreground font-bold h-10 px-6 rounded-xl transition-all duration-200 flex items-center justify-center min-w-[120px] shadow-lg shadow-primary/20",
-                            isLoading && "opacity-80 cursor-not-allowed"
-                        )}
-                    >
-                        {isLoading ? (
-                            <Loader2 className="w-5 h-5 animate-spin" />
-                        ) : (
-                            <>
-                                <Search className="w-4 h-4 mr-2" />
-                                <span>Ara</span>
-                            </>
-                        )}
-                    </button>
-                </div> {/* End of glass-card */}
-            </form >
-
-            {/* Recent Searches */}
-            {showRecentSearches && history.length > 0 ? (
-                    <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 animate-in fade-in slide-in-from-top-2">
-                        <span className="text-xs text-muted-foreground flex items-center gap-1">
-                            <History className="w-3 h-3" /> Son Aramalar:
-                        </span>
-                        {history.map(item => (
-                            <div
-                                key={item.id}
-                                className="flex items-center gap-2 bg-white dark:bg-white/5 hover:bg-gray-50 dark:hover:bg-white/10 border border-border/30 dark:border-border/5 rounded-full px-3 py-1 text-xs text-foreground transition-colors cursor-pointer group"
-                                onClick={() => handleHistoryClick(item)}
-                            >
-                                <span>{item.location} <span className="text-muted-foreground">•</span> {item.keyword}</span>
-                                <button
-                                    onClick={(e) => deleteHistoryItem(e, item.id)}
-                                    className="opacity-0 group-hover:opacity-100 hover:text-red-400 transition-opacity"
-                                >
-                                    <X className="w-3 h-3" />
-                                </button>
-                            </div>
-                        ))}
-                    </div>
-            ) : null}
-        </div >
+    const country = Country.getAllCountries().find(
+      (entry) => entry.isoCode === item.countryCode,
     );
+    const state = item.stateCode
+      ? State.getStatesOfCountry(item.countryCode!)?.find(
+          (entry) => entry.isoCode === item.stateCode,
+        )
+      : null;
+
+    let location = "";
+    if (item.cityName)
+      location = [item.cityName, state?.name, country?.name]
+        .filter(Boolean)
+        .join(", ");
+    else if (item.stateCode) location = `${state?.name}, ${country?.name}`;
+    else location = `${country?.name}`;
+
+    onSearch(location, item.keyword, {
+      geoContext: {
+        countryCode: item.countryCode || "",
+        stateCode: item.stateCode || undefined,
+        cityName: item.cityName || undefined,
+      },
+    });
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-3">
+      <form onSubmit={handleSubmit} className="relative z-10">
+        <div className="surface-card flex flex-col gap-3 p-3 md:flex-row md:flex-wrap md:items-end md:p-4">
+          <div className="relative min-w-[120px] w-full md:w-auto">
+            <select
+              value={selectedContinent}
+              onChange={(event) => {
+                setSelectedContinent(event.target.value);
+                setSelectedCountryCode("");
+                setSelectedStateCode("");
+                setSelectedCityName("");
+              }}
+              aria-label="Kita"
+              className="themed-native-select select-field"
+            >
+              <option value="">Tumu</option>
+              {CONTINENTS.map((continent) => (
+                <option key={continent.code} value={continent.code}>
+                  {continent.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="relative min-w-[150px] flex-1 w-full">
+            <select
+              value={selectedCountryCode}
+              onChange={(event) => {
+                setSelectedCountryCode(event.target.value);
+                setSelectedStateCode("");
+                setSelectedCityName("");
+              }}
+              aria-label="Ulke"
+              className="themed-native-select select-field"
+              required
+            >
+              <option value="">Ulke sec</option>
+              {countries.map((country) => (
+                <option key={country.isoCode} value={country.isoCode}>
+                  {country.name} {country.flag}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="relative min-w-[150px] flex-1 w-full">
+            <select
+              value={selectedStateCode}
+              onChange={(event) => {
+                setSelectedStateCode(event.target.value);
+                setSelectedCityName("");
+              }}
+              aria-label="Bolge"
+              className="themed-native-select select-field"
+              disabled={!selectedCountryCode || states.length === 0}
+            >
+              <option value="">Bolge sec</option>
+              {states.map((state) => (
+                <option key={state.isoCode} value={state.isoCode}>
+                  {state.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="relative min-w-[150px] flex-1 w-full">
+            <select
+              value={selectedCityName}
+              onChange={(event) => setSelectedCityName(event.target.value)}
+              aria-label="Ilce"
+              className="themed-native-select select-field"
+              disabled={!selectedCountryCode || cities.length === 0}
+            >
+              <option value="">
+                {selectedStateCode ? "Ilce sec" : "Sehir sec"}
+              </option>
+              {cities.map((city) => (
+                <option key={`${city.name}-${city.latitude}`} value={city.name}>
+                  {city.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="hidden h-11 w-px self-center bg-border md:block" />
+
+          <div className="relative min-w-[220px] flex-1 w-full">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Hangi sektoru kazimak istersin?"
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              className="input-field h-11 !pl-11 pr-3"
+              required
+            />
+          </div>
+
+
+          <button
+            type="submit"
+            disabled={isLoading || disabled}
+            className={cn(
+              "btn-primary min-w-[132px]",
+              (isLoading || disabled) && "cursor-not-allowed opacity-80",
+            )}
+          >
+            {isLoading ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <>
+                <Search className="mr-2 h-4 w-4" />
+                <span>Ara</span>
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+
+      {disabledMessage ? (
+        <div className="rounded-btn border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-200">
+          {disabledMessage}
+        </div>
+      ) : null}
+
+      {showRecentSearches && history.length > 0 ? (
+        <div
+          role="list"
+          className="animate-in fade-in slide-in-from-top-2 flex flex-wrap items-center justify-center gap-2 md:justify-start"
+        >
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <History className="h-3 w-3" /> Son aramalar:
+          </span>
+          {history.map((item) => (
+            <div
+              key={item.id}
+              role="listitem"
+              className={cn(
+                "group flex items-center gap-1 rounded-btn border border-border bg-background p-1 text-xs text-foreground shadow-sm transition-all",
+                disabled
+                  ? "opacity-50"
+                  : "hover:-translate-y-0.5 hover:shadow-xl",
+              )}
+            >
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => handleHistoryClick(item)}
+                className="rounded-btn px-2 py-1 text-left transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:cursor-not-allowed"
+                aria-label={`${item.location} icin ${item.keyword} aramasini tekrar ac`}
+              >
+                {item.location} <span className="text-muted-foreground">•</span>{" "}
+                {item.keyword}
+              </button>
+              <button
+                type="button"
+                onClick={(event) => deleteHistoryItem(event, item.id)}
+                className="rounded-full p-1 text-muted-foreground transition-colors hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                aria-label={`${item.location} ve ${item.keyword} aramasini sil`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }

@@ -32,6 +32,7 @@ fi
 usermod -aG sudo "${DEPLOY_USER}"
 install -d -m 700 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" "/home/${DEPLOY_USER}/.ssh"
 install -d -m 755 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" "${APP_DIR}"
+install -d -m 755 /etc/zakrom
 cat >/etc/sudoers.d/90-${DEPLOY_USER} <<EOF
 ${DEPLOY_USER} ALL=(ALL) NOPASSWD:ALL
 EOF

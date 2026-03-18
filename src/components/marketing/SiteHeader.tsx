@@ -1,166 +1,387 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Menu, X } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { motion, AnimatePresence } from "framer-motion";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRight, ChevronDown, Menu, X } from "lucide-react";
 
-const NAV_LINKS = [
-    { href: "/#features", label: "Özellikler", matchPath: null },
-    { href: "/#product-preview", label: "Panel", matchPath: null },
-    { href: "/pricing", label: "Fiyatlandırma", matchPath: "/pricing" },
-    { href: "/sss", label: "S.S.S.", matchPath: "/sss" },
+import {
+    LANDING_PRODUCT_ITEMS,
+    RESOURCE_MENU_ITEMS,
+    USE_CASE_ITEMS,
+} from "@/lib/marketing/landing-content";
+import { cn } from "@/lib/utils";
+
+type MenuKey = "product" | "solutions" | "resources" | null;
+type MobileSectionKey = Exclude<MenuKey, null>;
+
+const MOBILE_MENU_SECTIONS = [
+    {
+        key: "product" as const,
+        label: "Ürün",
+        items: LANDING_PRODUCT_ITEMS.map((item) => ({
+            id: item.id,
+            label: item.title,
+            description: item.description,
+            href: item.href,
+        })),
+    },
+    {
+        key: "solutions" as const,
+        label: "Çözümler",
+        items: USE_CASE_ITEMS.map((item) => ({
+            id: item.id,
+            label: item.title,
+            description: item.description,
+            href: item.href,
+        })),
+    },
+    {
+        key: "resources" as const,
+        label: "Kaynaklar",
+        items: RESOURCE_MENU_ITEMS.map((item) => ({
+            id: item.id,
+            label: item.label,
+            description: item.description,
+            href: item.href,
+        })),
+    },
 ];
 
 export default function SiteHeader() {
+    const pathname = usePathname();
     const [scrolled, setScrolled] = useState(false);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-    const pathname = usePathname();
+    const [mobileExpanded, setMobileExpanded] = useState<MobileSectionKey | null>("product");
+    const [activeMenu, setActiveMenu] = useState<MenuKey>(null);
+    const hoverIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
     useEffect(() => {
         const handleScroll = () => {
             setScrolled(window.scrollY > 20);
         };
+
+        handleScroll();
         window.addEventListener("scroll", handleScroll);
         return () => window.removeEventListener("scroll", handleScroll);
     }, []);
 
-    // Close mobile menu on route change
     useEffect(() => {
         setMobileMenuOpen(false);
+        setActiveMenu(null);
+        setMobileExpanded("product");
     }, [pathname]);
+
+    useEffect(() => {
+        return () => {
+            if (hoverIntervalRef.current) {
+                clearTimeout(hoverIntervalRef.current);
+            }
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!mobileMenuOpen) {
+            document.body.style.overflow = "";
+            return;
+        }
+
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                setMobileMenuOpen(false);
+            }
+        };
+
+        document.body.style.overflow = "hidden";
+        window.addEventListener("keydown", handleEscape);
+
+        return () => {
+            document.body.style.overflow = "";
+            window.removeEventListener("keydown", handleEscape);
+        };
+    }, [mobileMenuOpen]);
+
+    const handleMenuHover = useCallback((key: MenuKey) => {
+        if (hoverIntervalRef.current) {
+            clearTimeout(hoverIntervalRef.current);
+        }
+        hoverIntervalRef.current = setTimeout(() => setActiveMenu(key), 100);
+    }, []);
+
+    const handleMenuLeave = useCallback(() => {
+        if (hoverIntervalRef.current) {
+            clearTimeout(hoverIntervalRef.current);
+        }
+        hoverIntervalRef.current = setTimeout(() => setActiveMenu(null), 150);
+    }, []);
+
+    const toggleMobileSection = useCallback((key: MobileSectionKey) => {
+        setMobileExpanded((current) => (current === key ? null : key));
+    }, []);
+
+    const DesktopDropdown = ({ keyName, items }: { keyName: MenuKey; items: any[] }) => (
+        <AnimatePresence>
+            {activeMenu === keyName && (
+                <motion.div
+                    initial={{ opacity: 0, y: 10, rotateX: -10 }}
+                    animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                    exit={{ opacity: 0, y: 5, rotateX: -5 }}
+                    transition={{ duration: 0.2, ease: "easeOut" }}
+                    onMouseEnter={() => handleMenuHover(keyName)}
+                    className="absolute left-1/2 top-[calc(100%+12px)] w-[480px] -translate-x-1/2 rounded-2xl border border-white/10 bg-zinc-950/90 p-3 shadow-2xl backdrop-blur-2xl"
+                    style={{ perspective: 1000 }}
+                >
+                    <div className="grid grid-cols-2 gap-2">
+                        {items.map((item) => (
+                            <Link
+                                key={item.id}
+                                href={item.href || "#"}
+                                className="group flex flex-col justify-center rounded-xl p-4 transition-colors hover:bg-white/5"
+                            >
+                                <div className="flex items-center justify-between text-sm font-semibold text-white">
+                                    {item.title || item.label}
+                                    <ArrowRight className="h-4 w-4 -translate-x-2 text-white/0 transition-all group-hover:translate-x-0 group-hover:text-white/100" />
+                                </div>
+                                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                                    {item.description}
+                                </p>
+                            </Link>
+                        ))}
+                    </div>
+                </motion.div>
+            )}
+        </AnimatePresence>
+    );
 
     return (
         <header
             className={cn(
-                "fixed top-0 inset-x-0 z-50 transition-all duration-500",
-                scrolled
-                    ? "bg-background/80 backdrop-blur-xl border-b border-border/10 shadow-[0_4px_30px_rgba(0,0,0,0.3)] py-3"
-                    : "bg-transparent py-5"
+                "fixed inset-x-0 top-0 z-50 transition-all duration-500",
+                scrolled ? "py-2" : "py-3 md:py-6"
             )}
         >
-            <div className="container-fluid flex items-center justify-between">
-                <Link href="/" className="flex items-center gap-2.5 relative z-50 group">
-                    <motion.div
-                        whileHover={{ scale: 1.1, rotate: -5 }}
-                        whileTap={{ scale: 0.95 }}
-                        className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-accent text-white flex items-center justify-center font-black text-sm shadow-[0_0_20px_rgba(59,130,246,0.4)] group-hover:shadow-[0_0_30px_rgba(59,130,246,0.6)] transition-shadow"
-                    >
+            <div
+                className={cn(
+                    "mx-auto flex h-14 w-[calc(100%-1rem)] max-w-7xl items-center justify-between rounded-[24px] px-4 transition-all duration-500 sm:h-16 sm:w-[calc(100%-1.5rem)] sm:px-6",
+                    scrolled
+                        ? "border border-white/10 bg-black/60 shadow-[0_8px_32px_rgba(0,0,0,0.6)] backdrop-blur-2xl"
+                        : "border border-transparent bg-transparent"
+                )}
+            >
+                <Link
+                    href="/"
+                    aria-label="Ana sayfa"
+                    onClick={() => {
+                        setActiveMenu(null);
+                        setMobileMenuOpen(false);
+                    }}
+                    className="flex items-center gap-3"
+                >
+                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-base font-bold text-zinc-950">
                         Z
-                    </motion.div>
-                    <span className="text-xl font-bold tracking-tight text-foreground">Zakrom</span>
+                    </div>
+                    <span className="text-base font-bold tracking-tight text-white sm:text-lg">
+                        Zakrom
+                    </span>
                 </Link>
 
-                {/* Desktop Nav */}
-                <nav className="hidden md:flex items-center gap-1">
-                    {NAV_LINKS.map((link) => {
-                        const isActive = link.matchPath && pathname === link.matchPath;
-                        return (
-                            <Link
-                                key={link.href}
-                                href={link.href}
-                                className={cn(
-                                    "relative px-4 py-2 text-sm font-medium rounded-lg transition-all duration-200",
-                                    isActive
-                                        ? "text-foreground"
-                                        : "text-foreground/60 hover:text-foreground hover:bg-white/5"
-                                )}
-                            >
-                                {link.label}
-                                {isActive && (
-                                    <motion.div
-                                        layoutId="nav-indicator"
-                                        className="absolute inset-0 rounded-lg bg-white/10 border border-border/20"
-                                        transition={{ type: "spring", stiffness: 350, damping: 30 }}
-                                    />
-                                )}
-                            </Link>
-                        );
-                    })}
+                <nav className="hidden items-center gap-1 lg:flex" onMouseLeave={handleMenuLeave}>
+                    <div className="relative">
+                        <button
+                            onMouseEnter={() => handleMenuHover("product")}
+                            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-zinc-300 transition-colors hover:text-white"
+                        >
+                            Ürünler <ChevronDown className="h-4 w-4 opacity-50" />
+                        </button>
+                        <DesktopDropdown keyName="product" items={LANDING_PRODUCT_ITEMS} />
+                    </div>
+                    <div className="relative">
+                        <button
+                            onMouseEnter={() => handleMenuHover("solutions")}
+                            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-zinc-300 transition-colors hover:text-white"
+                        >
+                            Çözümler <ChevronDown className="h-4 w-4 opacity-50" />
+                        </button>
+                        <DesktopDropdown keyName="solutions" items={USE_CASE_ITEMS} />
+                    </div>
+                    <div className="relative">
+                        <button
+                            onMouseEnter={() => handleMenuHover("resources")}
+                            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-zinc-300 transition-colors hover:text-white"
+                        >
+                            Kaynaklar <ChevronDown className="h-4 w-4 opacity-50" />
+                        </button>
+                        <DesktopDropdown keyName="resources" items={RESOURCE_MENU_ITEMS} />
+                    </div>
+                    <Link
+                        href="/pricing"
+                        onMouseEnter={() => handleMenuHover(null)}
+                        className="px-4 py-2 text-sm font-medium text-zinc-300 transition-colors hover:text-white"
+                    >
+                        Fiyatlandırma
+                    </Link>
                 </nav>
 
-                <div className="hidden md:flex items-center gap-3">
-                    <Link href="/auth/signin" className="text-sm font-semibold text-foreground/80 hover:text-foreground transition-colors px-3 py-2 rounded-lg hover:bg-white/5">
+                <div className="flex items-center gap-2 sm:gap-4">
+                    <Link
+                        href="/auth/signin"
+                        className="hidden text-sm font-medium text-zinc-300 transition-colors hover:text-white lg:block"
+                    >
                         Giriş Yap
                     </Link>
-                    <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-                        <Link
-                            href="/auth/signin"
-                            className="h-10 px-5 rounded-xl bg-gradient-to-r from-primary to-accent text-white font-semibold inline-flex items-center gap-2 hover:shadow-[0_0_25px_-5px_var(--color-primary)] transition-all"
-                        >
-                            Hemen Başla <ArrowRight className="w-4 h-4" />
-                        </Link>
-                    </motion.div>
-                </div>
-
-                {/* Mobile Menu Toggle */}
-                <div className="md:hidden flex items-center gap-2 z-50">
-                    <motion.button
-                        whileTap={{ scale: 0.9 }}
-                        className="relative p-2 text-foreground/70 hover:text-foreground rounded-lg hover:bg-white/5"
-                        onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                        aria-label="Toggle menu"
+                    <Link
+                        href="/auth/signup"
+                        className="hidden items-center justify-center rounded-full bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-[0_14px_32px_rgba(79,70,229,0.3)] transition-all hover:scale-105 hover:bg-indigo-700 lg:inline-flex"
                     >
-                        {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-                    </motion.button>
+                        Ücretsiz Dene
+                    </Link>
+                    <button
+                        onClick={() => setMobileMenuOpen(true)}
+                        aria-label="Menüyü aç"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.1] hover:text-white lg:hidden"
+                    >
+                        <Menu className="h-5 w-5" />
+                    </button>
                 </div>
+            </div>
 
-                {/* Mobile Nav */}
-                <AnimatePresence>
-                    {mobileMenuOpen && (
+            <AnimatePresence>
+                {mobileMenuOpen && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="fixed inset-0 z-50 bg-black/70 p-3 backdrop-blur-xl sm:p-4 lg:hidden"
+                    >
                         <motion.div
-                            initial={{ opacity: 0, y: -10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -10 }}
-                            transition={{ duration: 0.2 }}
-                            className="fixed inset-0 z-40 bg-background/95 backdrop-blur-2xl pt-24 px-6 md:hidden flex flex-col items-center"
+                            initial={{ x: 32, opacity: 0 }}
+                            animate={{ x: 0, opacity: 1 }}
+                            exit={{ x: 24, opacity: 0 }}
+                            transition={{ duration: 0.28, ease: "easeOut" }}
+                            onClick={(event) => event.stopPropagation()}
+                            className="ml-auto flex h-full w-full max-w-sm flex-col overflow-hidden rounded-[28px] border border-white/10 bg-zinc-950 shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
                         >
-                            <nav className="flex flex-col items-center gap-4 text-lg w-full max-w-xs">
-                                {NAV_LINKS.map((link, index) => (
-                                    <motion.div
-                                        key={link.href}
-                                        initial={{ opacity: 0, y: 20 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        transition={{ delay: index * 0.05 }}
-                                        className="w-full"
+                            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+                                <div>
+                                    <p className="text-lg font-bold tracking-tight text-white">Zakrom</p>
+                                    <p className="mt-1 text-xs uppercase tracking-[0.22em] text-zinc-500">
+                                        Mobil menü
+                                    </p>
+                                </div>
+                                <button
+                                    onClick={() => setMobileMenuOpen(false)}
+                                    aria-label="Menüyü kapat"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-zinc-300 transition hover:border-white/20 hover:text-white"
+                                >
+                                    <X className="h-5 w-5" />
+                                </button>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto px-4 py-4">
+                                <div className="grid grid-cols-2 gap-3">
+                                    <Link
+                                        onClick={() => setMobileMenuOpen(false)}
+                                        href="/pricing"
+                                        className="rounded-[20px] border border-white/10 bg-white/[0.04] px-4 py-4 text-sm font-semibold text-white transition hover:bg-white/[0.08]"
                                     >
-                                        <Link
-                                            href={link.href}
-                                            onClick={() => setMobileMenuOpen(false)}
-                                            className={cn(
-                                                "block w-full text-center py-3 rounded-xl font-medium transition-colors",
-                                                link.matchPath && pathname === link.matchPath
-                                                    ? "bg-white/10 text-foreground border border-border/20"
-                                                    : "text-foreground/70 hover:text-foreground hover:bg-white/5"
-                                            )}
-                                        >
-                                            {link.label}
-                                        </Link>
-                                    </motion.div>
-                                ))}
-                            </nav>
-                            <div className="flex flex-col gap-3 mt-8 w-full max-w-xs">
-                                <Link
-                                    href="/auth/signin"
-                                    onClick={() => setMobileMenuOpen(false)}
-                                    className="h-12 w-full rounded-xl border border-border/20 flex items-center justify-center font-semibold text-foreground hover:bg-white/5 transition-colors"
-                                >
-                                    Giriş Yap
-                                </Link>
-                                <Link
-                                    href="/auth/signin"
-                                    onClick={() => setMobileMenuOpen(false)}
-                                    className="h-12 w-full rounded-xl bg-gradient-to-r from-primary to-accent text-white flex items-center justify-center font-bold gap-2"
-                                >
-                                    Hemen Başla <ArrowRight className="w-4 h-4" />
-                                </Link>
+                                        Fiyatlandırma
+                                    </Link>
+                                    <Link
+                                        onClick={() => setMobileMenuOpen(false)}
+                                        href="/sss"
+                                        className="rounded-[20px] border border-white/10 bg-white/[0.04] px-4 py-4 text-sm font-semibold text-white transition hover:bg-white/[0.08]"
+                                    >
+                                        SSS
+                                    </Link>
+                                </div>
+
+                                <div className="mt-4 space-y-3">
+                                    {MOBILE_MENU_SECTIONS.map((section) => {
+                                        const isOpen = mobileExpanded === section.key;
+                                        return (
+                                            <div
+                                                key={section.key}
+                                                className="overflow-hidden rounded-[22px] border border-white/10 bg-white/[0.04]"
+                                            >
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleMobileSection(section.key)}
+                                                    className="flex w-full items-center justify-between px-4 py-4 text-left"
+                                                >
+                                                    <div>
+                                                        <p className="text-sm font-semibold text-white">{section.label}</p>
+                                                        <p className="mt-1 text-xs leading-5 text-zinc-500">
+                                                            Telefonda hızlı gezinme için düzenlendi.
+                                                        </p>
+                                                    </div>
+                                                    <ChevronDown
+                                                        className={cn(
+                                                            "h-5 w-5 text-zinc-500 transition-transform duration-300",
+                                                            isOpen && "rotate-180 text-white"
+                                                        )}
+                                                    />
+                                                </button>
+
+                                                <AnimatePresence initial={false}>
+                                                    {isOpen && (
+                                                        <motion.div
+                                                            initial={{ height: 0, opacity: 0 }}
+                                                            animate={{ height: "auto", opacity: 1 }}
+                                                            exit={{ height: 0, opacity: 0 }}
+                                                            transition={{ duration: 0.22, ease: "easeOut" }}
+                                                            className="overflow-hidden"
+                                                        >
+                                                            <div className="space-y-2 border-t border-white/8 px-2 pb-2 pt-2">
+                                                                {section.items.map((item) => (
+                                                                    <Link
+                                                                        key={item.id}
+                                                                        onClick={() => setMobileMenuOpen(false)}
+                                                                        href={item.href}
+                                                                        className="block rounded-[18px] border border-transparent px-3 py-3 transition hover:border-white/10 hover:bg-white/[0.05]"
+                                                                    >
+                                                                        <span className="block text-sm font-medium text-white">
+                                                                            {item.label}
+                                                                        </span>
+                                                                        <span className="mt-1 block text-xs leading-5 text-zinc-400">
+                                                                            {item.description}
+                                                                        </span>
+                                                                    </Link>
+                                                                ))}
+                                                            </div>
+                                                        </motion.div>
+                                                    )}
+                                                </AnimatePresence>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div className="border-t border-white/10 px-4 py-4">
+                                <div className="grid grid-cols-2 gap-3">
+                                    <Link
+                                        onClick={() => setMobileMenuOpen(false)}
+                                        href="/auth/signin"
+                                        className="inline-flex items-center justify-center rounded-full border border-white/12 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/[0.08]"
+                                    >
+                                        Giriş Yap
+                                    </Link>
+                                    <Link
+                                        onClick={() => setMobileMenuOpen(false)}
+                                        href="/auth/signup"
+                                        className="inline-flex items-center justify-center gap-2 rounded-full bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_32px_rgba(79,70,229,0.28)] transition hover:bg-indigo-700"
+                                    >
+                                        Ücretsiz Dene
+                                        <ArrowRight className="h-4 w-4" />
+                                    </Link>
+                                </div>
                             </div>
                         </motion.div>
-                    )}
-                </AnimatePresence>
-            </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
         </header>
     );
 }

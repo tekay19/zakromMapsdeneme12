@@ -1,50 +1,44 @@
 import { requireAdmin, adminErrorResponse } from "@/lib/auth/admin-guard";
 import { prisma } from "@/lib/prisma";
+import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
+import { replayStoredStripeWebhookEvent } from "@/lib/billing/stripe-webhooks";
+import { getRequestMeta } from "@/lib/auth/request-meta";
 
 export async function POST(
-    request: Request,
-    { params }: { params: Promise<{ id: string }> }
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
 ) {
-    try {
-        const admin = await requireAdmin();
-        const { id } = await params;
+  try {
+    const admin = await requireAdmin("replay_billing_webhooks");
+    const { id } = await params;
+    const body = await readOptionalAdminJsonBody(request);
 
-        const webhook = await prisma.stripeWebhookEvent.findUnique({
-            where: { id }
-        });
+    await requireAdminStepUp({
+      adminUserId: admin.userId,
+      action: "webhook_replay",
+      payload: extractAdminStepUpPayload(body),
+      request,
+    });
 
-        if (!webhook) {
-            return Response.json({ error: "Webhook bulunamadı." }, { status: 404 });
-        }
+    const webhook = await prisma.stripeWebhookEvent.findUnique({
+      where: { id },
+      select: { id: true },
+    });
 
-        // Ideally, in a real system we would extract the payload and send it to our 
-        // internal webhook processor function (e.g. `handleStripeEvent(webhook.payload)`).
-        // For demonstration, we simulate a successful replay:
-
-        await prisma.$transaction([
-            prisma.stripeWebhookEvent.update({
-                where: { id },
-                data: {
-                    processedAt: new Date(),
-                    lastError: null,
-                }
-            }),
-            prisma.auditLog.create({
-                data: {
-                    userId: admin.userId,
-                    action: "ADMIN_WEBHOOK_REPLAY",
-                    ip: request.headers.get("x-forwarded-for") || "",
-                    metadata: {
-                        webhookId: id,
-                        eventId: webhook.eventId,
-                        type: webhook.type
-                    }
-                }
-            })
-        ]);
-
-        return Response.json({ success: true });
-    } catch (error) {
-        return adminErrorResponse(error);
+    if (!webhook) {
+      return Response.json({ error: "Webhook bulunamadi." }, { status: 404 });
     }
+
+    const requestMeta = await getRequestMeta(request);
+    const replay = await replayStoredStripeWebhookEvent({
+      webhookEventId: id,
+      actorUserId: admin.userId,
+      actorRole: admin.role,
+      requestId: requestMeta.requestId,
+    });
+
+    return Response.json({ success: true, replay });
+  } catch (error) {
+    return adminErrorResponse(error);
+  }
 }

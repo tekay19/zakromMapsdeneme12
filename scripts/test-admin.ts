@@ -33,6 +33,8 @@ async function runAllTests() {
         const roles = Object.values(UserRole);
         if (!roles.includes("SUPER_ADMIN")) throw new Error("Missing SUPER_ADMIN role");
         if (!roles.includes("USER")) throw new Error("Missing USER role");
+        if (roles.includes("ADMIN")) throw new Error("Legacy ADMIN role should not exist");
+        if (roles.includes("SUPPORT")) throw new Error("Legacy SUPPORT role should not exist");
     });
 
     // Phase 2: CRM & Users

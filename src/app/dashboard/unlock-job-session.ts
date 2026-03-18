@@ -26,6 +26,14 @@ export type StoredUnlockProgress = {
   updatedAtMs?: number;
 };
 
+export type InitialUnlockJobState = {
+  jobId: string;
+  placeIds: string[];
+  startedAtMs: number;
+  progress: StoredUnlockProgress | null;
+  source: StoredUnlockJobSession["source"];
+};
+
 export const UNLOCK_JOB_SESSION_KEY = "unlock_job_session_v1";
 export const UNLOCK_JOB_SESSION_TTL_MS = 30 * 60 * 1000;
 
@@ -118,6 +126,19 @@ export function readUnlockJobSession(nowMs: number = Date.now()): StoredUnlockJo
     window.localStorage.removeItem(UNLOCK_JOB_SESSION_KEY);
     return null;
   }
+}
+
+export function resolveInitialUnlockJobState(nowMs: number = Date.now()): InitialUnlockJobState | null {
+  const restored = readUnlockJobSession(nowMs);
+  if (!restored) return null;
+
+  return {
+    jobId: restored.jobId,
+    placeIds: restored.placeIds,
+    startedAtMs: restored.progress?.startedAtMs || restored.startedAtMs,
+    progress: restored.progress || null,
+    source: restored.source,
+  };
 }
 
 export function clearUnlockJobSession(jobId?: string): void {

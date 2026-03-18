@@ -1,7 +1,6 @@
 generator client {
   provider      = "prisma-client-js"
   binaryTargets = ["native"]
-  engineType    = "library"
 }
 
 datasource db {
@@ -68,23 +67,32 @@ model User {
   bannedBy                String?
   bannedReason            String?
   jwtValidFrom            DateTime                 @default(now())
+  sessionNonce            String                   @default(uuid()) @db.Uuid
   role                    UserRole                 @default(USER)
   accounts                Account[]
   apiKeys                 ApiKey[]
-  auditLogs               AuditLog[]
+  auditLogs               AuditLog[]               @relation("AuditActor")
   transactions            CreditTransaction[]
   emailChangeTokens       EmailChangeToken[]
   emailVerificationTokens EmailVerificationToken[]
   leads                   Lead[]
+  paymentRecords          PaymentRecord[]
   passwordResetTokens     PasswordResetToken[]
+  refundRecords           RefundRecord[]           @relation("RefundActor")
+  refundRequests          RefundRequest[]          @relation("RefundRequestOwner")
+  reviewedRefundRequests  RefundRequest[]          @relation("RefundRequestReviewer")
   searchHistory           SearchHistory[]
   searchReports           SearchReport[]
   sessions                Session[]
+  stepUpSessions          UserStepUpSession[]
+  twoFactorRecoveryCodes  TwoFactorRecoveryCode[]
   twoFactorTokens         TwoFactorToken[]
+  webhookReplayAttempts   WebhookReplayAttempt[]   @relation("WebhookReplayActor")
 
   @@index([email])
   @@index([subscriptionTier])
   @@index([role])
+  @@index([sessionNonce])
 }
 
 model ApiKey {
@@ -117,6 +125,7 @@ model SearchHistory {
 
   @@index([userId])
   @@index([createdAt])
+  @@index([userId, createdAt])
 }
 
 model SearchReport {
@@ -235,21 +244,54 @@ model EmailChangeToken {
 model TwoFactorToken {
   id        String    @id @default(cuid())
   userId    String
+  purpose   TwoFactorTokenPurpose @default(LOGIN)
   tokenHash String
   expires   DateTime
   createdAt DateTime  @default(now())
   usedAt    DateTime?
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, tokenHash])
-  @@index([userId])
+  @@unique([userId, tokenHash, purpose])
+  @@index([userId, purpose])
   @@index([expires])
+}
+
+model TwoFactorRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  createdAt DateTime  @default(now())
+  usedAt    DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@index([userId, usedAt])
+}
+
+model UserStepUpSession {
+  id           String   @id @default(cuid())
+  userId       String
+  method       String
+  lastAction   String
+  sessionNonce String   @db.Uuid
+  verifiedAt   DateTime @default(now())
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([sessionNonce, expiresAt])
 }
 
 model AuditLog {
   id                String   @id @default(cuid())
-  userId            String?
+  actorUserId       String?
+  actorRole         UserRole?
   action            String
+  targetType        String?
+  targetId          String?
+  diff              Json?
+  result            String?
   ip                String?
   userAgent         String?
   metadata          Json?
@@ -258,12 +300,13 @@ model AuditLog {
   requestId         String?
   riskScore         Int?
   route             String?
-  user              User?    @relation(fields: [userId], references: [id])
+  actor             User?    @relation("AuditActor", fields: [actorUserId], references: [id])
 
-  @@index([userId])
+  @@index([actorUserId])
   @@index([action])
   @@index([createdAt])
   @@index([requestId])
+  @@index([targetType, targetId])
 }
 
 model SearchCache {
@@ -315,15 +358,121 @@ model StripeWebhookEvent {
   receivedAt  DateTime  @default(now())
   processedAt DateTime?
   lastError   String?
+  replayAttempts WebhookReplayAttempt[]
 
   @@index([type])
   @@index([receivedAt])
 }
 
+model WebhookReplayAttempt {
+  id            String                   @id @default(cuid())
+  webhookEventId String
+  actorUserId   String
+  startedAt     DateTime                 @default(now())
+  completedAt   DateTime?
+  status        WebhookReplayAttemptStatus @default(PENDING)
+  error         String?
+  requestId     String?
+  actor         User                     @relation("WebhookReplayActor", fields: [actorUserId], references: [id], onDelete: Cascade)
+  webhookEvent  StripeWebhookEvent       @relation(fields: [webhookEventId], references: [id], onDelete: Cascade)
+
+  @@index([actorUserId, startedAt])
+  @@index([webhookEventId, startedAt])
+  @@index([status, startedAt])
+}
+
+model PaymentRecord {
+  id                     String              @id @default(cuid())
+  userId                 String
+  kind                   PaymentRecordKind
+  status                 PaymentRecordStatus @default(PENDING)
+  provider               String              @default("stripe")
+  currency               String              @default("usd")
+  amountCaptured         Int
+  amountRefunded         Int                 @default(0)
+  stripeCheckoutSessionId String?            @unique
+  stripePaymentIntentId  String?             @unique
+  stripeChargeId         String?
+  stripeInvoiceId        String?             @unique
+  stripeSubscriptionId   String?
+  stripeCustomerId       String?
+  description            String?
+  metadata               Json?
+  completedAt            DateTime?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  refundRecords          RefundRecord[]
+  refundRequests         RefundRequest[]
+  user                   User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([stripeChargeId])
+  @@index([stripeSubscriptionId])
+  @@index([userId, createdAt])
+}
+
+model RefundRequest {
+  id               String               @id @default(cuid())
+  userId           String
+  paymentRecordId  String
+  reviewedByUserId String?
+  processingMode   RefundProcessingMode @default(ADMIN_APPROVAL_REQUIRED)
+  status           RefundRequestStatus  @default(PENDING)
+  requestedAmount  Int
+  reason           String
+  adminDecisionNote String?
+  metadata         Json?
+  reviewedAt       DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  paymentRecord    PaymentRecord        @relation(fields: [paymentRecordId], references: [id], onDelete: Cascade)
+  refundRecords    RefundRecord[]
+  reviewedBy       User?                @relation("RefundRequestReviewer", fields: [reviewedByUserId], references: [id])
+  user             User                 @relation("RefundRequestOwner", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([paymentRecordId, createdAt])
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+model RefundRecord {
+  id                  String           @id @default(cuid())
+  paymentRecordId     String
+  refundRequestId     String?
+  actorUserId         String?
+  provider            String           @default("stripe")
+  status              RefundRecordStatus @default(PENDING)
+  providerStatus      String?
+  amount              Int
+  currency            String           @default("usd")
+  reason              String?
+  idempotencyKey      String           @unique
+  stripeRefundId      String?          @unique
+  stripePaymentIntentId String?
+  stripeChargeId      String?
+  requestId           String?
+  lastError           String?
+  metadata            Json?
+  completedAt         DateTime?
+  webhookSyncedAt     DateTime?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  actor               User?            @relation("RefundActor", fields: [actorUserId], references: [id])
+  paymentRecord       PaymentRecord    @relation(fields: [paymentRecordId], references: [id], onDelete: Cascade)
+  refundRequest       RefundRequest?   @relation(fields: [refundRequestId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([paymentRecordId, createdAt])
+  @@index([refundRequestId])
+  @@index([status, createdAt])
+  @@index([stripeChargeId])
+}
+
 enum UserRole {
   USER
-  SUPPORT
-  ADMIN
   SUPER_ADMIN
 }
 
@@ -331,4 +480,52 @@ enum SearchReportStatus {
   READY
   SOURCE_EXPIRED
   FAILED
+}
+
+enum TwoFactorTokenPurpose {
+  LOGIN
+  STEP_UP
+}
+
+enum WebhookReplayAttemptStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum PaymentRecordKind {
+  CREDIT_TOPUP
+  SUBSCRIPTION_CHECKOUT
+  SUBSCRIPTION_RENEWAL
+}
+
+enum PaymentRecordStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum RefundProcessingMode {
+  ADMIN_APPROVAL_REQUIRED
+  AUTO_PROCESS_ELIGIBLE
+}
+
+enum RefundRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum RefundRecordStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELED
+  REQUIRES_ACTION
 }

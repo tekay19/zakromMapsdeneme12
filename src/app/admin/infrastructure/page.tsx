@@ -1,18 +1,23 @@
+import { notFound } from "next/navigation";
+
+import { getDatabaseBackupConfig } from "@/lib/admin/database-backups";
 import { requireAdmin } from "@/lib/auth/admin-guard";
-import { redirect } from "next/navigation";
+
 import { InfrastructureClient } from "./InfrastructureClient";
 
 export const metadata = {
-    title: "Altyapı | Admin Panel"
+    title: "Altyapi | Super Admin Paneli",
 };
 
 export default async function AdminInfrastructurePage() {
-    let admin;
-    try {
-        admin = await requireAdmin();
-    } catch {
-        redirect("/dashboard");
+  let admin;
+  try {
+    admin = await requireAdmin();
+  } catch {
+        notFound();
     }
 
-    return <InfrastructureClient adminRole={admin.role} />;
+  const backupConfig = getDatabaseBackupConfig();
+
+  return <InfrastructureClient adminRole={admin.role} backupConfig={backupConfig} />;
 }

@@ -13,6 +13,12 @@ function parseLimit(raw: string | null, fallback = 30) {
   return Math.min(Math.max(1, Math.floor(value)), 50);
 }
 
+function parseOffset(raw: string | null) {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.floor(value));
+}
+
 export async function GET(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
@@ -21,7 +27,8 @@ export async function GET(request: NextRequest) {
 
   try {
     const limit = parseLimit(request.nextUrl.searchParams.get("limit"));
-    const data = await getSearchHistory(limit);
+    const offset = parseOffset(request.nextUrl.searchParams.get("offset"));
+    const data = await getSearchHistory(limit, offset);
     return NextResponse.json({ ok: true, data });
   } catch (error) {
     return jsonErrorFromUnknown(error, {

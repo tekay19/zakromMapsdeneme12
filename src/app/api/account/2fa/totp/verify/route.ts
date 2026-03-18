@@ -3,11 +3,23 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { jsonBadRequest, jsonError, jsonRateLimited, jsonUnauthorized } from "@/lib/api/responses";
 import { logAuditEvent } from "@/lib/auth/audit";
-import { encryptSecret } from "@/lib/auth/encryption";
+import { decryptSecret } from "@/lib/auth/encryption";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
+import { replaceRecoveryCodes } from "@/lib/auth/recovery-code";
+import {
+  clearUserStepUpCookie,
+  clearUserStepUpSession,
+  extractUserStepUpPayload,
+  requireUserStepUp,
+  UserStepUpFailedError,
+  UserStepUpRequiredError,
+  UserStepUpUnavailableError,
+  userStepUpErrorResponse,
+} from "@/lib/auth/step-up";
 import { verifyTotp } from "@/lib/auth/totp";
 import { prisma } from "@/lib/prisma";
+import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -23,17 +35,74 @@ export async function POST(req: Request) {
     return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
   }
 
-  let body: { secret?: string; code?: string; token?: string };
+  let body: {
+    secret?: string;
+    code?: string;
+    token?: string;
+    stepUp?: {
+      method?: string;
+      value?: string;
+      otp?: string;
+      code?: string;
+      recoveryCode?: string;
+      password?: string;
+    };
+  };
   try {
     body = await req.json();
   } catch {
     return jsonBadRequest("Gecersiz istek.", "INVALID_BODY");
   }
 
-  const secret = body.secret ?? "";
+  try {
+    await requireUserStepUp({
+      userId,
+      action: "two_factor_totp_verify",
+      payload: extractUserStepUpPayload(body),
+      request: req,
+    });
+  } catch (error) {
+    if (
+      error instanceof UserStepUpRequiredError ||
+      error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpUnavailableError
+    ) {
+      return userStepUpErrorResponse(error);
+    }
+    throw error;
+  }
+
   const code = (body.code ?? body.token ?? "").trim();
-  if (!secret || !code) {
+  if (!code) {
     return jsonBadRequest("Gecersiz istek.", "INVALID_BODY");
+  }
+
+  // Read the pending secret from DB (stored encrypted during setup).
+  // Falls back to client-provided secret for backward compatibility.
+  let secret = "";
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { totpSecretEnc: true, twoFactorTotpEnabled: true },
+  });
+
+  if (user?.totpSecretEnc && !user.twoFactorTotpEnabled) {
+    // Pending secret from setup step — decrypt it
+    try {
+      secret = decryptSecret(user.totpSecretEnc);
+    } catch {
+      return jsonError({
+        status: 500,
+        code: "TOTP_DECRYPTION_FAILED",
+        message: "TOTP secret cozulemedi. Lutfen kurulumu yeniden baslatin.",
+      });
+    }
+  } else if (body.secret) {
+    // Backward compatibility: accept client-provided secret
+    secret = body.secret;
+  }
+
+  if (!secret) {
+    return jsonBadRequest("Oncelikle TOTP kurulumunu baslatin.", "SETUP_REQUIRED");
   }
 
   const isValid = verifyTotp(code, secret);
@@ -41,25 +110,18 @@ export async function POST(req: Request) {
     return jsonBadRequest("Kod dogrulanamadi.", "INVALID_TOTP_CODE");
   }
 
-  let encryptedSecret: string;
-  try {
-    encryptedSecret = encryptSecret(secret);
-  } catch {
-    return jsonError({
-      status: 500,
-      code: "TOTP_ENCRYPTION_KEY_MISSING",
-      message: "TOTP sifreleme anahtari eksik.",
-    });
-  }
-
+  // Secret is already encrypted in DB from setup step.
+  // Just enable TOTP.
   await prisma.user.update({
     where: { id: userId },
     data: {
-      totpSecretEnc: encryptedSecret,
       twoFactorTotpEnabled: true,
       twoFactorEnabled: true,
     },
   });
+  const recoveryCodes = await replaceRecoveryCodes(userId);
+  await invalidateUserSessions(userId, { rotateSessionNonce: true });
+  await clearUserStepUpSession(userId);
 
   await logAuditEvent({
     userId,
@@ -68,5 +130,7 @@ export async function POST(req: Request) {
     userAgent,
   });
 
-  return NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true, recoveryCodes });
+  clearUserStepUpCookie(response);
+  return response;
 }

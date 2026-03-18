@@ -1,59 +1,69 @@
 "use client";
 
-import { type ComponentType, type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ComponentType,
+  type FormEvent,
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { useTheme } from "next-themes";
 import {
   AlertTriangle,
   Check,
-  CheckCircle2,
   CreditCard,
   ExternalLink,
-  KeyRound,
   Loader2,
   Lock,
   Mail,
-  Moon,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
-  Sun,
   User,
   Zap,
 } from "lucide-react";
 import {
   useDashboardData,
-  type DashboardApiKeyStatus,
   type DashboardCreditSummary,
 } from "@/components/dashboard/DashboardDataProvider";
+import { UserStepUpDialog } from "@/components/auth/UserStepUpDialog";
+import { DASHBOARD_PANEL_SYNC_EVENT } from "@/lib/panel-sync";
 import { PLANS, type SubscriptionTier, resolveSubscriptionTier } from "@/lib/plans";
 import { cn } from "@/lib/utils";
 import {
   dashboardCheckoutRequest,
-  dashboardGenerateApiKeyRequest,
   dashboardPortalRequest,
-  dashboardRevokeApiKeyRequest,
   dashboardTopupRequest,
 } from "@/app/dashboard/dashboard-api";
 import {
   AccountApiError,
+  AccountStepUpRequiredError,
+  type AccountStepUpChallenge,
+  type AccountStepUpSubmission,
   type AccountProfile,
   type SettingsTab,
   type TotpSetupPayload,
+  buildSettingsTabUrl,
   changeAccountPassword,
   disableTotp,
   fetchAccountProfile,
   normalizeApiMessage,
   requestAccountDeletion,
   requestEmailChange,
+  regenerateRecoveryCodes,
   resolveInitialSettingsTab,
   setEmailTwoFactor,
   setupTotp,
   updateAccountName,
   verifyTotpCode,
 } from "./account-api";
+import { RefundsPanel } from "./RefundsPanel";
 
 type CreditSummary = DashboardCreditSummary;
 
@@ -67,7 +77,6 @@ const TAB_ITEMS: Array<{ id: SettingsTab; label: string; icon: ComponentType<{ c
   { id: "general", label: "Genel", icon: User },
   { id: "security", label: "Guvenlik", icon: ShieldCheck },
   { id: "billing", label: "Faturalandirma", icon: CreditCard },
-  { id: "api", label: "API", icon: KeyRound },
 ];
 
 function toErrorMessage(error: unknown, fallback: string) {
@@ -88,12 +97,13 @@ function formatDate(value: string | null) {
 }
 
 export default function SettingsClient() {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const initialTab = useMemo<SettingsTab>(() => resolveInitialSettingsTab(searchParams), [searchParams]);
-  const { resolvedTheme, setTheme } = useTheme();
-  const isDark = resolvedTheme !== "light";
 
-  const { getCreditSummary, getApiKeyStatus, invalidate } = useDashboardData();
+  const { getCreditSummary, invalidate } = useDashboardData();
+  const tabButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [bootLoading, setBootLoading] = useState(true);
@@ -102,11 +112,6 @@ export default function SettingsClient() {
   const [billingLoading, setBillingLoading] = useState(true);
   const [commerceBusy, setCommerceBusy] = useState<string | null>(null);
   const [billingError, setBillingError] = useState<string | null>(null);
-
-  const [apiStatus, setApiStatus] = useState<DashboardApiKeyStatus | null>(null);
-  const [newApiKey, setNewApiKey] = useState<string | null>(null);
-  const [apiNotice, setApiNotice] = useState<string | null>(null);
-  const [apiError, setApiError] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -122,7 +127,7 @@ export default function SettingsClient() {
   const [emailOtp, setEmailOtp] = useState("");
   const [emailChangeBusy, setEmailChangeBusy] = useState(false);
   const [emailChangeNeedsOtp, setEmailChangeNeedsOtp] = useState(false);
-  const [emailChangeMethods, setEmailChangeMethods] = useState<Array<"email" | "totp">>([]);
+  const [emailChangeMethods, setEmailChangeMethods] = useState<Array<"email" | "totp" | "recovery_code">>([]);
   const [emailChangeError, setEmailChangeError] = useState<string | null>(null);
   const [emailChangeNotice, setEmailChangeNotice] = useState<string | null>(null);
 
@@ -142,6 +147,7 @@ export default function SettingsClient() {
   const [totpBusy, setTotpBusy] = useState(false);
   const [totpError, setTotpError] = useState<string | null>(null);
   const [totpNotice, setTotpNotice] = useState<string | null>(null);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [confirmDisableTotp, setConfirmDisableTotp] = useState(false);
 
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
@@ -149,25 +155,28 @@ export default function SettingsClient() {
   const [deleteOtp, setDeleteOtp] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteNeedsOtp, setDeleteNeedsOtp] = useState(false);
-  const [deleteMethods, setDeleteMethods] = useState<Array<"email" | "totp">>([]);
+  const [deleteMethods, setDeleteMethods] = useState<Array<"email" | "totp" | "recovery_code">>([]);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+
+  const [stepUpChallenge, setStepUpChallenge] = useState<AccountStepUpChallenge | null>(null);
+  const [stepUpTitle, setStepUpTitle] = useState("");
+  const [stepUpDescription, setStepUpDescription] = useState("");
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
+  const [stepUpHandler, setStepUpHandler] = useState<((payload: AccountStepUpSubmission) => Promise<void>) | null>(null);
 
   const refreshBilling = useCallback(
     async (force = false) => {
       setBillingLoading(true);
       try {
-        const [nextSummary, nextApiStatus] = await Promise.all([
-          getCreditSummary({ force }),
-          getApiKeyStatus({ force }).catch(() => ({ hasKey: false })),
-        ]);
+        const nextSummary = await getCreditSummary({ force });
         setSummary(nextSummary);
-        setApiStatus(nextApiStatus);
       } finally {
         setBillingLoading(false);
       }
     },
-    [getApiKeyStatus, getCreditSummary]
+    [getCreditSummary]
   );
 
   const refreshProfile = useCallback(async () => {
@@ -208,10 +217,50 @@ export default function SettingsClient() {
   }, [refreshBilling, refreshProfile]);
 
   useEffect(() => {
+    const handlePanelSync = () => {
+      invalidate(["creditSummary", "analyticsSummary"]);
+      void refreshBilling(true).catch((error) => {
+        setBillingError(toErrorMessage(error, "Faturalandirma bilgileri yenilenemedi."));
+      });
+      void refreshProfile();
+    };
+
+    window.addEventListener(DASHBOARD_PANEL_SYNC_EVENT, handlePanelSync);
+    return () => {
+      window.removeEventListener(DASHBOARD_PANEL_SYNC_EVENT, handlePanelSync);
+    };
+  }, [invalidate, refreshBilling, refreshProfile]);
+
+  useEffect(() => {
     if (profile?.name !== undefined) {
       setName(profile.name || "");
     }
   }, [profile?.name]);
+
+  const setActiveTabWithUrl = useCallback(
+    (nextTab: SettingsTab, options?: { history?: "push" | "replace" }) => {
+      setActiveTab(nextTab);
+      const currentSearch = searchParams.toString();
+      const currentUrl = currentSearch ? `${pathname}?${currentSearch}` : pathname;
+      const nextUrl = buildSettingsTabUrl(pathname, currentSearch, nextTab);
+
+      if (nextUrl === currentUrl) {
+        return;
+      }
+
+      if (options?.history === "replace") {
+        router.replace(nextUrl, { scroll: false });
+        return;
+      }
+
+      router.push(nextUrl, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const successParam = searchParams.get("success");
   const canceledParam = searchParams.get("canceled");
@@ -227,12 +276,65 @@ export default function SettingsClient() {
 
   useEffect(() => {
     if (!banner) return;
-    setActiveTab("billing");
-    invalidate(["creditSummary", "apiKeyStatus"]);
+    setActiveTabWithUrl("billing", { history: "replace" });
+    invalidate(["creditSummary"]);
     refreshBilling(true).catch((error) => {
       setBillingError(toErrorMessage(error, "Faturalandirma bilgileri yenilenemedi."));
     });
-  }, [banner, invalidate, refreshBilling]);
+  }, [banner, invalidate, refreshBilling, setActiveTabWithUrl]);
+
+  const openStepUpDialog = useCallback(
+    (
+      error: AccountStepUpRequiredError,
+      options: {
+        title: string;
+        description: string;
+        run: (payload: AccountStepUpSubmission) => Promise<void>;
+      }
+    ) => {
+      setStepUpChallenge(error.challenge);
+      setStepUpTitle(options.title);
+      setStepUpDescription(options.description);
+      setStepUpError(null);
+      setStepUpHandler(() => options.run);
+    },
+    []
+  );
+
+  const closeStepUpDialog = useCallback(() => {
+    if (stepUpBusy) return;
+    setStepUpChallenge(null);
+    setStepUpTitle("");
+    setStepUpDescription("");
+    setStepUpError(null);
+    setStepUpHandler(null);
+  }, [stepUpBusy]);
+
+  const submitStepUpDialog = useCallback(
+    async (payload: AccountStepUpSubmission) => {
+      if (!stepUpHandler) return;
+      setStepUpBusy(true);
+      setStepUpError(null);
+
+      try {
+        await stepUpHandler(payload);
+        setStepUpChallenge(null);
+        setStepUpTitle("");
+        setStepUpDescription("");
+        setStepUpHandler(null);
+      } catch (error) {
+        if (error instanceof AccountStepUpRequiredError) {
+          setStepUpChallenge(error.challenge);
+          setStepUpError(error.message);
+          return;
+        }
+        setStepUpError(toErrorMessage(error, "Ek dogrulama basarisiz."));
+      } finally {
+        setStepUpBusy(false);
+      }
+    },
+    [stepUpHandler]
+  );
 
   const tier = resolveSubscriptionTier(summary?.subscriptionTier) as SubscriptionTier;
   const plan = PLANS[tier] || PLANS.FREE;
@@ -243,13 +345,38 @@ export default function SettingsClient() {
     return Math.max(0, Math.min(1, credits / denom));
   }, [credits, plan.credits]);
 
+  const handleTabKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+      let nextIndex = index;
+      if (event.key === "ArrowRight") {
+        nextIndex = (index + 1) % TAB_ITEMS.length;
+      } else if (event.key === "ArrowLeft") {
+        nextIndex = (index - 1 + TAB_ITEMS.length) % TAB_ITEMS.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = TAB_ITEMS.length - 1;
+      } else {
+        return;
+      }
+
+      event.preventDefault();
+      const nextTab = TAB_ITEMS[nextIndex];
+      tabButtonRefs.current[nextIndex]?.focus();
+      if (nextTab) {
+        setActiveTabWithUrl(nextTab.id);
+      }
+    },
+    [setActiveTabWithUrl, tabButtonRefs]
+  );
+
   const handlePlan = async (nextTier: SubscriptionTier) => {
     setBillingError(null);
     setCommerceBusy(`plan:${nextTier}`);
     try {
       const res = await dashboardCheckoutRequest(nextTier);
       if (res?.url) {
-        invalidate(["creditSummary", "apiKeyStatus", "analyticsSummary"]);
+        invalidate(["creditSummary", "analyticsSummary"]);
         window.location.href = res.url;
       }
     } catch (error) {
@@ -292,43 +419,6 @@ export default function SettingsClient() {
     }
   };
 
-  const handleGenerateApiKey = async () => {
-    setApiNotice(null);
-    setApiError(null);
-    setNewApiKey(null);
-    setCommerceBusy("api:gen");
-
-    try {
-      const res = await dashboardGenerateApiKeyRequest();
-      setNewApiKey(res.apiKey);
-      setApiNotice("Yeni API anahtari olusturuldu.");
-      invalidate(["apiKeyStatus"]);
-      await refreshBilling(true);
-    } catch (error) {
-      setApiError(toErrorMessage(error, "API anahtari olusturulamadi."));
-    } finally {
-      setCommerceBusy(null);
-    }
-  };
-
-  const handleRevokeApiKey = async () => {
-    setApiNotice(null);
-    setApiError(null);
-    setNewApiKey(null);
-    setCommerceBusy("api:revoke");
-
-    try {
-      await dashboardRevokeApiKeyRequest();
-      setApiNotice("API anahtari iptal edildi.");
-      invalidate(["apiKeyStatus"]);
-      await refreshBilling(true);
-    } catch (error) {
-      setApiError(toErrorMessage(error, "API anahtari iptal edilemedi."));
-    } finally {
-      setCommerceBusy(null);
-    }
-  };
-
   const handleNameSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setNameBusy(true);
@@ -358,18 +448,6 @@ export default function SettingsClient() {
       return;
     }
 
-    if (profile?.hasPassword && !emailPassword) {
-      setEmailChangeError("E-posta degisikligi icin mevcut sifre gerekli.");
-      setEmailChangeBusy(false);
-      return;
-    }
-
-    if (!profile?.hasPassword && emailChangeNeedsOtp && !emailOtp) {
-      setEmailChangeError("Dogrulama kodu gerekli.");
-      setEmailChangeBusy(false);
-      return;
-    }
-
     try {
       const result = await requestEmailChange({
         newEmail: newEmail.trim(),
@@ -390,7 +468,27 @@ export default function SettingsClient() {
       setEmailPassword("");
       setEmailChangeNotice(result.message);
     } catch (error) {
+      if (error instanceof AccountStepUpRequiredError) {
+        openStepUpDialog(error, {
+          title: "E-posta Degisikligini Dogrula",
+          description: "Yeni e-posta adresi istemeden once son bir kez kimliginizi dogrulayin.",
+          run: async (stepUp) => {
+            const result = await requestEmailChange({
+              newEmail: newEmail.trim(),
+              password: profile?.hasPassword ? emailPassword : undefined,
+              otp: !profile?.hasPassword ? emailOtp : undefined,
+              stepUp,
+            });
+            setEmailChangeNeedsOtp(Boolean(result.requiresTwoFactor));
+            setEmailChangeMethods(result.methods.filter((method): method is "email" | "totp" => method !== "recovery_code"));
+            setEmailOtp("");
+            setEmailPassword("");
+            setEmailChangeNotice(result.message);
+          },
+        });
+      } else {
       setEmailChangeError(toErrorMessage(error, "E-posta degisikligi basarisiz."));
+      }
     } finally {
       setEmailChangeBusy(false);
     }
@@ -422,7 +520,22 @@ export default function SettingsClient() {
       setPasswordNotice("Sifreniz basariyla guncellendi.");
       await refreshProfile();
     } catch (error) {
-      setPasswordError(toErrorMessage(error, "Sifre guncellenemedi."));
+      if (error instanceof AccountStepUpRequiredError) {
+        openStepUpDialog(error, {
+          title: "Sifre Degisikligini Dogrula",
+          description: "Sifrenizi guncellemeden once ek dogrulama yapin.",
+          run: async (stepUp) => {
+            await changeAccountPassword(currentPassword, nextPassword, stepUp);
+            setCurrentPassword("");
+            setNextPassword("");
+            setConfirmPassword("");
+            setPasswordNotice("Sifreniz basariyla guncellendi.");
+            await refreshProfile();
+          },
+        });
+      } else {
+        setPasswordError(toErrorMessage(error, "Sifre guncellenemedi."));
+      }
     } finally {
       setPasswordBusy(false);
     }
@@ -440,7 +553,21 @@ export default function SettingsClient() {
       await refreshProfile();
       setEmail2faNotice(profile.twoFactorEmailEnabled ? "E-posta 2FA devre disi birakildi." : "E-posta 2FA etkinlestirildi.");
     } catch (error) {
-      setEmail2faError(toErrorMessage(error, "E-posta 2FA guncellenemedi."));
+      if (error instanceof AccountStepUpRequiredError) {
+        openStepUpDialog(error, {
+          title: "2FA Degisikligini Dogrula",
+          description: "E-posta tabanli ikinci faktoru degistirmek icin ek dogrulama gerekir.",
+          run: async (stepUp) => {
+            await setEmailTwoFactor(!profile.twoFactorEmailEnabled, stepUp);
+            await refreshProfile();
+            setEmail2faNotice(
+              profile.twoFactorEmailEnabled ? "E-posta 2FA devre disi birakildi." : "E-posta 2FA etkinlestirildi."
+            );
+          },
+        });
+      } else {
+        setEmail2faError(toErrorMessage(error, "E-posta 2FA guncellenemedi."));
+      }
     } finally {
       setEmail2faBusy(false);
     }
@@ -456,7 +583,18 @@ export default function SettingsClient() {
       const payload = await setupTotp();
       setTotpSetupState(payload);
     } catch (error) {
-      setTotpError(toErrorMessage(error, "Authenticator kurulumu baslatilamadi."));
+      if (error instanceof AccountStepUpRequiredError) {
+        openStepUpDialog(error, {
+          title: "Authenticator Kurulumunu Dogrula",
+          description: "Yeni bir authenticator cihazi baglamadan once ek dogrulama yapin.",
+          run: async (stepUp) => {
+            const payload = await setupTotp(stepUp);
+            setTotpSetupState(payload);
+          },
+        });
+      } else {
+        setTotpError(toErrorMessage(error, "Authenticator kurulumu baslatilamadi."));
+      }
     } finally {
       setTotpBusy(false);
     }
@@ -471,13 +609,29 @@ export default function SettingsClient() {
     setTotpNotice(null);
 
     try {
-      await verifyTotpCode(totpSetupState.secret, totpCode);
+      const nextRecoveryCodes = await verifyTotpCode(totpSetupState.secret ?? "", totpCode);
       setTotpSetupState(null);
       setTotpCode("");
+      setRecoveryCodes(nextRecoveryCodes);
       setTotpNotice("Authenticator etkinlestirildi.");
       await refreshProfile();
     } catch (error) {
-      setTotpError(toErrorMessage(error, "Authenticator kodu dogrulanamadi."));
+      if (error instanceof AccountStepUpRequiredError) {
+        openStepUpDialog(error, {
+          title: "Authenticator Aktivasyonunu Dogrula",
+          description: "Authenticator ayarini etkinlestirmeden once ek dogrulama yapin.",
+          run: async (stepUp) => {
+            const nextRecoveryCodes = await verifyTotpCode(totpSetupState.secret ?? "", totpCode, stepUp);
+            setTotpSetupState(null);
+            setTotpCode("");
+            setRecoveryCodes(nextRecoveryCodes);
+            setTotpNotice("Authenticator etkinlestirildi.");
+            await refreshProfile();
+          },
+        });
+      } else {
+        setTotpError(toErrorMessage(error, "Authenticator kodu dogrulanamadi."));
+      }
     } finally {
       setTotpBusy(false);
     }
@@ -491,10 +645,55 @@ export default function SettingsClient() {
     try {
       await disableTotp();
       setConfirmDisableTotp(false);
+      setRecoveryCodes([]);
       setTotpNotice("Authenticator devre disi birakildi.");
       await refreshProfile();
     } catch (error) {
-      setTotpError(toErrorMessage(error, "Authenticator devre disi birakilamadi."));
+      if (error instanceof AccountStepUpRequiredError) {
+        openStepUpDialog(error, {
+          title: "Authenticator Kapatmayi Dogrula",
+          description: "Authenticator ikinci faktorunu kapatmak icin ek dogrulama gerekir.",
+          run: async (stepUp) => {
+            await disableTotp(stepUp);
+            setConfirmDisableTotp(false);
+            setRecoveryCodes([]);
+            setTotpNotice("Authenticator devre disi birakildi.");
+            await refreshProfile();
+          },
+        });
+      } else {
+        setTotpError(toErrorMessage(error, "Authenticator devre disi birakilamadi."));
+      }
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleRegenerateRecoveryCodes = async () => {
+    setTotpBusy(true);
+    setTotpError(null);
+    setTotpNotice(null);
+
+    try {
+      const nextRecoveryCodes = await regenerateRecoveryCodes();
+      setRecoveryCodes(nextRecoveryCodes);
+      setTotpNotice("Recovery code'lar yenilendi.");
+      await refreshProfile();
+    } catch (error) {
+      if (error instanceof AccountStepUpRequiredError) {
+        openStepUpDialog(error, {
+          title: "Recovery Code Yenilemeyi Dogrula",
+          description: "Yeni recovery code seti uretmeden once ek dogrulama yapin.",
+          run: async (stepUp) => {
+            const nextRecoveryCodes = await regenerateRecoveryCodes(stepUp);
+            setRecoveryCodes(nextRecoveryCodes);
+            setTotpNotice("Recovery code'lar yenilendi.");
+            await refreshProfile();
+          },
+        });
+      } else {
+        setTotpError(toErrorMessage(error, "Recovery code'lar yenilenemedi."));
+      }
     } finally {
       setTotpBusy(false);
     }
@@ -508,18 +707,6 @@ export default function SettingsClient() {
 
     if (deleteConfirmText !== "DELETE") {
       setDeleteError('Onay metni olarak "DELETE" yazmalisiniz.');
-      setDeleteBusy(false);
-      return;
-    }
-
-    if (profile?.hasPassword && !deletePassword) {
-      setDeleteError("Hesabi silmek icin mevcut sifre gerekli.");
-      setDeleteBusy(false);
-      return;
-    }
-
-    if (!profile?.hasPassword && deleteNeedsOtp && !deleteOtp) {
-      setDeleteError("Dogrulama kodu gerekli.");
       setDeleteBusy(false);
       return;
     }
@@ -540,7 +727,25 @@ export default function SettingsClient() {
 
       await signOut({ callbackUrl: "/" });
     } catch (error) {
-      setDeleteError(toErrorMessage(error, "Hesap silinemedi."));
+      if (error instanceof AccountStepUpRequiredError) {
+        openStepUpDialog(error, {
+          title: "Hesap Silmeyi Dogrula",
+          description: "Bu geri alinmaz islem icin son kez kimliginizi dogrulayin.",
+          run: async (stepUp) => {
+            const result = await requestAccountDeletion({
+              confirm: deleteConfirmText,
+              password: profile?.hasPassword ? deletePassword : undefined,
+              otp: !profile?.hasPassword ? deleteOtp : undefined,
+              stepUp,
+            });
+            if (!result.requiresTwoFactor) {
+              await signOut({ callbackUrl: "/" });
+            }
+          },
+        });
+      } else {
+        setDeleteError(toErrorMessage(error, "Hesap silinemedi."));
+      }
     } finally {
       setDeleteBusy(false);
     }
@@ -561,17 +766,9 @@ export default function SettingsClient() {
           <h1 className="text-3xl font-bold bg-gradient-to-r from-foreground to-gray-400 bg-clip-text text-transparent">
             Ayarlar
           </h1>
-          <p className="text-muted-foreground mt-1">Hesap, guvenlik, faturalandirma ve API ayarlarinizi yonetin.</p>
+          <p className="text-muted-foreground mt-1">Hesap, guvenlik ve faturalandirma ayarlarinizi yonetin.</p>
         </div>
         <div className="flex items-center gap-3">
-          <button
-            onClick={() => setTheme(isDark ? "light" : "dark")}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-card border border-border/40 dark:border-border/10 text-foreground/70 hover:text-foreground hover:bg-muted/50 dark:hover:bg-muted/30 transition-all"
-            title={isDark ? "Light Mod" : "Dark Mod"}
-          >
-            {isDark ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4 text-primary" />}
-            <span>{isDark ? "Light Mod" : "Dark Mod"}</span>
-          </button>
           <Link
             href="/dashboard"
             className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all"
@@ -581,16 +778,30 @@ export default function SettingsClient() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 p-1.5 bg-card/80 dark:bg-card/60 rounded-2xl border border-border/40 dark:border-border/10 w-fit backdrop-blur-md">
+      <div
+        role="tablist"
+        aria-label="Ayar sekmeleri"
+        className="flex items-center gap-2 p-1.5 bg-card/60 rounded-2xl border border-border/10 w-fit backdrop-blur-md"
+      >
         {TAB_ITEMS.map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
+            ref={(node) => {
+              tabButtonRefs.current[TAB_ITEMS.findIndex((item) => item.id === tab.id)] = node;
+            }}
+            id={`settings-tab-${tab.id}`}
+            role="tab"
+            type="button"
+            aria-selected={activeTab === tab.id}
+            aria-controls={`settings-panel-${tab.id}`}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            onClick={() => setActiveTabWithUrl(tab.id)}
+            onKeyDown={(event) => handleTabKeyDown(event, TAB_ITEMS.findIndex((item) => item.id === tab.id))}
             className={cn(
               "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
               activeTab === tab.id
                 ? "bg-primary text-primary-foreground shadow-lg shadow-primary/25"
-                : "text-foreground/60 hover:text-foreground hover:bg-muted/60 dark:hover:bg-muted/30"
+                : "text-foreground/60 hover:text-foreground hover:bg-muted/30"
             )}
           >
             <tab.icon className="w-4 h-4" />
@@ -604,8 +815,8 @@ export default function SettingsClient() {
           className={cn(
             "rounded-2xl border px-4 py-3 text-sm",
             banner.tone === "success"
-              ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-yellow-500/20 bg-yellow-500/10 text-yellow-700 dark:text-yellow-200"
+              ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
+              : "border-yellow-500/20 bg-yellow-500/10 text-yellow-200"
           )}
         >
           {banner.text}
@@ -613,44 +824,67 @@ export default function SettingsClient() {
       ) : null}
 
       {profileError ? (
-        <div className="rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-200">
+        <div className="rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">
           {profileError}
         </div>
       ) : null}
 
       {activeTab === "general" && (
-        <div className="space-y-6">
-          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
+        <div id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" className="space-y-6">
+          <div className="bg-card border border-border/10 rounded-2xl p-6">
             <h2 className="text-lg font-bold text-foreground mb-4">Genel Profil</h2>
 
             <form onSubmit={handleNameSave} className="space-y-4 max-w-2xl">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Ad Soyad</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Ad Soyad</label>
                   <input
                     type="text"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="Ad Soyad"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">E-posta</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">E-posta</label>
                   <input
                     type="email"
                     value={profile?.email || ""}
                     disabled
-                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground/60"
+                    className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground/60"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-foreground/70 dark:text-foreground/70">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-foreground/70">
                 <div>Kayit Tarihi: <span className="text-foreground/80">{formatDate(profile?.createdAt || null)}</span></div>
                 <div>Son Giris: <span className="text-foreground/80">{formatDate(profile?.lastLoginAt || null)}</span></div>
                 <div>Son IP: <span className="text-foreground/80">{profile?.lastLoginIp || "-"}</span></div>
+              </div>
+
+              <div className="rounded-2xl border border-border/10 bg-black/20 p-4 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-foreground">E-posta Dogrulama</div>
+                    <div className="mt-1 text-foreground/65">
+                      {profile?.emailVerified
+                        ? `Dogrulandi: ${formatDate(profile.emailVerified)}`
+                        : "E-posta adresiniz henuz dogrulanmadi."}
+                    </div>
+                  </div>
+                  <span
+                    className={cn(
+                      "rounded-full px-3 py-1 text-[11px] font-black uppercase tracking-wider",
+                      profile?.emailVerified
+                        ? "bg-emerald-500/10 text-emerald-300"
+                        : "bg-amber-500/10 text-amber-200"
+                    )}
+                  >
+                    {profile?.emailVerified ? "Verified" : "Pending"}
+                  </span>
+                </div>
               </div>
 
               {nameError ? <p className="text-sm text-red-400">{nameError}</p> : null}
@@ -667,32 +901,58 @@ export default function SettingsClient() {
             </form>
           </div>
 
-          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
+          <div className="bg-card border border-border/10 rounded-2xl p-6">
+            <h2 className="text-lg font-bold text-foreground mb-4">Son Guvenlik Olaylari</h2>
+            {profile?.recentSecurityEvents?.length ? (
+              <div className="space-y-3">
+                {profile.recentSecurityEvents.map((event) => (
+                  <div
+                    key={event.id}
+                    className="rounded-2xl border border-border/10 bg-black/20 px-4 py-3 text-sm text-foreground/75"
+                  >
+                    <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
+                      <div className="font-semibold text-foreground">{event.action}</div>
+                      <div className="text-xs text-foreground/50">{new Date(event.createdAt).toLocaleString("tr-TR")}</div>
+                    </div>
+                    <div className="mt-1 text-xs text-foreground/55">
+                      Kaynak IP: {event.ip || "-"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-border/10 bg-black/20 px-4 py-6 text-sm text-foreground/50">
+                Henuz guvenlik olayi kaydi yok.
+              </div>
+            )}
+          </div>
+
+          <div className="bg-card border border-border/10 rounded-2xl p-6">
             <h2 className="text-lg font-bold text-foreground mb-2">E-posta Degistir</h2>
-            <p className="text-sm text-foreground/70 dark:text-foreground/70 mb-4">
+            <p className="text-sm text-foreground/70 mb-4">
               Yeni adrese dogrulama baglantisi gonderilir. Hesap tipinize gore sifre veya OTP istenebilir.
             </p>
 
             <form onSubmit={handleEmailChange} className="space-y-4 max-w-2xl">
               <div>
-                <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Yeni E-posta</label>
+                <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Yeni E-posta</label>
                 <input
                   type="email"
                   value={newEmail}
                   onChange={(event) => setNewEmail(event.target.value)}
-                  className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
+                  className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                   placeholder="yeni@ornek.com"
                 />
               </div>
 
               {profile?.hasPassword ? (
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Mevcut Sifre</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Mevcut Sifre</label>
                   <input
                     type="password"
                     value={emailPassword}
                     onChange={(event) => setEmailPassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
@@ -700,7 +960,7 @@ export default function SettingsClient() {
 
               {!profile?.hasPassword && emailChangeNeedsOtp ? (
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">
                     OTP Kodu {emailChangeMethods.length ? `(${emailChangeMethods.join(" + ")})` : ""}
                   </label>
                   <input
@@ -708,7 +968,7 @@ export default function SettingsClient() {
                     maxLength={6}
                     value={emailOtp}
                     onChange={(event) => setEmailOtp(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none tracking-[0.3em] text-center"
+                    className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none tracking-[0.3em] text-center"
                     placeholder="000000"
                   />
                 </div>
@@ -731,8 +991,8 @@ export default function SettingsClient() {
       )}
 
       {activeTab === "security" && (
-        <div className="space-y-6">
-          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
+        <div id="settings-panel-security" role="tabpanel" aria-labelledby="settings-tab-security" className="space-y-6">
+          <div className="bg-card border border-border/10 rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Lock className="w-5 h-5 text-primary" />
               <h2 className="text-lg font-bold text-foreground">Sifre Degistir</h2>
@@ -741,45 +1001,45 @@ export default function SettingsClient() {
             <form onSubmit={handlePasswordChange} className="space-y-4 max-w-2xl">
               {profile?.hasPassword ? (
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Mevcut Sifre</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Mevcut Sifre</label>
                   <input
                     type="password"
                     value={currentPassword}
                     onChange={(event) => setCurrentPassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
               ) : (
-                <div className="rounded-xl border border-blue-500/20 bg-blue-500/10 px-4 py-3 text-sm text-blue-700 dark:text-blue-200">
+                <div className="rounded-xl border border-blue-500/20 bg-blue-500/10 px-4 py-3 text-sm text-blue-200">
                   Bu hesapta sifre tanimli degil. Yeni bir sifre belirleyebilirsiniz.
                 </div>
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Yeni Sifre</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Yeni Sifre</label>
                   <input
                     type="password"
                     value={nextPassword}
                     onChange={(event) => setNextPassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-foreground/60 dark:text-foreground/65 font-bold uppercase tracking-wider">Yeni Sifre Tekrar</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Yeni Sifre Tekrar</label>
                   <input
                     type="password"
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-foreground placeholder:text-foreground/50 dark:placeholder:text-foreground/45 focus:border-primary focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
               </div>
 
-              <p className="text-xs text-foreground/70 dark:text-foreground/70">Sifre en az 10 karakter ve buyuk/kucuk harf, rakam, sembol icermelidir.</p>
+              <p className="text-xs text-foreground/70">Sifre en az 10 karakter ve buyuk/kucuk harf, rakam, sembol icermelidir.</p>
 
               {passwordError ? <p className="text-sm text-red-400">{passwordError}</p> : null}
               {passwordNotice ? <p className="text-sm text-emerald-400">{passwordNotice}</p> : null}
@@ -795,22 +1055,22 @@ export default function SettingsClient() {
             </form>
           </div>
 
-          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
+          <div className="bg-card border border-border/10 rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Smartphone className="w-5 h-5 text-primary" />
               <h2 className="text-lg font-bold text-foreground">Iki Asamali Dogrulama (2FA)</h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-2xl border border-border/40 dark:border-border/10 bg-muted/30 dark:bg-muted/20 p-4">
+              <div className="rounded-2xl border border-border/10 bg-muted/20 p-4">
                 <div className="flex items-center gap-2 mb-2">
                   <Mail className="w-4 h-4 text-foreground/60" />
                   <h3 className="text-sm font-bold text-foreground">E-posta 2FA</h3>
                 </div>
-                <p className="text-xs text-foreground/60 dark:text-foreground/65 mb-4">Girislerde e-posta kodu sorulur.</p>
+                <p className="text-xs text-foreground/65 mb-4">Girislerde e-posta kodu sorulur.</p>
 
                 <div className="flex items-center justify-between">
-                  <span className={cn("text-xs font-bold uppercase", profile?.twoFactorEmailEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/55")}>
+                  <span className={cn("text-xs font-bold uppercase", profile?.twoFactorEmailEnabled ? "text-emerald-400" : "text-foreground/55")}>
                     {profile?.twoFactorEmailEnabled ? "Aktif" : "Pasif"}
                   </span>
                   <button
@@ -819,8 +1079,8 @@ export default function SettingsClient() {
                     className={cn(
                       "px-3 py-2 rounded-lg text-xs font-bold transition-all",
                       profile?.twoFactorEmailEnabled
-                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
-                        : "bg-muted/50 dark:bg-muted/30 text-foreground hover:bg-muted dark:hover:bg-muted/50"
+                    ? "bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                        : "bg-muted/30 text-foreground hover:bg-muted/50"
                     )}
                   >
                     {email2faBusy ? "Isleniyor..." : profile?.twoFactorEmailEnabled ? "Devre Disi" : "Etkinlestir"}
@@ -828,16 +1088,16 @@ export default function SettingsClient() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-border/40 dark:border-border/10 bg-muted/30 dark:bg-muted/20 p-4">
+              <div className="rounded-2xl border border-border/10 bg-muted/20 p-4">
                 <div className="flex items-center gap-2 mb-2">
                   <Lock className="w-4 h-4 text-foreground/60" />
                   <h3 className="text-sm font-bold text-foreground">Authenticator</h3>
                 </div>
-                <p className="text-xs text-foreground/60 dark:text-foreground/65 mb-4">Google Authenticator veya benzeri TOTP uygulamalariyla kullanilir.</p>
+                <p className="text-xs text-foreground/65 mb-4">Google Authenticator veya benzeri TOTP uygulamalariyla kullanilir.</p>
 
                 {!totpSetupState ? (
                   <div className="space-y-3">
-                    <div className={cn("text-xs font-bold uppercase", profile?.twoFactorTotpEnabled ? "text-emerald-400" : "text-foreground/50 dark:text-foreground/55")}>
+                    <div className={cn("text-xs font-bold uppercase", profile?.twoFactorTotpEnabled ? "text-emerald-400" : "text-foreground/55")}>
                       {profile?.twoFactorTotpEnabled ? "Aktif" : "Pasif"}
                     </div>
 
@@ -845,7 +1105,7 @@ export default function SettingsClient() {
                       <button
                         onClick={handleTotpSetup}
                         disabled={totpBusy || profileLoading}
-                        className="px-3 py-2 rounded-lg text-xs font-bold bg-muted/50 dark:bg-muted/30 text-foreground hover:bg-muted dark:hover:bg-muted/50 transition-all disabled:opacity-60"
+                        className="px-3 py-2 rounded-lg text-xs font-bold bg-muted/30 text-foreground hover:bg-muted/50 transition-all disabled:opacity-60"
                       >
                         {totpBusy ? "Kuruluyor..." : "Kur"}
                       </button>
@@ -869,7 +1129,7 @@ export default function SettingsClient() {
                         <button
                           onClick={() => setConfirmDisableTotp(false)}
                           disabled={totpBusy}
-                          className="px-3 py-2 rounded-lg text-xs font-bold bg-muted/50 dark:bg-muted/30 text-foreground hover:bg-muted dark:hover:bg-muted/50 transition-all"
+                          className="px-3 py-2 rounded-lg text-xs font-bold bg-muted/30 text-foreground hover:bg-muted/50 transition-all"
                         >
                           Vazgec
                         </button>
@@ -888,7 +1148,7 @@ export default function SettingsClient() {
                         maxLength={6}
                         value={totpCode}
                         onChange={(event) => setTotpCode(event.target.value)}
-                        className="w-full h-11 rounded-lg bg-muted/50 dark:bg-black/25 border border-border/40 dark:border-border/15 px-3 text-center text-foreground tracking-[0.3em] focus:border-primary focus:outline-none"
+                        className="w-full h-11 rounded-lg bg-black/25 border border-border/15 px-3 text-center text-foreground tracking-[0.3em] focus:border-primary focus:outline-none"
                         placeholder="000000"
                       />
                       <button
@@ -908,7 +1168,54 @@ export default function SettingsClient() {
             {email2faNotice ? <p className="text-sm text-emerald-400 mt-4">{email2faNotice}</p> : null}
             {totpError ? <p className="text-sm text-red-400 mt-2">{totpError}</p> : null}
             {totpNotice ? <p className="text-sm text-emerald-400 mt-2">{totpNotice}</p> : null}
-            <p className="text-xs text-foreground/60 dark:text-foreground/65 mt-3">Genel 2FA Durumu: {profile?.twoFactorEnabled ? "Aktif" : "Pasif"}</p>
+            <p className="text-xs text-foreground/65 mt-3">Genel 2FA Durumu: {profile?.twoFactorEnabled ? "Aktif" : "Pasif"}</p>
+          </div>
+
+          <div className="bg-card border border-border/10 rounded-2xl p-6">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-foreground">Recovery Code'lar</h2>
+                <p className="mt-1 text-sm text-foreground/65">
+                  Authenticator koduna ulasamadiginizda bu tek kullanimlik kodlarla giris yapabilirsiniz.
+                </p>
+              </div>
+              <div className="text-sm text-foreground/70">
+                Kalan kod: <span className="font-bold text-foreground">{profile?.recoveryCodesRemaining ?? 0}</span>
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleRegenerateRecoveryCodes}
+                disabled={totpBusy || !profile?.twoFactorTotpEnabled}
+                className="inline-flex items-center gap-2 rounded-xl border border-border/10 bg-muted/30 px-4 py-2 text-sm font-bold text-foreground transition-all hover:bg-muted/50 disabled:opacity-60"
+              >
+                {totpBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                Recovery Code Yenile
+              </button>
+              {!profile?.twoFactorTotpEnabled ? (
+                <span className="text-xs text-foreground/50">Recovery code'lar icin once authenticator etkin olmali.</span>
+              ) : null}
+            </div>
+
+            {recoveryCodes.length > 0 ? (
+              <div className="mt-4 rounded-2xl border border-amber-500/20 bg-amber-500/10 p-4">
+                <div className="text-xs font-black uppercase tracking-widest text-amber-100">
+                  Yeni Recovery Code'lariniz
+                </div>
+                <p className="mt-2 text-sm text-amber-50/85">
+                  Bu kodlar sadece bir kez gosterilir. Guvenli bir yerde saklayin.
+                </p>
+                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {recoveryCodes.map((code) => (
+                    <div key={code} className="rounded-xl border border-amber-300/20 bg-black/20 px-3 py-2 font-mono text-sm text-amber-50">
+                      {code}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="bg-red-500/5 border border-red-500/20 rounded-2xl p-6">
@@ -916,27 +1223,27 @@ export default function SettingsClient() {
               <AlertTriangle className="w-5 h-5 text-red-400" />
               <h2 className="text-lg font-bold text-foreground">Hesabi Sil</h2>
             </div>
-          <p className="text-sm text-red-700/80 dark:text-red-200/70 mb-4">Bu islem geri alinamaz. Tum verileriniz kalici olarak silinir.</p>
+          <p className="text-sm text-red-200/70 mb-4">Bu islem geri alinamaz. Tum verileriniz kalici olarak silinir.</p>
 
             <form onSubmit={handleDeleteAccount} className="space-y-4 max-w-2xl">
               <div>
-                  <label className="text-xs text-red-700/80 dark:text-red-200/70 font-bold uppercase tracking-wider">Onay icin DELETE yazin</label>
+                  <label className="text-xs text-red-200/70 font-bold uppercase tracking-wider">Onay icin DELETE yazin</label>
                 <input
                   value={deleteConfirmText}
                   onChange={(event) => setDeleteConfirmText(event.target.value)}
-                  className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground placeholder:text-red-400/60 dark:placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
+                  className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
                   placeholder="DELETE"
                 />
               </div>
 
               {profile?.hasPassword ? (
                 <div>
-                  <label className="text-xs text-red-700/80 dark:text-red-200/70 font-bold uppercase tracking-wider">Mevcut Sifre</label>
+                  <label className="text-xs text-red-200/70 font-bold uppercase tracking-wider">Mevcut Sifre</label>
                   <input
                     type="password"
                     value={deletePassword}
                     onChange={(event) => setDeletePassword(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground placeholder:text-red-400/60 dark:placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
                     placeholder="••••••••"
                   />
                 </div>
@@ -944,14 +1251,14 @@ export default function SettingsClient() {
 
               {!profile?.hasPassword && deleteNeedsOtp ? (
                 <div>
-                  <label className="text-xs text-red-700/80 dark:text-red-200/70 font-bold uppercase tracking-wider">
+                  <label className="text-xs text-red-200/70 font-bold uppercase tracking-wider">
                     OTP Kodu {deleteMethods.length ? `(${deleteMethods.join(" + ")})` : ""}
                   </label>
                   <input
                     type="text"
                     value={deleteOtp}
                     onChange={(event) => setDeleteOtp(event.target.value)}
-                    className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground tracking-[0.3em] text-center placeholder:text-red-400/60 dark:placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
+                    className="mt-2 w-full h-11 rounded-xl bg-red-500/10 border border-red-500/20 px-3 text-foreground tracking-[0.3em] text-center placeholder:text-red-300/60 focus:border-red-400 focus:outline-none"
                     placeholder="000000"
                     maxLength={6}
                   />
@@ -959,7 +1266,7 @@ export default function SettingsClient() {
               ) : null}
 
               {deleteError ? <p className="text-sm text-red-300">{deleteError}</p> : null}
-              {deleteNotice ? <p className="text-sm text-yellow-700 dark:text-yellow-200">{deleteNotice}</p> : null}
+              {deleteNotice ? <p className="text-sm text-yellow-200">{deleteNotice}</p> : null}
 
               <button
                 type="submit"
@@ -975,14 +1282,14 @@ export default function SettingsClient() {
       )}
 
       {activeTab === "billing" && (
-        <div className="space-y-6">
+        <div id="settings-panel-billing" role="tabpanel" aria-labelledby="settings-tab-billing" className="space-y-6">
           {billingError ? (
-          <div className="rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-200">
+          <div className="rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">
               {billingError}
             </div>
           ) : null}
 
-          <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6 backdrop-blur-md">
+          <div className="bg-card border border-border/10 rounded-2xl p-6 backdrop-blur-md">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
@@ -998,19 +1305,19 @@ export default function SettingsClient() {
               <div className="text-right">
                 <div className="text-3xl font-black text-foreground tabular-nums">{credits.toLocaleString()}</div>
                 <div className="text-xs text-muted-foreground uppercase font-bold">Kalan Kredi</div>
-                <div className="mt-1 text-[11px] text-foreground/70 dark:text-foreground/70">Plan hakki: {plan.credits.toLocaleString()} / ay</div>
+                <div className="mt-1 text-[11px] text-foreground/70">Plan hakki: {plan.credits.toLocaleString()} / ay</div>
               </div>
             </div>
 
             <div className="mt-4">
-              <div className="w-full bg-muted/60 dark:bg-muted/40 rounded-full h-2 overflow-hidden">
+              <div className="w-full bg-muted/40 rounded-full h-2 overflow-hidden">
                 <div className="bg-gradient-to-r from-primary to-purple-600 h-full" style={{ width: `${Math.round(progress * 100)}%` }} />
               </div>
-              <div className="mt-2 flex items-center justify-between text-xs text-foreground/60 dark:text-foreground/65">
+              <div className="mt-2 flex items-center justify-between text-xs text-foreground/65">
                 <span>
                   {credits.toLocaleString()} / {plan.credits.toLocaleString()}
                 </span>
-              {credits < 25 ? <span className="text-yellow-700 dark:text-yellow-200">Dusuk bakiye</span> : null}
+              {credits < 25 ? <span className="text-yellow-200">Dusuk bakiye</span> : null}
               </div>
             </div>
 
@@ -1018,7 +1325,7 @@ export default function SettingsClient() {
               <button
                 onClick={handlePortal}
                 disabled={commerceBusy !== null || billingLoading}
-                className="inline-flex items-center gap-2 bg-muted/50 dark:bg-muted/30 hover:bg-muted dark:hover:bg-muted/50 border border-border/40 dark:border-border/10 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
+                className="inline-flex items-center gap-2 bg-muted/30 hover:bg-muted/50 border border-border/10 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
               >
                 {commerceBusy === "portal" ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
                 Aboneligi Yonet
@@ -1027,7 +1334,7 @@ export default function SettingsClient() {
           </div>
 
           {summary?.apiUsage && (
-            <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6 backdrop-blur-md">
+            <div className="bg-card border border-border/10 rounded-2xl p-6 backdrop-blur-md">
               <div className="flex items-center gap-2 mb-4">
                 <ShieldCheck className={cn("w-5 h-5",
                   summary.apiUsage.state === "NORMAL" ? "text-emerald-400" :
@@ -1054,7 +1361,7 @@ export default function SettingsClient() {
                     <span className="text-sm text-muted-foreground font-normal ml-1">/ ${summary.apiUsage.limit.toFixed(2)}</span>
                   </div>
 
-                  <div className="mt-3 w-full bg-muted/60 dark:bg-muted/40 rounded-full h-2 overflow-hidden">
+                  <div className="mt-3 w-full bg-muted/40 rounded-full h-2 overflow-hidden">
                     <div
                       className={cn("h-full transition-all",
                         summary.apiUsage.state === "NORMAL" ? "bg-emerald-500" :
@@ -1100,7 +1407,7 @@ export default function SettingsClient() {
                       "relative flex flex-col p-6 rounded-2xl border transition-all",
                       isPopular
                         ? "bg-gradient-to-b from-primary/20 to-black/40 border-primary/50 shadow-2xl shadow-primary/10"
-                        : "bg-muted/30 dark:bg-muted/20 border-border/40 dark:border-border/10 hover:border-border/60 dark:hover:border-border/20"
+                        : "bg-muted/20 border-border/10 hover:border-border/20"
                     )}
                   >
                     {isPopular ? (
@@ -1110,7 +1417,7 @@ export default function SettingsClient() {
                     ) : null}
 
                     <div className="mb-4">
-                      <div className="text-xs font-black uppercase tracking-widest text-foreground/60 dark:text-foreground/65">{nextPlan.name}</div>
+                      <div className="text-xs font-black uppercase tracking-widest text-foreground/65">{nextPlan.name}</div>
                       <div className="mt-2 flex items-baseline gap-1">
                         <span className="text-3xl font-black text-foreground">{nextPlan.price}</span>
                         {nextPlan.price !== "$0" ? <span className="text-sm text-muted-foreground">/ay</span> : null}
@@ -1138,7 +1445,7 @@ export default function SettingsClient() {
                       className={cn(
                         "w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
                         isActive
-                          ? "bg-muted/30 dark:bg-muted/20 text-muted-foreground cursor-not-allowed"
+                          ? "bg-muted/20 text-muted-foreground cursor-not-allowed"
                           : isPopular
                 ? "bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/25"
                 : "bg-foreground text-background hover:bg-foreground/85"
@@ -1164,12 +1471,12 @@ export default function SettingsClient() {
             <h3 className="text-lg font-bold text-foreground">Tek Seferlik Kredi Yukle</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {TOPUP_PACKS.map((pack) => (
-                <div key={pack.id} className="bg-muted/30 dark:bg-muted/20 border border-border/40 dark:border-border/10 rounded-2xl p-5">
+                <div key={pack.id} className="bg-muted/20 border border-border/10 rounded-2xl p-5">
                   <div className="flex items-center justify-between">
                     <div className="text-foreground font-black">{pack.label}</div>
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-foreground/60 dark:text-foreground/65">Top-up</div>
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-foreground/65">Top-up</div>
                   </div>
-                  <div className="mt-1 text-xs text-foreground/70 dark:text-foreground/70">{pack.credits.toLocaleString()} kredi ekler</div>
+                  <div className="mt-1 text-xs text-foreground/70">{pack.credits.toLocaleString()} kredi ekler</div>
 
                   <button
                     onClick={() => handleTopup(pack.id)}
@@ -1182,90 +1489,27 @@ export default function SettingsClient() {
                 </div>
               ))}
             </div>
-            <p className="text-xs text-foreground/60 dark:text-foreground/65">
+            <p className="text-xs text-foreground/65">
               Stripe kredi paketleri icin <span className="font-mono">STRIPE_TOPUP_1000_PRICE_ID</span>,{" "}
               <span className="font-mono">STRIPE_TOPUP_5000_PRICE_ID</span>,{" "}
               <span className="font-mono">STRIPE_TOPUP_20000_PRICE_ID</span> env degiskenleri gerekir.
             </p>
           </div>
+
+          <RefundsPanel />
         </div>
       )}
 
-      {activeTab === "api" && (
-        <div className="space-y-6">
-          {plan.features.apiAccess ? (
-            <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
-              <h2 className="text-lg font-bold text-foreground mb-4">Business API</h2>
-
-              <div className="text-sm text-foreground/60">Endpoint: <span className="font-mono">POST /api/v1/search</span></div>
-              <div className="text-sm text-foreground/60 mt-1">
-                Durum:{" "}
-                  <span className={cn("font-bold", apiStatus?.hasKey ? "text-emerald-700 dark:text-emerald-300" : "text-foreground/60")}>
-                  {apiStatus?.hasKey ? "Aktif" : "Yok"}
-                </span>
-              </div>
-              {apiStatus?.activeKey ? (
-                <div className="mt-2 text-xs text-foreground/70 dark:text-foreground/70 space-y-1">
-                  <div>
-                    Fingerprint: <span className="font-mono text-foreground/80">***{apiStatus.activeKey.fingerprint}</span>
-                  </div>
-                  <div>
-                    Scope: <span className="font-mono text-foreground/80">{apiStatus.activeKey.scopes.join(", ")}</span>
-                  </div>
-                  <div>
-                    Rate: <span className="font-mono text-foreground/80">{apiStatus.activeKey.rateLimitPerMin}/dk</span>
-                  </div>
-                  <div>
-                    Bitis: <span className="font-mono text-foreground/80">{formatDate(String(apiStatus.activeKey.expiresAt))}</span>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="mt-4 flex items-center gap-3">
-                <button
-                  onClick={handleGenerateApiKey}
-                  disabled={commerceBusy !== null || billingLoading}
-              className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
-                >
-                  {commerceBusy === "api:gen" ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-                  Yeni Anahtar
-                </button>
-
-                <button
-                  onClick={handleRevokeApiKey}
-                  disabled={commerceBusy !== null || !apiStatus?.hasKey || billingLoading}
-                  className="inline-flex items-center gap-2 bg-muted/50 dark:bg-muted/30 hover:bg-muted dark:hover:bg-muted/50 border border-border/40 dark:border-border/10 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
-                >
-                  {commerceBusy === "api:revoke" ? <Loader2 className="w-4 h-4 animate-spin" /> : "Iptal Et"}
-                </button>
-              </div>
-
-              {apiError ? <p className="text-sm text-red-400 mt-4">{apiError}</p> : null}
-              {apiNotice ? <p className="text-sm text-emerald-400 mt-4">{apiNotice}</p> : null}
-
-              {newApiKey ? (
-                <div className="mt-4 rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4">
-                  <div className="text-xs text-emerald-200 font-bold uppercase tracking-widest">
-                    Yeni API Anahtariniz (sadece 1 kez gosterilir)
-                  </div>
-                  <div className="mt-2 font-mono text-sm text-foreground break-all">{newApiKey}</div>
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <div className="bg-card border border-border/40 dark:border-border/10 rounded-2xl p-6">
-              <h2 className="text-lg font-bold text-foreground mb-2">Business API</h2>
-              <p className="text-sm text-foreground/70 dark:text-foreground/70 mb-4">API erisimi yalnizca Business planinda aktif.</p>
-              <button
-                onClick={() => setActiveTab("billing")}
-            className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all"
-              >
-                Plani Yukselt
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      <UserStepUpDialog
+        open={Boolean(stepUpChallenge)}
+        busy={stepUpBusy}
+        error={stepUpError}
+        title={stepUpTitle}
+        description={stepUpDescription}
+        challenge={stepUpChallenge}
+        onCancel={closeStepUpDialog}
+        onSubmit={submitStepUpDialog}
+      />
     </div>
   );
 }

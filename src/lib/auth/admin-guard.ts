@@ -1,19 +1,17 @@
-import { type UserRole } from "@prisma/client";
-
 import { auth } from "@/auth";
+import {
+    buildAdminAccessProfile,
+    canAccessSuperAdminPanel,
+    type AdminCapability,
+} from "@/lib/admin/access";
+import {
+    StepUpFailedError,
+    StepUpRequiredError,
+    StepUpUnavailableError,
+    stepUpErrorResponse,
+} from "@/lib/admin/step-up";
 import { jsonError } from "@/lib/api/responses";
 import { prisma } from "@/lib/prisma";
-
-const ROLE_HIERARCHY = new Map<string, number>([
-    ["USER", 0],
-    ["SUPPORT", 1],
-    ["ADMIN", 2],
-    ["SUPER_ADMIN", 3],
-]);
-
-function getRoleRank(role: string): number {
-    return ROLE_HIERARCHY.get(role) ?? -1;
-}
 
 export class UnauthorizedError extends Error {
     public status = 401;
@@ -42,7 +40,7 @@ export class BannedError extends Error {
     }
 }
 
-export async function requireAdmin(minRole: UserRole = "SUPER_ADMIN") {
+export async function requireAdmin(capability: AdminCapability = "access_super_admin_panel") {
     const session = await auth();
 
     if (!session?.user?.id) {
@@ -57,6 +55,9 @@ export async function requireAdmin(minRole: UserRole = "SUPER_ADMIN") {
             name: true,
             role: true,
             banned: true,
+            twoFactorEnabled: true,
+            sessionNonce: true,
+            jwtValidFrom: true,
         },
     });
 
@@ -68,8 +69,14 @@ export async function requireAdmin(minRole: UserRole = "SUPER_ADMIN") {
         throw new BannedError();
     }
 
-    if (getRoleRank(user.role) < getRoleRank(minRole)) {
+    const access = buildAdminAccessProfile(user.role);
+
+    if (!canAccessSuperAdminPanel(user.role) || !access.capabilities[capability]) {
         throw new ForbiddenError();
+    }
+
+    if (!user.twoFactorEnabled) {
+        throw new ForbiddenError("Super Admin islemleri icin 2FA zorunludur.");
     }
 
     return {
@@ -77,11 +84,10 @@ export async function requireAdmin(minRole: UserRole = "SUPER_ADMIN") {
         email: user.email,
         name: user.name,
         role: user.role,
+        sessionNonce: user.sessionNonce,
+        jwtValidFrom: user.jwtValidFrom,
+        access,
     };
-}
-
-export function hasMinRole(userRole: UserRole, minRole: UserRole): boolean {
-    return getRoleRank(userRole) >= getRoleRank(minRole);
 }
 
 export function getSuperAdminEmails(): string[] {
@@ -101,6 +107,14 @@ export function canBecomeSuperAdmin(email: string | null | undefined): boolean {
 export function adminErrorResponse(error: unknown) {
     if (error instanceof UnauthorizedError) {
         return jsonError({ status: 401, code: "UNAUTHORIZED", message: error.message });
+    }
+
+    if (
+        error instanceof StepUpRequiredError ||
+        error instanceof StepUpFailedError ||
+        error instanceof StepUpUnavailableError
+    ) {
+        return stepUpErrorResponse(error);
     }
 
     if (error instanceof ForbiddenError || error instanceof BannedError) {

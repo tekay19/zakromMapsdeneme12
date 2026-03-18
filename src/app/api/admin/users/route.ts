@@ -1,9 +1,11 @@
+import { APP_USER_ROLES, isManagedUserRole, isPrivilegedManagedRole } from "@/lib/admin/access";
 import { requireAdmin, adminErrorResponse } from "@/lib/auth/admin-guard";
 import { prisma } from "@/lib/prisma";
 import { type Prisma } from "@prisma/client";
 import { parseAdminCreateUserInput } from "@/lib/admin/user-management";
 import { hashPassword } from "@/lib/auth/password";
 import { logAuditEvent } from "@/lib/auth/audit";
+import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
 
 export async function GET(request: Request) {
     try {
@@ -38,9 +40,8 @@ export async function GET(request: Request) {
         }
 
         if (role) {
-            const allowedRoles = ["USER", "SUPER_ADMIN"];
-            if (allowedRoles.includes(role)) {
-                where.role = role as any;
+            if (isManagedUserRole(role)) {
+                where.role = role;
             }
         }
 
@@ -103,18 +104,22 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
-        const admin = await requireAdmin("SUPER_ADMIN");
+        const admin = await requireAdmin("manage_users");
 
-        let body: unknown;
-        try {
-            body = await request.json();
-        } catch {
-            return Response.json({ error: "Gecersiz istek govdesi." }, { status: 400 });
-        }
+        const body = await readOptionalAdminJsonBody(request);
 
         const parsed = parseAdminCreateUserInput(body, admin.role);
         if (!parsed.ok) {
             return Response.json({ error: parsed.message }, { status: 400 });
+        }
+
+        if (isPrivilegedManagedRole(parsed.data.role)) {
+            await requireAdminStepUp({
+                adminUserId: admin.userId,
+                action: "role_change",
+                payload: extractAdminStepUpPayload(body),
+                request,
+            });
         }
 
         const existingUser = await prisma.user.findUnique({
@@ -172,6 +177,7 @@ export async function POST(request: Request) {
                 ...createdUser,
                 createdAt: createdUser.createdAt.toISOString(),
             },
+            availableRoles: APP_USER_ROLES,
         });
     } catch (error) {
         return adminErrorResponse(error);

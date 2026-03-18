@@ -5,7 +5,18 @@ import { jsonBadRequest, jsonRateLimited, jsonUnauthorized } from "@/lib/api/res
 import { logAuditEvent } from "@/lib/auth/audit";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
+import {
+  clearUserStepUpCookie,
+  clearUserStepUpSession,
+  extractUserStepUpPayload,
+  requireUserStepUp,
+  UserStepUpFailedError,
+  UserStepUpRequiredError,
+  UserStepUpUnavailableError,
+  userStepUpErrorResponse,
+} from "@/lib/auth/step-up";
 import { prisma } from "@/lib/prisma";
+import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -21,11 +32,39 @@ export async function POST(req: Request) {
     return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
   }
 
-  let body: { enabled?: boolean };
+  let body: {
+    enabled?: boolean;
+    stepUp?: {
+      method?: string;
+      value?: string;
+      otp?: string;
+      code?: string;
+      recoveryCode?: string;
+      password?: string;
+    };
+  };
   try {
     body = await req.json();
   } catch {
     return jsonBadRequest("Gecersiz istek.", "INVALID_BODY");
+  }
+
+  try {
+    await requireUserStepUp({
+      userId,
+      action: "two_factor_email_toggle",
+      payload: extractUserStepUpPayload(body),
+      request: req,
+    });
+  } catch (error) {
+    if (
+      error instanceof UserStepUpRequiredError ||
+      error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpUnavailableError
+    ) {
+      return userStepUpErrorResponse(error);
+    }
+    throw error;
   }
 
   const enabled = Boolean(body.enabled);
@@ -45,6 +84,8 @@ export async function POST(req: Request) {
       twoFactorEnabled: enabled || Boolean(user?.twoFactorTotpEnabled),
     },
   });
+  await invalidateUserSessions(userId, { rotateSessionNonce: true });
+  await clearUserStepUpSession(userId);
 
   await logAuditEvent({
     userId,
@@ -53,5 +94,7 @@ export async function POST(req: Request) {
     userAgent,
   });
 
-  return NextResponse.json({ ok: true, enabled });
+  const response = NextResponse.json({ ok: true, enabled });
+  clearUserStepUpCookie(response);
+  return response;
 }

@@ -3,10 +3,9 @@
 import type { PlaceResult } from "@/lib/types";
 import type {
   DashboardAnalyticsSummary,
-  DashboardApiKeyStatus,
   DashboardCreditHistoryItem,
   DashboardCreditSummary,
-  DashboardSearchHistoryItem,
+  DashboardSearchHistoryPage,
   DashboardSearchHistoryResultsResponse,
   DashboardSearchReportDetail,
   DashboardSearchReportHistoryResult,
@@ -96,6 +95,12 @@ export type DashboardUnlockApiResponse = {
   error?: string;
 };
 
+export type DashboardVisualExportResponse = {
+  jobId: string;
+  used: number;
+  limit: number;
+};
+
 export type DashboardWideSearchApiResponse =
   | {
     ok: true;
@@ -117,8 +122,42 @@ export type DashboardWideSearchApiResponse =
 
 export type DashboardGeoContext = {
   countryCode: string;
-  stateCode: string;
+  stateCode?: string;
   cityName?: string;
+};
+
+export type DashboardRefundPayment = {
+  id: string;
+  kind: string;
+  status: string;
+  currency: string;
+  amountCaptured: number;
+  amountRefunded: number;
+  remainingAmount: number;
+  createdAt: string;
+  canRequestRefund: boolean;
+};
+
+export type DashboardRefundRequest = {
+  id: string;
+  status: string;
+  processingMode: string;
+  requestedAmount: number;
+  reason: string;
+  adminDecisionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  paymentRecord: DashboardRefundPayment;
+  refundRecords: Array<{
+    id: string;
+    status: string;
+    providerStatus: string | null;
+    amount: number;
+    currency: string;
+    createdAt: string;
+    lastError: string | null;
+  }>;
 };
 
 export async function dashboardSearchRequest(payload: {
@@ -127,6 +166,7 @@ export async function dashboardSearchRequest(payload: {
   pageToken?: string;
   deepSearch?: boolean;
   source?: "default" | "explore";
+  geoContext?: DashboardGeoContext;
   flags?: { useMapScraper?: boolean };
 }): Promise<DashboardSearchApiResponse> {
   const response = await fetch("/api/dashboard/search", {
@@ -173,7 +213,6 @@ export async function dashboardEnrichedRequest(placeIds: string[]): Promise<Part
 export async function dashboardWideSearchRequest(payload: {
   city: string;
   keyword: string;
-  variants?: string[];
   source?: "default" | "explore";
   flags?: { useMapScraper?: boolean };
   geoContext: DashboardGeoContext;
@@ -208,10 +247,14 @@ export async function dashboardLeadsRequest(limit = 150): Promise<PlaceResult[]>
   );
 }
 
-export async function dashboardSearchHistoryRequest(limit = 30): Promise<DashboardSearchHistoryItem[]> {
-  const safeLimit = Math.min(Math.max(1, Math.floor(limit || 30)), 50);
-  return requestEnvelope<DashboardSearchHistoryItem[]>(
-    `/api/dashboard/search-history?limit=${safeLimit}`,
+export async function dashboardSearchHistoryRequest(args?: {
+  limit?: number;
+  offset?: number;
+}): Promise<DashboardSearchHistoryPage> {
+  const safeLimit = Math.min(Math.max(1, Math.floor(args?.limit || 30)), 50);
+  const safeOffset = Math.max(0, Math.floor(args?.offset || 0));
+  return requestEnvelope<DashboardSearchHistoryPage>(
+    `/api/dashboard/search-history?limit=${safeLimit}&offset=${safeOffset}`,
     { method: "GET" },
     "Arama geçmişi yüklenemedi."
   );
@@ -241,39 +284,18 @@ export async function dashboardStartExportRequest(args: {
   );
 }
 
-export async function dashboardApiKeyStatusRequest(): Promise<DashboardApiKeyStatus> {
-  return requestEnvelope<DashboardApiKeyStatus>(
-    "/api/dashboard/api-key",
-    { method: "GET" },
-    "API anahtarı durumu okunamadı."
-  );
-}
-
-export async function dashboardGenerateApiKeyRequest(): Promise<{
-  apiKey: string;
-  fingerprint?: string;
-  scopes?: string[];
-  rateLimitPerMin?: number;
-  expiresAt?: string | Date;
-}> {
-  return requestEnvelope<{
-    apiKey: string;
-    fingerprint?: string;
-    scopes?: string[];
-    rateLimitPerMin?: number;
-    expiresAt?: string | Date;
-  }>(
-    "/api/dashboard/api-key",
-    { method: "POST" },
-    "API anahtarı oluşturulamadı."
-  );
-}
-
-export async function dashboardRevokeApiKeyRequest(): Promise<{ ok: boolean }> {
-  return requestEnvelope<{ ok: boolean }>(
-    "/api/dashboard/api-key",
-    { method: "DELETE" },
-    "API anahtarı iptal edilemedi."
+export async function dashboardStartVisualExportRequest(args: {
+  placeIds: string[];
+  format: "png" | "pdf";
+}): Promise<DashboardVisualExportResponse> {
+  return requestEnvelope<DashboardVisualExportResponse>(
+    "/api/dashboard/visual-export/start",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+    },
+    "Gorsel export baslatilamadi."
   );
 }
 

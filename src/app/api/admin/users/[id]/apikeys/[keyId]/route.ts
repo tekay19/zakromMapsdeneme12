@@ -6,7 +6,7 @@ export async function DELETE(
     { params }: { params: Promise<{ id: string; keyId: string }> }
 ) {
     try {
-        const admin = await requireAdmin();
+        const admin = await requireAdmin("manage_user_api_keys");
         const { id, keyId } = await params;
 
         const apiKey = await prisma.apiKey.findUnique({
@@ -28,9 +28,12 @@ export async function DELETE(
             }),
             prisma.auditLog.create({
                 data: {
-                    userId: admin.userId,
+                    actorUserId: admin.userId,
+                    actorRole: admin.role,
                     action: "ADMIN_API_KEY_REVOKE",
                     ip: request.headers.get("x-forwarded-for") || "",
+                    targetType: "api_key",
+                    targetId: keyId,
                     metadata: {
                         targetUserId: id,
                         apiKeyId: keyId,

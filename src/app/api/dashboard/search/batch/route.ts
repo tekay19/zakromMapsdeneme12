@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { resolveSubscriptionTier } from "@/lib/plans";
-import { CREDIT_COSTS, CREDIT_COSTS_BY_TIER } from "@/lib/constants/pricing";
+import { getSearchCreditCost } from "@/lib/constants/pricing";
 import { addBatchSearchJob } from "@/lib/queue/search-queue";
 import { assertWorkerOnline } from "@/lib/queue/worker-health";
 import { redis } from "@/lib/redis";
@@ -103,20 +103,19 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const searchCost = Number((CREDIT_COSTS_BY_TIER as any)?.SEARCH?.[tier] ?? CREDIT_COSTS.SEARCH);
-  const minCredits = Number.isFinite(searchCost) && searchCost > 0 ? Math.floor(searchCost) : CREDIT_COSTS.SEARCH;
-  if ((user.credits || 0) < minCredits) {
-    return jsonError({
-      status: 400,
-      code: "INSUFFICIENT_CREDITS",
-      message: `Genis kesif icin en az ${minCredits} kredi gerekiyor.`,
-    });
-  }
-
   const payload = parsed.data;
   const maxDistricts = Math.max(1, Number(process.env.WIDE_DISCOVERY_MAX_DISTRICTS || 8));
   const targetUnique = Math.max(1, Number(process.env.WIDE_DISCOVERY_TARGET_UNIQUE || 250));
   const creditCap = resolveCreditCapByTier(tier);
+
+  // Enforce that user has at least creditCap credits before starting wide discovery
+  if ((user.credits || 0) < creditCap) {
+    return jsonError({
+      status: 400,
+      code: "INSUFFICIENT_CREDITS",
+      message: `Genis kesif icin en az ${creditCap} kredi gerekiyor.`,
+    });
+  }
 
   try {
     await assertWorkerOnline();

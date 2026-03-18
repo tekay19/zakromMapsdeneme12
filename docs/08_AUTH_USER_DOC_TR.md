@@ -62,20 +62,19 @@ Production env:
 
 Not: Seed veya admin scriptleri ile belli hesaplarda 2FA manuel olarak kapatilabilir.
 
-## 5. Admin Roller
+## 5. Rol Modeli
 
 Rol enum'u:
 
 - `USER`
-- `SUPPORT`
-- `ADMIN`
 - `SUPER_ADMIN`
 
-Role hierarchy yardimci mantigi:
+Super Admin capability yardimci mantigi:
 
+- `src/lib/admin/access.ts`
 - `src/lib/auth/admin-guard.ts`
 
-Bu katman admin route'larinda yetki kontrolu yapar.
+Bu katman super admin route'larinda capability tabanli yetki kontrolu yapar.
 
 ## 6. Kullanici Durumu
 
@@ -115,7 +114,7 @@ Takim hesaplarini olusturmak icin repo icinde script vardir:
 Bu script:
 
 - 8 hesabi upsert eder
-- admin ve normal hesaplari ayirir
+- tum hesaplari `USER` olarak tutar
 - tum hesaplarda 2FA'yi kapatir
 
 ## 9. Dikkat Edilmesi Gerekenler

@@ -12,7 +12,7 @@ const connection = {
 
 // Define Worker
 export const searchWorker = new Worker("search-queue", async (job: Job) => {
-    const { userId, city, keyword, deepSearch, initialPageToken } = job.data;
+    const { userId, city, keyword, deepSearch, initialPageToken, source, flags } = job.data;
 
     console.log(`[Worker] Processing Job ${job.id}: ${keyword} in ${city} (User: ${userId})`);
 
@@ -28,7 +28,17 @@ export const searchWorker = new Worker("search-queue", async (job: Job) => {
     // Actually, searchPlacesInternal is already massive.
 
     // Let's pass the jobId to searchPlacesInternal in the next step.
-    const result = await searchPlacesInternal(city, keyword, undefined, initialPageToken, userId, deepSearch, String(job.id));
+    const result = await searchPlacesInternal(
+        city,
+        keyword,
+        undefined,
+        initialPageToken,
+        userId,
+        deepSearch,
+        String(job.id),
+        source || "default",
+        flags || {}
+    );
 
     await job.updateProgress(100);
     return result;

@@ -11,8 +11,10 @@ describe("email validator source-aware scoring", () => {
       "json_ld",
       "mailto",
       "visible_text",
+      "form_action",
       "contact_page_bonus",
       "script_concat",
+      "search_result_page",
     ]);
 
     expect(bonus).toBe(60); // capped

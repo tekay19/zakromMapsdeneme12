@@ -10,6 +10,11 @@ jest.mock("@/lib/prisma", () => ({
       findUnique: jest.fn(),
       delete: jest.fn(),
     },
+    userStepUpSession: {
+      findUnique: jest.fn(),
+      deleteMany: jest.fn(),
+      create: jest.fn(),
+    },
   },
 }));
 
@@ -56,6 +61,8 @@ describe("/api/account/delete", () => {
     (verifyPassword as any).mockResolvedValue(true);
     (verifyEmailOtp as any).mockResolvedValue(true);
     (prisma.user.delete as any).mockResolvedValue({ id: "user-1" });
+    (prisma.userStepUpSession.deleteMany as any).mockResolvedValue({ count: 0 });
+    (prisma.userStepUpSession.create as any).mockResolvedValue({ id: "step-up-1", method: "password" });
   });
 
   it("validates confirm text", async () => {
@@ -74,9 +81,11 @@ describe("/api/account/delete", () => {
     (prisma.user.findUnique as any).mockResolvedValue({
       email: "user@test.com",
       passwordHash: null,
+      twoFactorEnabled: true,
       twoFactorEmailEnabled: true,
       twoFactorTotpEnabled: false,
       totpSecretEnc: null,
+      sessionNonce: "nonce-1",
     });
 
     const response = await POST(
@@ -87,12 +96,12 @@ describe("/api/account/delete", () => {
       })
     );
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(428);
     const json = await response.json();
-    expect(json.ok).toBe(true);
-    expect(json.requiresTwoFactor).toBe(true);
-    expect(json.methods).toEqual(["email"]);
-    expect(issueEmailOtp).toHaveBeenCalledWith("user-1", "user@test.com");
+    expect(json.code).toBe("STEP_UP_REQUIRED");
+    expect(json.availableMethods).toEqual(["email"]);
+    expect(json.secondaryMethods).toEqual(["email"]);
+    expect(issueEmailOtp).toHaveBeenCalledWith("user-1", "user@test.com", 10, "STEP_UP");
     expect(prisma.user.delete).not.toHaveBeenCalled();
   });
 
@@ -100,9 +109,11 @@ describe("/api/account/delete", () => {
     (prisma.user.findUnique as any).mockResolvedValue({
       email: "user@test.com",
       passwordHash: "hash",
-      twoFactorEmailEnabled: true,
+      twoFactorEnabled: false,
+      twoFactorEmailEnabled: false,
       twoFactorTotpEnabled: false,
       totpSecretEnc: null,
+      sessionNonce: "nonce-1",
     });
 
     const response = await POST(
@@ -121,9 +132,11 @@ describe("/api/account/delete", () => {
     (prisma.user.findUnique as any).mockResolvedValue({
       email: "user@test.com",
       passwordHash: null,
+      twoFactorEnabled: true,
       twoFactorEmailEnabled: true,
       twoFactorTotpEnabled: false,
       totpSecretEnc: null,
+      sessionNonce: "nonce-1",
     });
 
     const response = await DELETE(
@@ -135,7 +148,7 @@ describe("/api/account/delete", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(verifyEmailOtp).toHaveBeenCalledWith("user-1", "123456");
+    expect(verifyEmailOtp).toHaveBeenCalledWith("user-1", "123456", "STEP_UP");
     expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: "user-1" } });
   });
 });

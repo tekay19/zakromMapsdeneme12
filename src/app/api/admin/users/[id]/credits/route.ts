@@ -2,17 +2,25 @@ import { requireAdmin, adminErrorResponse, getSuperAdminEmails } from "@/lib/aut
 import { prisma } from "@/lib/prisma";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { sendAdminAlertEmail } from "@/lib/auth/email";
+import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
 
 export async function POST(
     request: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const admin = await requireAdmin();
+        const admin = await requireAdmin("manage_user_credits");
         const { id: targetUserId } = await params;
 
-        const body = await request.json();
+        const body = await readOptionalAdminJsonBody(request);
         const { amount, reason } = body;
+
+        await requireAdminStepUp({
+            adminUserId: admin.userId,
+            action: "user_credits",
+            payload: extractAdminStepUpPayload(body),
+            request,
+        });
 
         if (typeof amount !== "number" || amount === 0) {
             return Response.json({ error: "Geçerli bir miktar giriniz." }, { status: 400 });

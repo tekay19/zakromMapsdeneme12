@@ -1,177 +1,196 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { Trash2, Search, RefreshCw, Database } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { RefreshCw, Search, Trash2 } from "lucide-react";
+
+import { hasAdminCapability } from "@/lib/admin/access";
+import { adminMutationFetch } from "@/lib/admin/client-fetch";
 
 type RedisKey = {
-    key: string;
-    type: string;
-    ttlSeconds: number;
-    sizeBytes: number;
-    preview: string;
+  key: string;
+  type: string;
+  ttlSeconds: number;
+  sizeBytes: number;
+  preview: string;
 };
 
 export function CacheExplorerClient({ adminRole }: { adminRole: string }) {
-    const router = useRouter();
-    const [keys, setKeys] = useState<RedisKey[]>([]);
-    const [pattern, setPattern] = useState("*");
-    const [loading, setLoading] = useState(false);
-    const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [keys, setKeys] = useState<RedisKey[]>([]);
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<"namespace" | "exact">("namespace");
+  const [loading, setLoading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
 
-    const isWriteAllowed = true;
+  const isWriteAllowed = hasAdminCapability(adminRole, "manage_cache");
 
-    const fetchKeys = useCallback(async (searchPattern = "*") => {
-        setLoading(true);
-        try {
-            const res = await fetch(`/api/admin/cache?pattern=${encodeURIComponent(searchPattern)}`);
-            if (res.ok) {
-                const data = await res.json();
-                setKeys(data.keys || []);
-            }
-        } catch {
-            // silent fail
+  const fetchKeys = useCallback(
+    async (nextOptions?: { append?: boolean; cursor?: string | null }) => {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams();
+        params.set("mode", mode);
+        if (query.trim()) {
+          params.set("query", query.trim());
         }
+        if (nextOptions?.cursor) {
+          params.set("cursor", nextOptions.cursor);
+        }
+        const response = await fetch(`/api/admin/cache?${params.toString()}`, { cache: "no-store" });
+        if (response.ok) {
+          const data = await response.json();
+          setKeys((current) => (nextOptions?.append ? [...current, ...(data.keys || [])] : data.keys || []));
+          setNextCursor(data.nextCursor || null);
+        }
+      } catch {
+        // ignore
+      } finally {
         setLoading(false);
-    }, []);
+      }
+    },
+    [mode, query]
+  );
 
-    useEffect(() => {
-        fetchKeys();
-    }, [fetchKeys]);
+  useEffect(() => {
+    void fetchKeys();
+  }, [fetchKeys]);
 
-    const handleSearch = (e: React.FormEvent) => {
-        e.preventDefault();
-        fetchKeys(pattern);
-    };
+  const handleDelete = async (key: string) => {
+    if (!confirm(`"${key}" exact cache key'i silinecek. Emin misiniz?`)) return;
 
-    const handleDelete = async (key: string) => {
-        if (!confirm(`Tüm "${key}" önbelleği kalıcı olarak silinecek. Emin misiniz?`)) return;
+    setDeletingId(key);
+    try {
+      const response = await adminMutationFetch(`/api/admin/cache?key=${encodeURIComponent(key)}`, {
+        method: "DELETE",
+      });
+      if (response.ok) {
+        setKeys((current) => current.filter((item) => item.key !== key));
+      } else {
+        const payload = await response.json().catch(() => ({}));
+        alert(payload.error || "Silme islemi basarisiz.");
+      }
+    } catch {
+      alert("Baglanti hatasi.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
-        setDeletingId(key);
-        try {
-            const res = await fetch(`/api/admin/cache?key=${encodeURIComponent(key)}`, {
-                method: "DELETE",
-            });
-            if (res.ok) {
-                setKeys((prev) => prev.filter((k) => k.key !== key));
-            } else {
-                const err = await res.json();
-                alert(err.error || "Silme işlemi başarsız.");
-            }
-        } catch {
-            alert("Bağlantı hatası.");
-        }
-        setDeletingId(null);
-    };
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-3xl font-black tracking-tight">Cache Explorer</h1>
+        <p className="mt-1 text-foreground/50">
+          Redis anahtarlarini SCAN ile listeleyin. Yalnizca exact key veya namespace prefix kullanin.
+        </p>
+      </div>
 
-    return (
-        <div className="space-y-6">
-            <div className="flex items-center justify-between">
-                <div>
-                    <h1 className="text-3xl font-black tracking-tight">Cache Explorer</h1>
-                    <p className="text-foreground/50 mt-1">
-                        Redis üzerindeki önbellek anahtarları ve idare paneli
-                    </p>
-                </div>
-            </div>
-
-            {/* Filters */}
-            <div className="flex gap-3 items-center">
-                <form onSubmit={handleSearch} className="flex-1 min-w-[240px] max-w-md">
-                    <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-foreground/40" />
-                        <input
-                            type="text"
-                            placeholder="Arama pattern'i girin (Örn: cache:sehir*)"
-                            value={pattern}
-                            onChange={(e) => setPattern(e.target.value)}
-                            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 font-mono"
-                        />
-                    </div>
-                </form>
-                <button
-                    onClick={() => fetchKeys(pattern)}
-                    disabled={loading}
-                    className="p-2.5 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 hover:bg-foreground/5 transition-colors disabled:opacity-50"
-                >
-                    <RefreshCw className={`w-5 h-5 text-foreground/60 ${loading ? "animate-spin" : ""}`} />
-                </button>
-            </div>
-
-            {/* Table */}
-            <div className="rounded-2xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                        <thead>
-                            <tr className="border-b border-border/20">
-                                <th className="text-left p-4 font-bold text-foreground/60">Anahtar (Key)</th>
-                                <th className="text-left p-4 font-bold text-foreground/60">Tip</th>
-                                <th className="text-left p-4 font-bold text-foreground/60">TTL</th>
-                                <th className="text-left p-4 font-bold text-foreground/60 lg:table-cell hidden">Önizleme / Boyut</th>
-                                <th className="text-right p-4 font-bold text-foreground/60">Aksiyon</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {keys.map((k) => (
-                                <tr
-                                    key={k.key}
-                                    className="border-b border-border/10 hover:bg-foreground/[0.02] transition-colors"
-                                >
-                                    <td className="p-4 text-xs font-mono font-bold text-foreground/80 break-all max-w-md">
-                                        {k.key}
-                                    </td>
-                                    <td className="p-4">
-                                        <span className="text-xs font-bold px-2 py-1 bg-foreground/5 rounded uppercase">
-                                            {k.type}
-                                        </span>
-                                    </td>
-                                    <td className="p-4 text-xs">
-                                        {k.ttlSeconds < 0 ? (
-                                            <span className="text-foreground/40">Kalıcı</span>
-                                        ) : (
-                                            <span suppressHydrationWarning>
-                                                {k.ttlSeconds > 3600
-                                                    ? `${(k.ttlSeconds / 3600).toFixed(1)} Saat`
-                                                    : `${k.ttlSeconds} Sn`}
-                                            </span>
-                                        )}
-                                    </td>
-                                    <td className="p-4 text-xs text-foreground/50 max-w-xs truncate lg:table-cell hidden">
-                                        {k.type === "string" ? k.preview : `${k.sizeBytes} fields`}
-                                        {k.type === "string" && k.sizeBytes > 0 && ` (${(k.sizeBytes / 1024).toFixed(1)} KB)`}
-                                    </td>
-                                    <td className="p-4 text-right">
-                                        {isWriteAllowed && (
-                                            <button
-                                                onClick={() => handleDelete(k.key)}
-                                                disabled={deletingId === k.key}
-                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-red-500/10 text-red-600 hover:bg-red-500/20 transition-colors rounded disabled:opacity-50"
-                                            >
-                                                <Trash2 className="w-3.5 h-3.5" />
-                                                Sil (Flush)
-                                            </button>
-                                        )}
-                                    </td>
-                                </tr>
-                            ))}
-                            {keys.length === 0 && !loading && (
-                                <tr>
-                                    <td colSpan={5} className="p-8 text-center text-foreground/40">
-                                        Belirtilen pattern'a uygun eşleşme bulunamadı.
-                                    </td>
-                                </tr>
-                            )}
-                            {loading && keys.length === 0 && (
-                                <tr>
-                                    <td colSpan={5} className="p-8 text-center text-foreground/40">
-                                        Yükleniyor...
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="flex items-center gap-2 rounded-2xl border border-border/20 bg-white/5 p-1">
+          <button
+            type="button"
+            onClick={() => setMode("namespace")}
+            className={`rounded-xl px-3 py-2 text-xs font-bold uppercase tracking-wider ${mode === "namespace" ? "bg-red-500 text-white" : "text-foreground/55"}`}
+          >
+            Namespace
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("exact")}
+            className={`rounded-xl px-3 py-2 text-xs font-bold uppercase tracking-wider ${mode === "exact" ? "bg-red-500 text-white" : "text-foreground/55"}`}
+          >
+            Exact Key
+          </button>
         </div>
-    );
+
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/40" />
+          <input
+            type="text"
+            placeholder={mode === "namespace" ? "orn: search:results:" : "orn: search:results:istanbul:coffee"}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                void fetchKeys();
+              }
+            }}
+            className="w-full rounded-xl border border-border/40 bg-white px-10 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-border/10 dark:bg-white/5"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void fetchKeys()}
+          disabled={loading}
+          className="rounded-xl border border-border/40 bg-white p-2.5 transition-colors hover:bg-foreground/5 disabled:opacity-50 dark:border-border/10 dark:bg-white/5"
+        >
+          <RefreshCw className={`h-5 w-5 text-foreground/60 ${loading ? "animate-spin" : ""}`} />
+        </button>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-border/40 bg-white dark:border-border/10 dark:bg-white/5">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border/20">
+                <th className="p-4 text-left font-bold text-foreground/60">Anahtar</th>
+                <th className="p-4 text-left font-bold text-foreground/60">Tip</th>
+                <th className="p-4 text-left font-bold text-foreground/60">TTL</th>
+                <th className="hidden p-4 text-left font-bold text-foreground/60 lg:table-cell">Onizleme</th>
+                <th className="p-4 text-right font-bold text-foreground/60">Aksiyon</th>
+              </tr>
+            </thead>
+            <tbody>
+              {keys.map((keyData) => (
+                <tr key={keyData.key} className="border-b border-border/10">
+                  <td className="max-w-lg break-all p-4 font-mono text-xs font-bold text-foreground/80">{keyData.key}</td>
+                  <td className="p-4">
+                    <span className="rounded bg-foreground/5 px-2 py-1 text-xs font-bold uppercase">{keyData.type}</span>
+                  </td>
+                  <td className="p-4 text-xs text-foreground/60">
+                    {keyData.ttlSeconds < 0 ? "Kalici" : `${keyData.ttlSeconds} sn`}
+                  </td>
+                  <td className="hidden max-w-xs truncate p-4 text-xs text-foreground/50 lg:table-cell">
+                    {keyData.preview || `${keyData.sizeBytes} fields`}
+                  </td>
+                  <td className="p-4 text-right">
+                    {isWriteAllowed ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(keyData.key)}
+                        disabled={deletingId === keyData.key}
+                        className="inline-flex items-center gap-1.5 rounded bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-400 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Exact Delete
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+              {keys.length === 0 && !loading ? (
+                <tr>
+                  <td colSpan={5} className="p-8 text-center text-foreground/40">
+                    Eslesen cache anahtari bulunamadi.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {nextCursor ? (
+        <button
+          type="button"
+          onClick={() => void fetchKeys({ append: true, cursor: nextCursor })}
+          disabled={loading}
+          className="rounded-xl border border-border/40 bg-white px-4 py-2.5 text-sm font-bold transition-colors hover:bg-foreground/5 disabled:opacity-50 dark:border-border/10 dark:bg-white/5"
+        >
+          Daha Fazla Yukle
+        </button>
+      ) : null}
+    </div>
+  );
 }

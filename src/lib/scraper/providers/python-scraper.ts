@@ -97,9 +97,15 @@ function sanitizeEmailEvidence(value: unknown): EmailEvidenceMap {
     "mailto",
     "visible_text",
     "obfuscated_text",
+    "ocr_image",
     "cloudflare_cfemail",
     "script_concat",
+    "form_action",
+    "form_hidden_field",
     "contact_page_bonus",
+    "search_result_snippet",
+    "search_result_page",
+    "google_search_result",
   ]);
 
   for (const [email, sources] of Object.entries(value)) {
@@ -470,7 +476,15 @@ export class PythonScraperProvider implements ScrapeProvider {
     }
   }
 
-  async searchFallback(query: string, context?: ScrapeProviderContext): Promise<{ emails: string[]; socials: Record<string, string> }> {
+  async searchFallback(query: string, context?: ScrapeProviderContext): Promise<{
+    emails: string[];
+    socials: Record<string, string>;
+    emailEvidence?: EmailEvidenceMap;
+    diagnostics?: Record<string, unknown>;
+    providersUsed?: string[];
+    durationMs?: number;
+    pagesVisited?: number;
+  }> {
     const scanId = context?.scanId || randomUUID();
     const startedAt = Date.now();
 
@@ -510,6 +524,13 @@ export class PythonScraperProvider implements ScrapeProvider {
         return {
           emails: data.emails || [],
           socials: data.socials || {},
+          emailEvidence: sanitizeEmailEvidence(data.emailEvidence),
+          diagnostics: sanitizeDiagnostics(data.diagnostics),
+          providersUsed: Array.isArray(data.providersUsed)
+            ? data.providersUsed.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+            : [],
+          durationMs: Math.max(0, toNumber(data.durationMs, Date.now() - startedAt)),
+          pagesVisited: Math.max(0, toNumber(data.pagesVisited, 0)),
         };
       } finally {
         clearTimeout(timeout);
@@ -523,7 +544,7 @@ export class PythonScraperProvider implements ScrapeProvider {
         latencyMs: Date.now() - startedAt,
         data: { message: (error as any)?.message || String(error) },
       });
-      return { emails: [], socials: {} };
+      return { emails: [], socials: {}, emailEvidence: {}, diagnostics: undefined, providersUsed: [], durationMs: Date.now() - startedAt, pagesVisited: 0 };
     }
   }
 }

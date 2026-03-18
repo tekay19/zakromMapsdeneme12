@@ -65,9 +65,15 @@ const SOURCE_WEIGHTS: Record<EmailEvidenceSource, number> = {
     mailto: 35,
     visible_text: 20,
     obfuscated_text: 25,
+    ocr_image: 18,
     cloudflare_cfemail: 25,
     script_concat: 25,
+    form_action: 30,
+    form_hidden_field: 22,
     contact_page_bonus: 10,
+    search_result_snippet: 8,
+    search_result_page: 12,
+    google_search_result: 10,
 };
 
 /**

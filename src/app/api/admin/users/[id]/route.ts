@@ -1,5 +1,6 @@
 import { adminErrorResponse, requireAdmin } from "@/lib/auth/admin-guard";
 import { logAuditEvent } from "@/lib/auth/audit";
+import { isPrivilegedManagedRole } from "@/lib/admin/access";
 import { prisma } from "@/lib/prisma";
 
 export async function DELETE(
@@ -7,7 +8,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await requireAdmin("SUPER_ADMIN");
+    const admin = await requireAdmin("delete_users");
     const { id: targetUserId } = await params;
 
     if (targetUserId === admin.userId) {
@@ -27,14 +28,14 @@ export async function DELETE(
       return Response.json({ error: "Kullanici bulunamadi." }, { status: 404 });
     }
 
-    if (targetUser.role === "SUPER_ADMIN") {
-      return Response.json({ error: "SUPER_ADMIN hesaplari panelden silinemez." }, { status: 403 });
+    if (isPrivilegedManagedRole(targetUser.role)) {
+      return Response.json({ error: "Super Admin hesaplari panelden silinemez." }, { status: 403 });
     }
 
     await prisma.$transaction([
       prisma.auditLog.updateMany({
-        where: { userId: targetUserId },
-        data: { userId: null },
+        where: { actorUserId: targetUserId },
+        data: { actorUserId: null },
       }),
       prisma.creditTransaction.deleteMany({
         where: { userId: targetUserId },

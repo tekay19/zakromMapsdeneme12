@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const path = require("path");
 
 const APP_DIR = process.env.APP_DIR || "/opt/zakrom";
@@ -11,6 +12,24 @@ const PYTHON_ENTRY = process.env.PYTHON_ENTRY || "-m uvicorn main:app --host 127
  */
 module.exports = {
   apps: [
+    {
+      name: "zakrom-proxy",
+      script: "node",
+      args: "scripts/start-local-proxy.js",
+      cwd: APP_DIR,
+      instances: 1,
+      autorestart: true,
+      watch: false,
+      max_memory_restart: "128M",
+      env: {
+        THREEPROXY_LISTEN_HOST: process.env.THREEPROXY_LISTEN_HOST || "127.0.0.1",
+        THREEPROXY_PORT: process.env.THREEPROXY_PORT || "3128",
+      },
+      error_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-proxy-error.log") : "/home/deploy/.pm2/logs/zakrom-proxy-error.log",
+      out_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-proxy-out.log") : "/home/deploy/.pm2/logs/zakrom-proxy-out.log",
+      log_date_format: "YYYY-MM-DD HH:mm:ss",
+    },
+
     // ─────────────────────────────────────────
     // 1. Next.js Web Sunucusu (port 3001)
     // ─────────────────────────────────────────
@@ -37,7 +56,15 @@ module.exports = {
         PYTHON_SERVICE_URL: process.env.PYTHON_SERVICE_URL || "http://127.0.0.1:8000",
         NEXTAUTH_URL: process.env.NEXTAUTH_URL || "http://89.167.7.159",
         APP_URL: process.env.APP_URL || process.env.NEXTAUTH_URL || "http://89.167.7.159",
-        NEXT_PUBLIC_ENABLE_STRIPE_MOCK: process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK || "true",
+        NEXT_PUBLIC_ENABLE_STRIPE_MOCK: process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK || "false",
+        STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || "",
+        STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || "",
+        STRIPE_STARTER_PRICE_ID: process.env.STRIPE_STARTER_PRICE_ID || "",
+        STRIPE_PRO_PRICE_ID: process.env.STRIPE_PRO_PRICE_ID || "",
+        STRIPE_BUSINESS_PRICE_ID: process.env.STRIPE_BUSINESS_PRICE_ID || "",
+        STRIPE_TOPUP_1000_PRICE_ID: process.env.STRIPE_TOPUP_1000_PRICE_ID || "",
+        STRIPE_TOPUP_5000_PRICE_ID: process.env.STRIPE_TOPUP_5000_PRICE_ID || "",
+        STRIPE_TOPUP_20000_PRICE_ID: process.env.STRIPE_TOPUP_20000_PRICE_ID || "",
         DASHBOARD_SEARCH_SOURCE_DEFAULT: "default",
         NEXT_PUBLIC_SEARCH_SOURCE_DEFAULT: "default",
         ALLOW_EXPLORE_PAGINATION: "false",
@@ -67,7 +94,20 @@ module.exports = {
         SSE_IDLE_TIMEOUT_MS: 120000,
         SCRAPER_SSRF_GUARD_ENABLED: "true",
         SECURITY_CSP_NONCE_ENABLED: "true",
-        SECURITY_CSP_REPORT_ONLY: "true",
+        SECURITY_CSP_REPORT_ONLY: process.env.SECURITY_CSP_REPORT_ONLY || "false",
+        SECURITY_ANTIBOT_ENABLED: process.env.SECURITY_ANTIBOT_ENABLED || "true",
+        SECURITY_ANTIBOT_PROXYCHECK_KEY: process.env.SECURITY_ANTIBOT_PROXYCHECK_KEY || "",
+        SECURITY_ANTIBOT_ALLOWLIST_IPS: process.env.SECURITY_ANTIBOT_ALLOWLIST_IPS || "127.0.0.1,::1",
+        SECURITY_ANTIBOT_CACHE_TTL_SEC: process.env.SECURITY_ANTIBOT_CACHE_TTL_SEC || "21600",
+        SECURITY_ANTIBOT_TIMEOUT_MS: process.env.SECURITY_ANTIBOT_TIMEOUT_MS || "1200",
+        SECURITY_ANTIBOT_TRUST_CDN_HEADERS: process.env.SECURITY_ANTIBOT_TRUST_CDN_HEADERS || "false",
+        SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR: process.env.SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR || "false",
+        SECURITY_ANTIBOT_EXCLUDED_PATH_PREFIXES:
+          process.env.SECURITY_ANTIBOT_EXCLUDED_PATH_PREFIXES ||
+          "/api/webhooks,/api/security/csp-report,/api/v1,/api/jobs,/api/exports,/api/visual-exports",
+        SECURITY_ANTIBOT_PROTECTED_API_PREFIXES:
+          process.env.SECURITY_ANTIBOT_PROTECTED_API_PREFIXES ||
+          "/api/auth,/api/account,/api/dashboard,/api/admin",
         SECURITY_RUNTIME_TAMPER_GUARD_ENABLED: "true",
         RUNTIME_TAMPER_API_CALLS_P95_THRESHOLD: 60,
         RUNTIME_TAMPER_DEEP_PREFILL_5M_THRESHOLD: 120,
@@ -101,7 +141,7 @@ module.exports = {
         PYTHON_SERVICE_URL: process.env.PYTHON_SERVICE_URL || "http://127.0.0.1:8000",
         NEXTAUTH_URL: process.env.NEXTAUTH_URL || "http://89.167.7.159",
         APP_URL: process.env.APP_URL || process.env.NEXTAUTH_URL || "http://89.167.7.159",
-        NEXT_PUBLIC_ENABLE_STRIPE_MOCK: process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK || "true",
+        NEXT_PUBLIC_ENABLE_STRIPE_MOCK: process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK || "false",
         SCRAPER_REQUEST_TIMEOUT_MS: 28000,
         ALLOW_EXPLORE_PAGINATION: "false",
         GOOGLE_PLACES_FIELD_PROFILE_DEFAULT: "lite",
@@ -153,6 +193,11 @@ module.exports = {
       max_memory_restart: "512M",
       env: {
         PYTHONUNBUFFERED: "1",
+        OUTBOUND_PROXY_URL: process.env.OUTBOUND_PROXY_URL || "http://127.0.0.1:3128",
+        PROXY_LIST: process.env.PROXY_LIST || "",
+        PLAYWRIGHT_PROXY_ENABLED: process.env.PLAYWRIGHT_PROXY_ENABLED || "true",
+        PLAYWRIGHT_PROXY_URL: process.env.PLAYWRIGHT_PROXY_URL || "",
+        PLAYWRIGHT_PROXY_BYPASS: process.env.PLAYWRIGHT_PROXY_BYPASS || "127.0.0.1,localhost",
       },
       error_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-python-error.log") : "/home/deploy/.pm2/logs/zakrom-python-error.log",
       out_file: process.env.PM2_LOG_DIR ? path.join(process.env.PM2_LOG_DIR, "zakrom-python-out.log") : "/home/deploy/.pm2/logs/zakrom-python-out.log",

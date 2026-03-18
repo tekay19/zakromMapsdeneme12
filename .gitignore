@@ -42,6 +42,8 @@ next-env.d.ts
 
 /src/generated/prisma
 /logs
+/.logs
+/.runtime
 /backups
 /tmp
 /.claude

@@ -11,13 +11,18 @@ import {
 } from "@/lib/api/responses";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { sendEmailChangeEmail } from "@/lib/auth/email";
-import { issueEmailOtp, verifyEmailOtp } from "@/lib/auth/email-otp";
-import { decryptSecret } from "@/lib/auth/encryption";
-import { verifyPassword } from "@/lib/auth/password";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { getAppUrl, getClientId, getUserAgent } from "@/lib/auth/request";
+import {
+  applyUserStepUpSession,
+  extractUserStepUpPayload,
+  requireUserStepUp,
+  UserStepUpFailedError,
+  UserStepUpRequiredError,
+  UserStepUpUnavailableError,
+  userStepUpErrorResponse,
+} from "@/lib/auth/step-up";
 import { generateToken } from "@/lib/auth/tokens";
-import { verifyTotp } from "@/lib/auth/totp";
 import { isValidEmail, normalizeEmail } from "@/lib/auth/validation";
 import { prisma } from "@/lib/prisma";
 
@@ -52,10 +57,6 @@ export async function POST(req: Request) {
     where: { id: userId },
     select: {
       email: true,
-      passwordHash: true,
-      twoFactorEmailEnabled: true,
-      twoFactorTotpEnabled: true,
-      totpSecretEnc: true,
     },
   });
 
@@ -72,58 +73,23 @@ export async function POST(req: Request) {
     return jsonConflict("Bu e-posta zaten kayitli.", "EMAIL_ALREADY_EXISTS");
   }
 
-  let verified = false;
-  if (user.passwordHash && body.password) {
-    verified = await verifyPassword(body.password, user.passwordHash);
-    if (!verified) {
-      return jsonError({
-        status: 401,
-        code: "INVALID_CURRENT_PASSWORD",
-        message: "Mevcut sifre hatali.",
-      });
-    }
-  } else if (body.otp) {
-    const otp = body.otp;
-    if (user.twoFactorTotpEnabled && user.totpSecretEnc) {
-      try {
-        const secret = decryptSecret(user.totpSecretEnc);
-        if (verifyTotp(otp, secret)) {
-          verified = true;
-        }
-      } catch {
-        // Fall back to email OTP verification.
-      }
-    }
-    if (!verified && user.twoFactorEmailEnabled) {
-      verified = await verifyEmailOtp(userId, otp);
-    }
-    if (!verified) {
-      return jsonError({
-        status: 401,
-        code: "INVALID_VERIFICATION_CODE",
-        message: "Dogrulama kodu hatali.",
-      });
-    }
-  } else if (!user.passwordHash && (user.twoFactorTotpEnabled || user.twoFactorEmailEnabled)) {
-    const methods: Array<"email" | "totp"> = [];
-    if (user.twoFactorTotpEnabled && user.totpSecretEnc) {
-      methods.push("totp");
-    }
-    if (user.twoFactorEmailEnabled && user.email) {
-      await issueEmailOtp(userId, user.email);
-      methods.push("email");
-    }
-    return NextResponse.json({ ok: true, requiresTwoFactor: true, methods });
-  } else if (!user.passwordHash) {
-    return jsonBadRequest("Once bir sifre belirleyin veya 2FA etkinlestirin.", "PASSWORD_OR_2FA_REQUIRED");
-  }
-
-  if (!verified) {
-    return jsonError({
-      status: 401,
-      code: user.passwordHash ? "CURRENT_PASSWORD_REQUIRED" : "VERIFICATION_REQUIRED",
-      message: user.passwordHash ? "Mevcut sifre gerekli." : "Dogrulama gerekli.",
+  let stepUpResult: Awaited<ReturnType<typeof requireUserStepUp>>;
+  try {
+    stepUpResult = await requireUserStepUp({
+      userId,
+      action: "email_change",
+      payload: extractUserStepUpPayload(body),
+      request: req,
     });
+  } catch (error) {
+    if (
+      error instanceof UserStepUpRequiredError ||
+      error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpUnavailableError
+    ) {
+      return userStepUpErrorResponse(error);
+    }
+    throw error;
   }
 
   await prisma.emailChangeToken.deleteMany({ where: { userId } });
@@ -147,5 +113,9 @@ export async function POST(req: Request) {
     metadata: { newEmail },
   });
 
-  return NextResponse.json({ ok: true, message: "Yeni e-posta adresine dogrulama gonderildi." });
+  const response = NextResponse.json({ ok: true, message: "Yeni e-posta adresine dogrulama gonderildi." });
+  if (!stepUpResult.reusedSession) {
+    applyUserStepUpSession(response, req, stepUpResult.sessionId);
+  }
+  return response;
 }

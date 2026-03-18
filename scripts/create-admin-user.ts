@@ -18,6 +18,7 @@ async function createAdminUser() {
             emailVerified: new Date(),
             subscriptionTier: "BUSINESS",
             credits: 50000,
+            role: "USER",
             name: "Semih Tekay"
         },
         create: {
@@ -26,7 +27,8 @@ async function createAdminUser() {
             passwordHash: hashedPassword,
             emailVerified: new Date(),
             subscriptionTier: "BUSINESS",
-            credits: 50000
+            credits: 50000,
+            role: "USER"
         }
     });
 

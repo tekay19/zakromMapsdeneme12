@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { RefreshCw, Activity, Layers, PlayCircle, PauseCircle, Trash2 } from "lucide-react";
+import { RefreshCw, Activity, Layers } from "lucide-react";
 
 type QueueMetric = {
     name: string;
@@ -13,11 +13,9 @@ type QueueMetric = {
     isPaused: boolean;
 };
 
-export function QueuesExplorerClient({ adminRole }: { adminRole: string }) {
+export function QueuesExplorerClient({ adminRole: _adminRole }: { adminRole: string }) {
     const [queues, setQueues] = useState<QueueMetric[]>([]);
     const [loading, setLoading] = useState(false);
-
-    const isWriteAllowed = true;
 
     const fetchQueues = useCallback(async () => {
         setLoading(true);

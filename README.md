@@ -69,6 +69,49 @@ npm run dev
 npm run dev:worker
 ```
 
+Windows'ta tek komutla tum yerel stack'i ayağa kaldirmak icin:
+
+```bash
+npm run dev:stack
+```
+
+Yardimci komutlar:
+
+```bash
+npm run dev:stack:status
+npm run dev:stack:restart
+npm run dev:stack:stop
+```
+
+Local `3proxy` ile proxy testi icin:
+
+```bash
+LOCAL_PROXY_ENABLED=true
+THREEPROXY_BIN=C:\path\to\3proxy.exe
+OUTBOUND_PROXY_URL=http://127.0.0.1:3128
+PLAYWRIGHT_PROXY_ENABLED=true
+EXTRACT_HTTP_RESOLVER=threaded
+EXTRACT_HTTP_FORCE_IPV4=true
+EXTRACT_MAX_CONCURRENT_REQUESTS=24
+EXTRACT_PER_HOST_MAX_CONCURRENT_REQUESTS=3
+EXTRACT_QUEUE_WAIT_TIMEOUT_MS=4000
+EXTRACT_LOCAL_RESULT_CACHE_TTL_SEC=300
+CRAWL_STAGE2_ENABLED=true
+CRAWL_STAGE2_MAX_CONCURRENCY=2
+CRAWL_STAGE2_RENDER_WAIT_MS=1200
+CRAWL_OCR_ENABLED=true
+CRAWL_OCR_MAX_PAGES=2
+TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
+```
+
+Ardindan:
+
+```bash
+npm run dev:stack
+npm run verify:proxy:python
+npm run verify:proxy:playwright
+```
+
 Python servis ayaga kaldirmak icin:
 
 ```bash
@@ -92,6 +135,36 @@ Asagidaki degiskenler uygulamanin cekirdek calismasi icin onemlidir:
 - `TOTP_ENC_KEY`
 - `PYTHON_SERVICE_URL`
 - `SCRAPER_PROVIDER=python`
+- `LOCAL_PROXY_ENABLED`
+- `THREEPROXY_BIN`
+- `THREEPROXY_LISTEN_HOST`
+- `OUTBOUND_PROXY_URL`
+- `PLAYWRIGHT_PROXY_ENABLED`
+- `PLAYWRIGHT_PROXY_URL`
+- `PLAYWRIGHT_PROXY_BYPASS`
+- `EXTRACT_HTTP_RESOLVER`
+- `EXTRACT_HTTP_FORCE_IPV4`
+- `EXTRACT_MAX_CONCURRENT_REQUESTS`
+- `EXTRACT_PER_HOST_MAX_CONCURRENT_REQUESTS`
+- `EXTRACT_QUEUE_WAIT_TIMEOUT_MS`
+- `EXTRACT_LOCAL_RESULT_CACHE_TTL_SEC`
+- `CRAWL_STAGE2_ENABLED`
+- `CRAWL_STAGE2_TIMEOUT_SECONDS`
+- `CRAWL_STAGE2_MAX_CONCURRENCY`
+- `CRAWL_STAGE2_SKIP_CONFIDENCE`
+- `CRAWL_STAGE2_RENDER_WAIT_MS`
+- `CRAWL_OCR_ENABLED`
+- `CRAWL_OCR_MAX_PAGES`
+- `CRAWL_OCR_RENDER_WAIT_MS`
+- `CRAWL_OCR_LANG`
+- `TESSERACT_CMD`
+- `THREEPROXY_PORT`
+- `OUTBOUND_PROXY_URL`
+- `PLAYWRIGHT_PROXY_ENABLED`
+- `EXTRACT_HTTP_RESOLVER`
+- `EXTRACT_HTTP_FORCE_IPV4`
+- `PLAYWRIGHT_PROXY_URL`
+- `PLAYWRIGHT_PROXY_BYPASS`
 - `GOOGLE_PLACES_API_KEY`
 - `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
 - `SMTP_USER`
@@ -100,6 +173,15 @@ Asagidaki degiskenler uygulamanin cekirdek calismasi icin onemlidir:
 - `REQUIRE_EMAIL_VERIFICATION`
 - `REQUIRE_2FA`
 - `NEXT_PUBLIC_ENABLE_STRIPE_MOCK`
+- `SECURITY_ANTIBOT_ENABLED`
+- `SECURITY_ANTIBOT_PROXYCHECK_KEY`
+- `SECURITY_ANTIBOT_ALLOWLIST_IPS`
+- `SECURITY_ANTIBOT_CACHE_TTL_SEC`
+- `SECURITY_ANTIBOT_TIMEOUT_MS`
+- `SECURITY_ANTIBOT_TRUST_CDN_HEADERS`
+- `SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR`
+- `SECURITY_ANTIBOT_EXCLUDED_PATH_PREFIXES`
+- `SECURITY_ANTIBOT_PROTECTED_API_PREFIXES`
 
 Referans dosya: [deploy/env/production.env.example](deploy/env/production.env.example)
 
@@ -117,6 +199,25 @@ Sunucuda kullanilan yol ve servis yapisi:
 - Bootstrap script: `deploy/vps/bootstrap-ubuntu.sh`
 - Cutover script: `deploy/vps/cutover-ubuntu.sh`
 - SSH hardening script: `deploy/vps/harden-ssh.sh`
+
+### Production Anti-Bot
+
+Production icin anti-bot korumasi acik gelmelidir:
+
+```bash
+SECURITY_ANTIBOT_ENABLED=true
+SECURITY_ANTIBOT_PROXYCHECK_KEY=your_proxycheck_key
+SECURITY_ANTIBOT_ALLOWLIST_IPS=127.0.0.1,::1,YOUR_OFFICE_IP
+SECURITY_ANTIBOT_TRUST_CDN_HEADERS=false
+SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR=false
+```
+
+Notlar:
+
+- Varsayilan olarak sadece Nginx'in yazdigi `X-Real-IP` guvenilir kabul edilir.
+- Cloudflare benzeri bir CDN eklenirse ancak o zaman `SECURITY_ANTIBOT_TRUST_CDN_HEADERS=true` acilmalidir.
+- Dogrudan internete acik origin'de `X-Forwarded-For` guvenilmez; bu nedenle varsayilan `false` kalmalidir.
+- `deploy/env/production.env.example` dosyasi production icin uygun anti-bot varsayimlariyla guncellenmistir.
 
 ## Veritabani Notu
 

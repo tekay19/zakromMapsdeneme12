@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { Scraper } from "@/lib/scraper";
 import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
 import { scrapeAndPersistPlace } from "@/lib/worker/scrape-place";
+import { toExportLocation } from "@/lib/export/location";
 
 const EXPORT_QUEUE_NAME = "export-jobs";
 
@@ -194,7 +195,7 @@ const worker = new Worker(EXPORT_QUEUE_NAME, async (job: Job) => {
                     rating: p.rating,
                     reviews: p.userRatingsTotal,
                     types: p.types,
-                    location: (p.latitude && p.longitude) ? { latitude: p.latitude, longitude: p.longitude } : null,
+                    location: toExportLocation(p.latitude, p.longitude),
                     emails: finalEmails,
                     emailScores: shouldIncludeEmails && l.emailUnlocked ? (p.emailScores || {}) : {},
                     phones: p.phones || [],

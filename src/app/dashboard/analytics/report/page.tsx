@@ -98,11 +98,11 @@ function AnalyticsReportPageContent() {
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       {/* Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white/5 border border-border/10 rounded-2xl p-4">
         <div className="flex items-center gap-4">
           <Link
             href="/dashboard/analytics"
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-sm font-bold text-foreground hover:bg-gray-50 dark:hover:bg-white/10 transition-all"
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-border/10 text-sm font-bold text-foreground hover:bg-white/10 transition-all"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
@@ -120,9 +120,9 @@ function AnalyticsReportPageContent() {
 
         {/* Report Selector (Replaces Sidebar) */}
         <div className="flex items-center gap-3">
-          <span className="text-xs text-foreground/60 dark:text-foreground/40 font-medium hidden md:inline-block">Rapor Geçmişi:</span>
+          <span className="text-xs text-foreground/40 font-medium hidden md:inline-block">Rapor Geçmişi:</span>
           <select
-            className="bg-white dark:bg-white/5 dark:bg-black/40 border border-border/40 dark:border-border/10 text-foreground text-sm rounded-xl px-3 py-2 min-w-[200px] outline-none focus:border-primary/50"
+            className="bg-black/40 border border-border/10 text-foreground text-sm rounded-xl px-3 py-2 min-w-[200px] outline-none focus:border-primary/50"
             value={selectedReportId || ""}
             onChange={(e) => handleSelect(e.target.value)}
           >
@@ -151,15 +151,15 @@ function AnalyticsReportPageContent() {
       {/* Main Content (Full Width) */}
       <div className="relative min-h-[600px]">
         {!historySchemaReady && history.length === 0 ? (
-          <div className="h-[60vh] flex items-center justify-center text-sm text-foreground/60 bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
+          <div className="h-[60vh] flex items-center justify-center text-sm text-foreground/60 bg-white/5 border border-border/10 rounded-2xl p-6">
             Rapor ekranı veritabanı güncellemesi sonrası aktif olacak.
           </div>
         ) : !selectedReport ? (
-          <div className="h-[60vh] flex items-center justify-center text-sm text-foreground/70 dark:text-foreground/50 bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
+          <div className="h-[60vh] flex items-center justify-center text-sm text-foreground/50 bg-white/5 border border-border/10 rounded-2xl p-6">
             Görüntülemek için bir rapor seçin.
           </div>
         ) : selectedReport.status !== "READY" || !selectedReport.snapshot ? (
-          <div className="h-[60vh] flex items-center justify-center bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-8">
+          <div className="h-[60vh] flex items-center justify-center bg-white/5 border border-border/10 rounded-2xl p-8">
             <div className="max-w-xl text-center">
               <h3 className="text-xl font-black text-foreground">{statusLabel(selectedReport.status)}</h3>
               <p className="text-sm text-foreground/60 mt-2">
@@ -172,8 +172,8 @@ function AnalyticsReportPageContent() {
         )}
 
         {loadingDetail ? (
-          <div className="absolute inset-0 rounded-2xl bg-white dark:bg-white/5 dark:bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center">
-            <div className="inline-flex items-center gap-2 rounded-xl bg-white dark:bg-white/5 dark:bg-black/80 border border-border/50 dark:border-border/15 px-4 py-3 text-sm font-bold text-foreground shadow-2xl">
+          <div className="absolute inset-0 rounded-2xl bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center">
+            <div className="inline-flex items-center gap-2 rounded-xl bg-black/80 border border-border/15 px-4 py-3 text-sm font-bold text-foreground shadow-2xl">
               <Loader2 className="w-5 h-5 animate-spin text-primary" />
               Rapor yükleniyor...
             </div>

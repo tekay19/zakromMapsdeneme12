@@ -1,10 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { resolveSubscriptionTier, type SubscriptionTier } from "@/lib/plans";
 import { buildCreditMetadata } from "@/lib/billing/search-metering";
+import { getSearchCreditCost } from "@/lib/constants/pricing";
 import { searchPlacesInternal } from "@/app/actions/search-places";
 import type { BatchSearchJobData } from "@/lib/queue/search-queue";
 import { expandDistrictCandidates } from "@/lib/search/district-expander";
-import { estimateDeepSearchCredits, resolveDeepDiscoveryProfile } from "@/lib/search/deep-discovery-config";
 import {
   buildWideDiscoveryPlan,
   normalizeWideDiscoveryVariants,
@@ -36,17 +36,8 @@ function resolveCreditCap(tier: SubscriptionTier) {
   return Math.max(1, Number(process.env.WIDE_DISCOVERY_CREDIT_CAP_DEFAULT || 60));
 }
 
-function resolveSearchCreditByTier(tier: SubscriptionTier) {
-  const profile = resolveDeepDiscoveryProfile(tier);
-  return estimateDeepSearchCredits({
-    tier,
-    profile: {
-      gridSize: profile.gridSize,
-      maxPagesPerGrid: profile.maxPagesPerGrid,
-      maxDepth: profile.maxDepth,
-      apiBudget: profile.apiBudget,
-    },
-  }).requiredCredits;
+function resolveSearchCreditByTier(_tier: SubscriptionTier) {
+  return getSearchCreditCost();
 }
 
 function toSafeNumber(value: unknown, fallback: number) {
@@ -99,7 +90,7 @@ export async function runWideSearchJob(args: {
     Math.min(defaultCreditCap, toSafeNumber(data.batchConfig?.creditCap, defaultCreditCap))
   );
 
-  const minimumStartCredits = resolveSearchCreditByTier(tier);
+  const minimumStartCredits = Math.max(resolveSearchCreditByTier(tier), creditCap);
   if ((user.credits || 0) < minimumStartCredits) {
     throw new Error(`Geniş Keşif için en az ${minimumStartCredits} kredi gerekiyor.`);
   }
@@ -157,6 +148,13 @@ export async function runWideSearchJob(args: {
         break;
       }
       if (consumedCredits + perQueryMaxCredit > creditCap) {
+        stopReason = "credit_cap";
+        break;
+      }
+
+      // Live credit check — prevent spending beyond actual balance
+      const freshUser = await prisma.user.findUnique({ where: { id: data.userId }, select: { credits: true } });
+      if (!freshUser || freshUser.credits < perQueryMaxCredit) {
         stopReason = "credit_cap";
         break;
       }

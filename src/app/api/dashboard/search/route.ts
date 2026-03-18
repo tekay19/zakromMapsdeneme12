@@ -9,11 +9,18 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const BodySchema = z.object({
-  city: z.string().trim().min(2).max(100),
+  city: z.string().trim().min(2).max(160),
   keyword: z.string().trim().min(2).max(100),
   pageToken: z.string().trim().optional(),
   deepSearch: z.boolean().optional().default(false),
   source: z.enum(["default", "explore"]).optional(),
+  geoContext: z
+    .object({
+      countryCode: z.string().trim().length(2),
+      stateCode: z.string().trim().min(1).max(12).optional(),
+      cityName: z.string().trim().min(1).max(100).optional(),
+    })
+    .optional(),
   flags: z
     .object({
       useMapScraper: z.boolean().optional(),
@@ -35,6 +42,10 @@ function resolveDashboardSearchErrorStatus(error: any) {
     message.includes("rate limit")
   ) {
     return 429;
+  }
+
+  if (message.includes("yetersiz bakiye") || message.includes("kredi gerekiyor")) {
+    return 402;
   }
 
   return 500;
@@ -59,7 +70,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const { city, keyword, pageToken, deepSearch, source, flags } = parsed.data;
+    const { city, keyword, pageToken, deepSearch, source, geoContext, flags } = parsed.data;
     const defaultSource = process.env.DASHBOARD_SEARCH_SOURCE_DEFAULT === "explore" ? "explore" : "default";
     const incomingSource = source || defaultSource;
     const allowExplorePagination = process.env.ALLOW_EXPLORE_PAGINATION === "true";
@@ -72,7 +83,10 @@ export async function POST(request: NextRequest) {
       pageToken,
       deepSearch,
       sourceForRequest,
-      flags || {}
+      {
+        ...(flags || {}),
+        geoContext,
+      }
     );
 
     if (!result?.success) {

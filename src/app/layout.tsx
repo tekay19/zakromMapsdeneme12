@@ -1,6 +1,6 @@
 
 import type { Metadata } from "next";
-import { Inter, Outfit } from "next/font/google";
+import { Inter } from "next/font/google";
 import { headers } from "next/headers";
 import "./globals.css";
 import { cn } from "@/lib/utils";
@@ -9,12 +9,22 @@ import { initWorkers } from "@/lib/worker-init";
 import { auth } from "@/auth";
 import { ImpersonationBanner } from "@/components/admin/ImpersonationBanner";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit", display: "swap" });
+const appFont = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-body",
+  display: "swap",
+});
+const headingFont = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-heading",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "Zakrom - Marketing Leads",
-  description: "Find high-quality B2B leads globally.",
+  title: "Zakrom",
+  description: "AI destekli scraping, enrichment ve lead generation platformu.",
 };
 
 if (typeof window === "undefined") {
@@ -31,12 +41,12 @@ export default async function RootLayout({
   const session = await auth();
 
   return (
-    <html lang="en" className="scroll-smooth" suppressHydrationWarning>
+    <html lang="tr" className="scroll-smooth" suppressHydrationWarning>
       <body
         data-csp-nonce={nonce}
         className={cn(
-          inter.variable,
-          outfit.variable,
+          appFont.variable,
+          headingFont.variable,
           "min-h-screen bg-background font-sans antialiased text-foreground"
         )}
       >

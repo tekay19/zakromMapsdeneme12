@@ -8,6 +8,7 @@ import { rateLimit } from "@/lib/auth/rate-limit";
 import { isStrongPassword } from "@/lib/auth/validation";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { jsonBadRequest, jsonRateLimited } from "@/lib/api/responses";
+import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
 
 export async function POST(req: Request) {
     const clientId = getClientId(req);
@@ -31,29 +32,33 @@ export async function POST(req: Request) {
     }
 
     const tokenHash = hashToken(token);
-    const resetToken = await prisma.passwordResetToken.findUnique({
-        where: { tokenHash },
-        include: { user: true },
+    const passwordHash = await hashPassword(password);
+
+    // Atomik: sadece token varsa, kullanilmamissa ve suresi dolmamissa guncelle.
+    // Bu, ayni token ile esanli iki istegin ikisinin de basarili olmasini engeller.
+    const updateResult = await prisma.passwordResetToken.updateMany({
+        where: { tokenHash, usedAt: null, expires: { gt: new Date() } },
+        data: { usedAt: new Date() },
     });
 
-    if (!resetToken || resetToken.usedAt || resetToken.expires < new Date()) {
+    if (updateResult.count === 0) {
         return jsonBadRequest("Sifirlama linki gecersiz veya suresi dolmus.", "INVALID_RESET_TOKEN");
     }
 
-    const passwordHash = await hashPassword(password);
-    await prisma.$transaction([
-        prisma.user.update({
-            where: { id: resetToken.userId },
-            data: {
-                passwordHash,
-                jwtValidFrom: new Date(),
-            },
-        }),
-        prisma.passwordResetToken.update({
-            where: { tokenHash },
-            data: { usedAt: new Date() },
-        }),
-    ]);
+    const resetToken = await prisma.passwordResetToken.findUnique({
+        where: { tokenHash },
+        select: { userId: true },
+    });
+
+    if (!resetToken) {
+        return jsonBadRequest("Sifirlama linki gecersiz.", "INVALID_RESET_TOKEN");
+    }
+
+    await prisma.user.update({
+        where: { id: resetToken.userId },
+        data: { passwordHash },
+    });
+    await invalidateUserSessions(resetToken.userId, { rotateSessionNonce: true });
     await logAuditEvent({
         userId: resetToken.userId,
         action: "PASSWORD_RESET_SUCCESS",

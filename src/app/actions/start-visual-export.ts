@@ -4,7 +4,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
 import { addVisualExportJob } from "@/lib/queue/visual-export-queue";
-import { CREDIT_COSTS } from "@/lib/constants/pricing";
+import { getVisualExportCreditCost } from "@/lib/constants/pricing";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { getRequestMeta } from "@/lib/auth/request-meta";
 import { assertWorkerOnline } from "@/lib/queue/worker-health";
@@ -62,7 +62,7 @@ export async function startVisualExport(args: { placeIds: string[]; format: "png
     throw new Error(`Bu ayki harita export limitine ulaştınız (${usedThisMonth}/${visual.monthlyLimit}).`);
   }
 
-  const cost = format === "png" ? CREDIT_COSTS.EXPORT_PNG : CREDIT_COSTS.EXPORT_PDF;
+  const cost = getVisualExportCreditCost(format);
   if ((user?.credits ?? 0) < cost) {
     throw new Error(`Yetersiz bakiye. Bu işlem için ${cost} kredi gerekiyor.`);
   }

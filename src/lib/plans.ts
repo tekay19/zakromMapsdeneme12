@@ -24,7 +24,7 @@ export interface PlanConfig {
 
 export const PLANS: Record<SubscriptionTier, PlanConfig> = {
     FREE: {
-        name: 'Ücretsiz',
+        name: 'Free',
         price: '$0',
         credits: 50,
         resultsPerSearch: 20,

@@ -1,17 +1,97 @@
 import { isAdminSubscriptionTier } from "@/lib/admin/constants";
 import { getDefaultCreditsForTier } from "@/lib/admin/user-management";
 import { requireAdmin, adminErrorResponse } from "@/lib/auth/admin-guard";
+import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
 import { prisma } from "@/lib/prisma";
+
+async function syncStripeSubscription(userId: string, newTier: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { stripeSubscriptionId: true, stripeCustomerId: true },
+  });
+
+  if (!user?.stripeSubscriptionId || !user?.stripeCustomerId) return null;
+  if (!process.env.STRIPE_SECRET_KEY) return null;
+
+  try {
+    const { getStripe } = await import("@/lib/stripe");
+    const stripe = getStripe();
+
+    if (newTier === "FREE") {
+      // Downgrade to FREE: cancel subscription
+      await stripe.subscriptions.cancel(user.stripeSubscriptionId);
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          stripeSubscriptionId: null,
+          stripePriceId: null,
+          stripeCurrentPeriodEnd: null,
+        },
+      });
+      return "cancelled";
+    }
+
+    // For paid tiers, update the subscription to the new price
+    const priceEnvMap: Record<string, string> = {
+      STARTER: "STRIPE_STARTER_PRICE_ID",
+      PRO: "STRIPE_PRO_PRICE_ID",
+      BUSINESS: "STRIPE_BUSINESS_PRICE_ID",
+    };
+    const priceId = process.env[priceEnvMap[newTier] ?? ""]?.trim();
+    if (!priceId) return null;
+
+    const subscription = await stripe.subscriptions.retrieve(user.stripeSubscriptionId);
+    if (subscription.status === "canceled" || subscription.status === "incomplete_expired") {
+      // Subscription already ended — clear DB fields
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          stripeSubscriptionId: null,
+          stripePriceId: null,
+          stripeCurrentPeriodEnd: null,
+        },
+      });
+      return null;
+    }
+
+    // Update subscription item to new price
+    const currentItem = subscription.items.data[0];
+    if (currentItem) {
+      await stripe.subscriptions.update(user.stripeSubscriptionId, {
+        items: [{ id: currentItem.id, price: priceId }],
+        proration_behavior: "create_prorations",
+      });
+      await prisma.user.update({
+        where: { id: userId },
+        data: { stripePriceId: priceId },
+      });
+      return "updated";
+    }
+
+    return null;
+  } catch (error) {
+    console.error(`[Admin] Stripe sync failed for user ${userId}:`, error);
+    return null;
+  }
+}
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const admin = await requireAdmin();
+    const admin = await requireAdmin("manage_user_tiers");
     const { id } = await params;
 
-    const body = await request.json();
+    const body = await readOptionalAdminJsonBody(request);
+
+    await requireAdminStepUp({
+      adminUserId: admin.userId,
+      action: "tier_change",
+      payload: extractAdminStepUpPayload(body),
+      request,
+    });
+
     const { tier, resetCreditsToPlanDefault } = body;
 
     if (!isAdminSubscriptionTier(tier)) {
@@ -39,9 +119,12 @@ export async function POST(
       }),
       prisma.auditLog.create({
         data: {
-          userId: admin.userId,
+          actorUserId: admin.userId,
+          actorRole: admin.role,
           action: "ADMIN_TIER_CHANGE",
           ip: request.headers.get("x-forwarded-for") || "",
+          targetType: "user",
+          targetId: id,
           metadata: {
             targetUserId: id,
             targetEmail: user.email,
@@ -55,7 +138,15 @@ export async function POST(
       }),
     ]);
 
-    return Response.json({ success: true, newTier: tier, credits: nextCredits });
+    // Sync Stripe subscription in background (non-blocking)
+    const stripeResult = await syncStripeSubscription(id, tier);
+
+    return Response.json({
+      success: true,
+      newTier: tier,
+      credits: nextCredits,
+      stripeSync: stripeResult,
+    });
   } catch (error) {
     return adminErrorResponse(error);
   }

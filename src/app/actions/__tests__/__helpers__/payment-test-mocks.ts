@@ -3,6 +3,7 @@ import { jest } from "@jest/globals";
 export type PaymentTestUser = {
   id: string;
   email: string;
+  credits: number;
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
 };
@@ -41,6 +42,7 @@ export function makePaymentUser(overrides: Partial<PaymentTestUser> = {}): Payme
   return {
     id: "user-1",
     email: "user@test.com",
+    credits: 0,
     stripeCustomerId: null,
     stripeSubscriptionId: null,
     ...overrides,

@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import {
   jsonBadRequest,
-  jsonError,
   jsonRateLimited,
   jsonUnauthorized,
 } from "@/lib/api/responses";
@@ -11,8 +10,19 @@ import { logAuditEvent } from "@/lib/auth/audit";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
+import {
+  clearUserStepUpCookie,
+  clearUserStepUpSession,
+  extractUserStepUpPayload,
+  requireUserStepUp,
+  UserStepUpFailedError,
+  UserStepUpRequiredError,
+  UserStepUpUnavailableError,
+  userStepUpErrorResponse,
+} from "@/lib/auth/step-up";
 import { isStrongPassword } from "@/lib/auth/validation";
 import { prisma } from "@/lib/prisma";
+import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
 
 async function handlePasswordChange(req: Request) {
   const session = await auth();
@@ -28,7 +38,18 @@ async function handlePasswordChange(req: Request) {
     return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
   }
 
-  let body: { currentPassword?: string; newPassword?: string };
+  let body: {
+    currentPassword?: string;
+    newPassword?: string;
+    stepUp?: {
+      method?: string;
+      value?: string;
+      otp?: string;
+      code?: string;
+      recoveryCode?: string;
+      password?: string;
+    };
+  };
   try {
     body = await req.json();
   } catch {
@@ -56,12 +77,29 @@ async function handlePasswordChange(req: Request) {
         userAgent,
         metadata: { reason: "invalid_current_password" },
       });
-      return jsonError({
-        status: 401,
-        code: "INVALID_CURRENT_PASSWORD",
-        message: "Mevcut sifre hatali.",
-      });
+      return userStepUpErrorResponse(new UserStepUpFailedError("Mevcut sifre hatali."));
     }
+  }
+
+  try {
+    await requireUserStepUp({
+      userId,
+      action: "password_change",
+      payload: extractUserStepUpPayload({
+        password: currentPassword,
+        ...(body.stepUp || {}),
+      }),
+      request: req,
+    });
+  } catch (error) {
+    if (
+      error instanceof UserStepUpRequiredError ||
+      error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpUnavailableError
+    ) {
+      return userStepUpErrorResponse(error);
+    }
+    throw error;
   }
 
   const passwordHash = await hashPassword(newPassword);
@@ -73,6 +111,8 @@ async function handlePasswordChange(req: Request) {
       lockUntil: null,
     },
   });
+  await invalidateUserSessions(userId, { rotateSessionNonce: true });
+  await clearUserStepUpSession(userId);
 
   await logAuditEvent({
     userId,
@@ -81,7 +121,9 @@ async function handlePasswordChange(req: Request) {
     userAgent,
   });
 
-  return NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true });
+  clearUserStepUpCookie(response);
+  return response;
 }
 
 export async function POST(req: Request) {

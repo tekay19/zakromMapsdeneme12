@@ -7,10 +7,9 @@ import { isStrongPassword, isValidEmail, normalizeEmail } from "@/lib/auth/valid
 import {
   ADMIN_DEFAULT_CREDITS_BY_TIER,
   ADMIN_SUBSCRIPTION_TIERS,
-  ADMIN_USER_ROLES,
   isAdminSubscriptionTier,
-  isAdminUserRoleOption,
 } from "@/lib/admin/constants";
+import { hasAdminCapability, isManagedUserRole, isPrivilegedManagedRole, type ManagedUserRole } from "@/lib/admin/access";
 
 const adminCreateUserSchema = z.object({
   name: z.string().trim().max(120).optional().or(z.literal("")),
@@ -37,7 +36,7 @@ export type ParsedAdminCreateUser = {
   email: string;
   password: string;
   subscriptionTier: (typeof ADMIN_SUBSCRIPTION_TIERS)[number];
-  role: (typeof ADMIN_USER_ROLES)[number];
+  role: ManagedUserRole;
   credits: number;
 };
 
@@ -73,9 +72,9 @@ export function parseAdminCreateUserInput(
     ? parsed.data.subscriptionTier
     : "FREE";
 
-  const role = isAdminUserRoleOption(parsed.data.role) ? parsed.data.role : "USER";
-  if (role === "SUPER_ADMIN") {
-    if (actorRole !== "SUPER_ADMIN") {
+  const role = isManagedUserRole(parsed.data.role) ? parsed.data.role : "USER";
+  if (isPrivilegedManagedRole(role)) {
+    if (!hasAdminCapability(actorRole, "manage_user_roles")) {
       return { ok: false, message: "Bu rolu atamak icin yetkiniz yok." };
     }
     if (!canAssignSuperAdmin(email)) {

@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/admin-guard";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import Link from "next/link";
-import { Webhook, ReceiptText, Undo2 } from "lucide-react";
+import { Webhook, ReceiptText, RotateCcw, Undo2 } from "lucide-react";
 
 export default async function BillingPage({
     searchParams,
@@ -12,7 +12,7 @@ export default async function BillingPage({
     try {
         await requireAdmin();
     } catch {
-        redirect("/dashboard");
+        notFound();
     }
 
     const params = await searchParams;
@@ -55,6 +55,13 @@ export default async function BillingPage({
                     <p className="text-foreground/50 mt-1">Kredi hareketleri ve Stripe yonetimi</p>
                 </div>
                 <div className="flex gap-3">
+                    <Link
+                        href="/admin/refunds"
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-white/5 border border-border/40 text-sm font-bold hover:bg-foreground/5 transition-colors"
+                    >
+                        <RotateCcw className="w-4 h-4" />
+                        Refunds
+                    </Link>
                     <Link
                         href="/admin/billing/webhooks"
                         className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-white/5 border border-border/40 text-sm font-bold hover:bg-foreground/5 transition-colors"

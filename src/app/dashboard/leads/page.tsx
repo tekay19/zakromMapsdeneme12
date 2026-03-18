@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  FileText,
   FileJson,
   FileSpreadsheet,
   Globe,
@@ -25,6 +26,7 @@ import {
   dashboardSearchHistoryResultsRequest,
   dashboardSearchRequest,
   dashboardStartExportRequest,
+  dashboardStartVisualExportRequest,
   dashboardUnlockRequest,
 } from "@/app/dashboard/dashboard-api";
 import {
@@ -35,7 +37,7 @@ import {
 } from "@/app/dashboard/leads/history-view-state";
 import {
   clearUnlockJobSession,
-  readUnlockJobSession,
+  resolveInitialUnlockJobState,
   saveUnlockJobSession,
 } from "@/app/dashboard/unlock-job-session";
 import { resolveUnlockedEmptyEmailState } from "@/app/dashboard/email-cell-state";
@@ -46,12 +48,17 @@ import {
   resolveUnlockPhase,
   secondsSinceLastProgress,
 } from "@/app/dashboard/unlock-progress-ui";
+import {
+  mergePlacesWithChangedIds,
+  resolveVisiblePhone,
+} from "@/app/dashboard/place-utils";
 import { useEnrichmentSSE } from "@/app/dashboard/use-enrichment-sse";
 import type { DashboardSearchHistoryItem } from "@/lib/dashboard/types";
 import { resolveFailureLabel } from "@/lib/ui/failure-labels";
 import { useNowTick } from "@/hooks/use-now-tick";
 
 type ExportFormat = "csv" | "xlsx" | "json";
+type VisualExportFormat = "png" | "pdf";
 type SearchHistoryItem = DashboardSearchHistoryItem;
 type UnlockJobProgress = {
   totalTargets: number;
@@ -74,16 +81,28 @@ type UnlockNotice = {
 const UNLOCK_POLL_BASE_TIMEOUT_MS = 5 * 60 * 1000;
 const UNLOCK_POLL_MAX_TIMEOUT_MS = 30 * 60 * 1000;
 const UNLOCK_POLL_PER_TARGET_MS = 20 * 1000;
-const UNLOCK_POLL_INTERVAL_MS = Math.max(2500, Number(process.env.NEXT_PUBLIC_UNLOCK_POLL_INTERVAL_MS || 5000));
-const UNLOCK_ENRICH_SYNC_EVERY_POLLS = Math.max(4, Number(process.env.NEXT_PUBLIC_UNLOCK_ENRICH_SYNC_EVERY_POLLS || 6));
-const UNLOCK_PROGRESS_TICK_MS = Math.max(500, Number(process.env.NEXT_PUBLIC_UNLOCK_PROGRESS_TICK_MS || 1000));
+const UNLOCK_POLL_INTERVAL_MS = Math.max(
+  2500,
+  Number(process.env.NEXT_PUBLIC_UNLOCK_POLL_INTERVAL_MS || 5000),
+);
+const UNLOCK_ENRICH_SYNC_EVERY_POLLS = Math.max(
+  4,
+  Number(process.env.NEXT_PUBLIC_UNLOCK_ENRICH_SYNC_EVERY_POLLS || 6),
+);
+const UNLOCK_PROGRESS_TICK_MS = Math.max(
+  500,
+  Number(process.env.NEXT_PUBLIC_UNLOCK_PROGRESS_TICK_MS || 1000),
+);
 
 function resolveUnlockPollTimeoutMs(totalTargets?: number): number {
   if (!Number.isFinite(totalTargets) || !totalTargets || totalTargets <= 0) {
     return UNLOCK_POLL_BASE_TIMEOUT_MS;
   }
   const fromTargets = totalTargets * UNLOCK_POLL_PER_TARGET_MS;
-  return Math.max(UNLOCK_POLL_BASE_TIMEOUT_MS, Math.min(UNLOCK_POLL_MAX_TIMEOUT_MS, fromTargets));
+  return Math.max(
+    UNLOCK_POLL_BASE_TIMEOUT_MS,
+    Math.min(UNLOCK_POLL_MAX_TIMEOUT_MS, fromTargets),
+  );
 }
 
 function formatEtaLabel(etaSec: number | null): string {
@@ -95,74 +114,10 @@ function formatEtaLabel(etaSec: number | null): string {
   return `ETA ~${minutes} dk ${seconds.toString().padStart(2, "0")} sn`;
 }
 
-function resolveVisiblePhone(place: Pick<PlaceResult, "formatted_phone_number" | "phones">): string | null {
-  const direct = (place.formatted_phone_number || "").trim();
-  if (direct) return direct;
-  if (Array.isArray(place.phones)) {
-    const fallback = place.phones.find((value) => typeof value === "string" && value.trim().length > 0);
-    if (fallback) return fallback.trim();
-  }
-  return null;
-}
-
 function resolveWebsiteDisplay(website?: string): string | null {
   const raw = (website || "").trim();
   if (!raw) return null;
   return raw.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
-}
-
-function comparablePlaceValue(place: Partial<PlaceResult> | undefined) {
-  if (!place) return null;
-  return JSON.stringify({
-    emailUnlocked: place.emailUnlocked,
-    emails: place.emails || [],
-    maskedEmails: place.maskedEmails || [],
-    emailCount: typeof place.emailCount === "number" ? place.emailCount : 0,
-    scrapeStatus: place.scrapeStatus || "",
-    website: place.website || "",
-    phones: place.phones || [],
-    socials: place.socials || {},
-  });
-}
-
-function mergePlacesWithChangedIds(current: PlaceResult[], updates: Partial<PlaceResult>[]) {
-  const byId = new Map<string, PlaceResult>();
-  for (const p of current) byId.set(p.place_id, p);
-
-  for (const update of updates) {
-    const placeId = update.place_id;
-    if (!placeId) continue;
-    const previous = byId.get(placeId);
-    byId.set(placeId, { ...(previous || ({ place_id: placeId, name: "" } as any)), ...(update as any) });
-  }
-
-  const merged: PlaceResult[] = [];
-  const seen = new Set<string>();
-  for (const p of current) {
-    const next = byId.get(p.place_id);
-    if (!next) continue;
-    merged.push(next);
-    seen.add(p.place_id);
-  }
-  for (const [placeId, value] of byId.entries()) {
-    if (seen.has(placeId)) continue;
-    merged.push(value);
-  }
-
-  const beforeById = new Map(current.map((p) => [p.place_id, p]));
-  const afterById = new Map(merged.map((p) => [p.place_id, p]));
-  const changedIds: string[] = [];
-  const visited = new Set<string>();
-  for (const update of updates) {
-    const placeId = update.place_id;
-    if (!placeId || visited.has(placeId)) continue;
-    visited.add(placeId);
-    const before = comparablePlaceValue(beforeById.get(placeId));
-    const after = comparablePlaceValue(afterById.get(placeId));
-    if (before !== after) changedIds.push(placeId);
-  }
-
-  return { merged, changedIds };
 }
 
 const AnalyticsMap = dynamic(
@@ -170,79 +125,119 @@ const AnalyticsMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[420px] rounded-2xl border border-border/40 dark:border-border/10 bg-white dark:bg-white/5 dark:bg-black/30 flex items-center justify-center">
+      <div className="h-[420px] rounded-2xl border border-border/10 bg-black/30 flex items-center justify-center">
         <Loader2 className="w-6 h-6 animate-spin text-foreground/60" />
       </div>
     ),
-  }
+  },
 );
 
 export default function LeadsPage() {
   const { getLeads, invalidate } = useDashboardData();
   const initialUnlockSession = useMemo(
-    () => {
-      const restored = readUnlockJobSession();
-      if (!restored) return null;
-      return {
-        jobId: restored.jobId,
-        placeIds: restored.placeIds,
-        startedAtMs: restored.progress?.startedAtMs || restored.startedAtMs,
-        progress: (restored.progress as UnlockJobProgress | undefined) || null,
-      };
-    },
-    []
+    () => resolveInitialUnlockJobState(),
+    [],
   );
   const [leads, setLeads] = useState<PlaceResult[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [history, setHistory] = useState<SearchHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
   const [historyFilter, setHistoryFilter] = useState("");
 
-  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
-  const [selectedQuery, setSelectedQuery] = useState<{ city: string; keyword: string } | null>(null);
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(
+    null,
+  );
+  const [selectedQuery, setSelectedQuery] = useState<{
+    city: string;
+    keyword: string;
+  } | null>(null);
   const [historyResults, setHistoryResults] = useState<PlaceResult[]>([]);
 
   const [historyResultsLoading, setHistoryResultsLoading] = useState(false);
-  const [historyResultsError, setHistoryResultsError] = useState<string | null>(null);
-
+  const [historyResultsError, setHistoryResultsError] = useState<string | null>(
+    null,
+  );
 
   const [exportJobId, setExportJobId] = useState<string | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
-  const [unlockJobId, setUnlockJobId] = useState<string | null>(initialUnlockSession?.jobId ?? null);
-  const [unlockJobPlaceIds, setUnlockJobPlaceIds] = useState<string[]>(initialUnlockSession?.placeIds ?? []);
-  const [unlockProgress, setUnlockProgress] = useState<UnlockJobProgress | null>(initialUnlockSession?.progress ?? null);
+  const [visualExportJobId, setVisualExportJobId] = useState<string | null>(
+    null,
+  );
+  const [visualExportStatus, setVisualExportStatus] = useState<string | null>(
+    null,
+  );
+  const [unlockJobId, setUnlockJobId] = useState<string | null>(
+    initialUnlockSession?.jobId ?? null,
+  );
+  const [unlockJobPlaceIds, setUnlockJobPlaceIds] = useState<string[]>(
+    initialUnlockSession?.placeIds ?? [],
+  );
+  const [unlockProgress, setUnlockProgress] =
+    useState<UnlockJobProgress | null>(initialUnlockSession?.progress ?? null);
   const [unlockNotice, setUnlockNotice] = useState<UnlockNotice | null>(null);
-  const [unlockStartedAt, setUnlockStartedAt] = useState<number | null>(initialUnlockSession?.startedAtMs ?? null);
+  const [unlockStartedAt, setUnlockStartedAt] = useState<number | null>(
+    initialUnlockSession?.startedAtMs ?? null,
+  );
 
-  const unlockJobPlaceIdsRef = useRef<string[]>(initialUnlockSession?.placeIds ?? []);
+  const unlockJobPlaceIdsRef = useRef<string[]>(
+    initialUnlockSession?.placeIds ?? [],
+  );
   useEffect(() => {
     unlockJobPlaceIdsRef.current = unlockJobPlaceIds;
   }, [unlockJobPlaceIds]);
 
   const [highlightedPlaceIds, setHighlightedPlaceIds] = useState<string[]>([]);
-  const highlightTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const highlightTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
   const restoreAppliedRef = useRef(false);
   const nowMs = useNowTick(Boolean(unlockJobId), UNLOCK_PROGRESS_TICK_MS);
 
   useEffect(() => {
     let cancelled = false;
-    getLeads({ limit: 150 })
-      .then((items) => {
-        if (cancelled) return;
-        setLeads(items || []);
-      });
+    getLeads({ limit: 150 }).then((items) => {
+      if (cancelled) return;
+      setLeads(items || []);
+    });
     return () => {
       cancelled = true;
     };
   }, [getLeads]);
 
   useEffect(() => {
-    dashboardSearchHistoryRequest(30)
-      .then((h) => setHistory(h as any))
-      .finally(() => setHistoryLoading(false));
+    let cancelled = false;
+    setHistoryLoading(true);
+    dashboardSearchHistoryRequest({ limit: 30, offset: 0 })
+      .then((page) => {
+        if (cancelled) return;
+        setHistory(page.items as any);
+        setHistoryTotal(page.total || 0);
+        setHistoryOffset(page.nextOffset || 0);
+        setHistoryHasMore(Boolean(page.hasMore));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setHistoryLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const placeIds = useMemo(() => historyResults.map((l) => l.place_id).filter(Boolean), [historyResults]);
+  const placeIds = useMemo(
+    () => historyResults.map((l) => l.place_id).filter(Boolean),
+    [historyResults],
+  );
+  const inventoryPlaceIds = useMemo(
+    () => leads.map((lead) => lead.place_id).filter(Boolean),
+    [leads],
+  );
+  const inventoryPreview = useMemo(() => leads.slice(0, 8), [leads]);
   const reducedWaitMotion = Boolean(unlockJobId) && historyResults.length > 30;
   const filteredHistory = useMemo(() => {
     const q = historyFilter.trim().toLowerCase();
@@ -262,7 +257,12 @@ export default function LeadsPage() {
         selectedHistoryId,
         resultCount: historyResults.length,
       }),
-    [historyResults.length, historyResultsError, historyResultsLoading, selectedHistoryId]
+    [
+      historyResults.length,
+      historyResultsError,
+      historyResultsLoading,
+      selectedHistoryId,
+    ],
   );
   const historyResultsCountLabel = useMemo(
     () =>
@@ -271,17 +271,19 @@ export default function LeadsPage() {
         selectedHistoryId,
         resultCount: historyResults.length,
       }),
-    [historyResults.length, historyResultsLoading, selectedHistoryId]
+    [historyResults.length, historyResultsLoading, selectedHistoryId],
   );
   const historyResultsEmptyMessage = useMemo(
     () => resolveHistoryResultsEmptyMessage(historyResultsBodyState),
-    [historyResultsBodyState]
+    [historyResultsBodyState],
   );
 
   const markPlaceIdsHighlighted = useCallback((placeIds: string[]) => {
     const uniqueIds = Array.from(new Set(placeIds.filter(Boolean)));
     if (uniqueIds.length === 0) return;
-    setHighlightedPlaceIds((prev) => Array.from(new Set([...prev, ...uniqueIds])));
+    setHighlightedPlaceIds((prev) =>
+      Array.from(new Set([...prev, ...uniqueIds])),
+    );
     for (const placeId of uniqueIds) {
       const previousTimer = highlightTimersRef.current.get(placeId);
       if (previousTimer) clearTimeout(previousTimer);
@@ -293,23 +295,31 @@ export default function LeadsPage() {
     }
   }, []);
 
-  const mergeUpdatesIntoLeads = useCallback((updates: Partial<PlaceResult>[]) => {
-    if (!updates.length) return;
-    setLeads((current) => {
-      const next = mergePlacesWithChangedIds(current, updates);
-      if (next.changedIds.length > 0) markPlaceIdsHighlighted(next.changedIds);
-      return next.merged;
-    });
-  }, [markPlaceIdsHighlighted]);
+  const mergeUpdatesIntoLeads = useCallback(
+    (updates: Partial<PlaceResult>[]) => {
+      if (!updates.length) return;
+      setLeads((current) => {
+        const next = mergePlacesWithChangedIds(current, updates);
+        if (next.changedIds.length > 0)
+          markPlaceIdsHighlighted(next.changedIds);
+        return next.merged;
+      });
+    },
+    [markPlaceIdsHighlighted],
+  );
 
-  const mergeUpdatesIntoHistoryResults = useCallback((updates: Partial<PlaceResult>[]) => {
-    if (!updates.length) return;
-    setHistoryResults((current) => {
-      const next = mergePlacesWithChangedIds(current, updates);
-      if (next.changedIds.length > 0) markPlaceIdsHighlighted(next.changedIds);
-      return next.merged;
-    });
-  }, [markPlaceIdsHighlighted]);
+  const mergeUpdatesIntoHistoryResults = useCallback(
+    (updates: Partial<PlaceResult>[]) => {
+      if (!updates.length) return;
+      setHistoryResults((current) => {
+        const next = mergePlacesWithChangedIds(current, updates);
+        if (next.changedIds.length > 0)
+          markPlaceIdsHighlighted(next.changedIds);
+        return next.merged;
+      });
+    },
+    [markPlaceIdsHighlighted],
+  );
 
   const { connected: sseConnected } = useEnrichmentSSE(unlockJobId, {
     onPlaceUpdates: (updates) => {
@@ -326,7 +336,9 @@ export default function LeadsPage() {
       setUnlockProgress(progress as UnlockJobProgress);
       const currentPlaceIds = unlockJobPlaceIdsRef.current;
       if (currentPlaceIds.length > 0) {
-        const enriched = await dashboardEnrichedRequest(currentPlaceIds).catch(() => []);
+        const enriched = await dashboardEnrichedRequest(currentPlaceIds).catch(
+          () => [],
+        );
         mergeUpdatesIntoLeads(enriched as any);
         mergeUpdatesIntoHistoryResults(enriched as any);
       }
@@ -350,9 +362,10 @@ export default function LeadsPage() {
       clearUnlockJobSession(unlockJobId!);
       setUnlockNotice({
         kind: "info",
-        text: refundAmount > 0
-          ? `İşlem iptal edildi. ${refundedPlaces} site için ${refundAmount} kredi iade edildi.`
-          : "İşlem iptal edildi.",
+        text:
+          refundAmount > 0
+            ? `İşlem iptal edildi. ${refundedPlaces} site için ${refundAmount} kredi iade edildi.`
+            : "İşlem iptal edildi.",
         jobId: unlockJobId,
         updatedAtMs: Date.now(),
       });
@@ -366,19 +379,19 @@ export default function LeadsPage() {
 
   const unlockPhase = useMemo(
     () => resolveUnlockPhase(unlockProgress, nowMs),
-    [unlockProgress, nowMs]
+    [unlockProgress, nowMs],
   );
   const unlockEtaSec = useMemo(
     () => estimateUnlockEtaSec(unlockProgress, unlockStartedAt, nowMs),
-    [unlockProgress, unlockStartedAt, nowMs]
+    [unlockProgress, unlockStartedAt, nowMs],
   );
   const unlockProgressPercent = useMemo(
     () => resolveUnlockPercent(unlockProgress),
-    [unlockProgress]
+    [unlockProgress],
   );
   const unlockLastUpdateSec = useMemo(
     () => secondsSinceLastProgress(unlockProgress, nowMs),
-    [unlockProgress, nowMs]
+    [unlockProgress, nowMs],
   );
 
   useEffect(() => {
@@ -393,13 +406,15 @@ export default function LeadsPage() {
   useEffect(() => {
     if (restoreAppliedRef.current) return;
     restoreAppliedRef.current = true;
-    const restored = readUnlockJobSession();
+    const restored = resolveInitialUnlockJobState();
     if (!restored) return;
     setUnlockJobId((current) => current ?? restored.jobId);
-    setUnlockJobPlaceIds((current) => (current.length > 0 ? current : restored.placeIds));
-    setUnlockStartedAt((current) => current ?? restored.progress?.startedAtMs ?? restored.startedAtMs);
+    setUnlockJobPlaceIds((current) =>
+      current.length > 0 ? current : restored.placeIds,
+    );
+    setUnlockStartedAt((current) => current ?? restored.startedAtMs);
     if (restored.progress) {
-      setUnlockProgress((current) => current ?? (restored.progress as UnlockJobProgress));
+      setUnlockProgress((current) => current ?? restored.progress);
     }
     setUnlockNotice({
       kind: "info",
@@ -412,7 +427,9 @@ export default function LeadsPage() {
   useEffect(() => {
     if (unlockNotice?.kind !== "success") return;
     const timer = setTimeout(() => {
-      setUnlockNotice((current) => (current?.kind === "success" ? null : current));
+      setUnlockNotice((current) =>
+        current?.kind === "success" ? null : current,
+      );
     }, 8000);
     return () => clearTimeout(timer);
   }, [unlockNotice]);
@@ -438,6 +455,30 @@ export default function LeadsPage() {
       clearInterval(interval);
     };
   }, [exportJobId]);
+
+  useEffect(() => {
+    if (!visualExportJobId) return;
+    let stop = false;
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/visual-exports/${visualExportJobId}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (stop) return;
+        setVisualExportStatus(data.status);
+        if (data.status === "completed" || data.status === "failed") {
+          clearInterval(interval);
+        }
+      } catch {
+        // ignore
+      }
+    }, 1200);
+    return () => {
+      stop = true;
+      clearInterval(interval);
+    };
+  }, [visualExportJobId]);
 
   useEffect(() => {
     if (!unlockJobId) return;
@@ -480,7 +521,9 @@ export default function LeadsPage() {
         }
 
         try {
-          const res = await fetch(`/api/jobs/${unlockJobId}`, { cache: "no-store" });
+          const res = await fetch(`/api/jobs/${unlockJobId}`, {
+            cache: "no-store",
+          });
           if (!res.ok) {
             throw new Error(`Poll request failed with ${res.status}`);
           }
@@ -495,7 +538,11 @@ export default function LeadsPage() {
               setUnlockStartedAt(progress.startedAtMs);
             }
             const phase = resolveUnlockPhase(progress, Date.now());
-            const etaSec = estimateUnlockEtaSec(progress, unlockStartedAt || progress.startedAtMs, Date.now());
+            const etaSec = estimateUnlockEtaSec(
+              progress,
+              unlockStartedAt || progress.startedAtMs,
+              Date.now(),
+            );
             setUnlockNotice({
               kind: "info",
               text: formatUnlockStatusText(progress, phase, etaSec),
@@ -511,7 +558,10 @@ export default function LeadsPage() {
             });
           }
 
-          if (unlockJobPlaceIds.length > 0 && pollCount % UNLOCK_ENRICH_SYNC_EVERY_POLLS === 0) {
+          if (
+            unlockJobPlaceIds.length > 0 &&
+            pollCount % UNLOCK_ENRICH_SYNC_EVERY_POLLS === 0
+          ) {
             const enriched = await dashboardEnrichedRequest(unlockJobPlaceIds);
             if (stop) break;
             mergeUpdatesIntoLeads(enriched as any);
@@ -520,7 +570,8 @@ export default function LeadsPage() {
 
           if (data.status === "completed") {
             if (unlockJobPlaceIds.length > 0) {
-              const enriched = await dashboardEnrichedRequest(unlockJobPlaceIds);
+              const enriched =
+                await dashboardEnrichedRequest(unlockJobPlaceIds);
               if (stop) break;
               mergeUpdatesIntoLeads(enriched as any);
               mergeUpdatesIntoHistoryResults(enriched as any);
@@ -588,18 +639,54 @@ export default function LeadsPage() {
     unlockStartedAt,
   ]);
 
-  const handleExport = async (format: ExportFormat) => {
-    if (placeIds.length === 0) return;
-    setBusy(`export:${format}`);
+  const handleExport = async (
+    format: ExportFormat,
+    targetPlaceIds: string[] = placeIds,
+    scope: "snapshot" | "inventory" = "snapshot",
+  ) => {
+    if (targetPlaceIds.length === 0) return;
+    setBusy(`export:${scope}:${format}`);
     setExportJobId(null);
     setExportStatus(null);
+    setVisualExportJobId(null);
+    setVisualExportStatus(null);
     try {
-      const res = await dashboardStartExportRequest({ placeIds, format, includeEmails: true });
+      const res = await dashboardStartExportRequest({
+        placeIds: targetPlaceIds,
+        format,
+        includeEmails: true,
+      });
       setExportJobId(res.jobId);
       setExportStatus("pending");
       invalidate(["creditSummary", "leads", "analyticsSummary"]);
     } catch (e: any) {
       alert(e?.message || "Export başlatılamadı.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleVisualExport = async (
+    format: VisualExportFormat,
+    targetPlaceIds: string[] = placeIds,
+    scope: "snapshot" | "inventory" = "snapshot",
+  ) => {
+    if (targetPlaceIds.length === 0) return;
+    setBusy(`visual:${scope}:${format}`);
+    setExportJobId(null);
+    setExportStatus(null);
+    setVisualExportJobId(null);
+    setVisualExportStatus(null);
+    try {
+      const res = await dashboardStartVisualExportRequest({
+        placeIds: targetPlaceIds,
+        format,
+      });
+      setVisualExportJobId(res.jobId);
+      setVisualExportStatus("pending");
+      invalidate(["creditSummary", "leads", "analyticsSummary"]);
+    } catch (e: any) {
+      alert(e?.message || "Gorsel export baslatilamadi.");
     } finally {
       setBusy(null);
     }
@@ -612,12 +699,23 @@ export default function LeadsPage() {
     try {
       const res = await dashboardSearchHistoryResultsRequest(id);
       if ((res as any).success && (res as any).results) {
-        setSelectedQuery({ city: (res as any).city, keyword: (res as any).keyword });
-        setHistoryResults(((res as any).results?.places || []) as PlaceResult[]);
+        setSelectedQuery({
+          city: (res as any).city,
+          keyword: (res as any).keyword,
+        });
+        setHistoryResults(
+          ((res as any).results?.places || []) as PlaceResult[],
+        );
       } else if ((res as any).expired) {
-        setSelectedQuery({ city: (res as any).city, keyword: (res as any).keyword });
+        setSelectedQuery({
+          city: (res as any).city,
+          keyword: (res as any).keyword,
+        });
         setHistoryResults([]);
-        setHistoryResultsError((res as any).message || "Arama cache'i süresi dolmuş. Yeniden arama yapmanız gerekiyor.");
+        setHistoryResultsError(
+          (res as any).message ||
+            "Arama cache'i süresi dolmuş. Yeniden arama yapmanız gerekiyor.",
+        );
       } else {
         setHistoryResults([]);
         setHistoryResultsError("Arama sonucu yuklenemedi.");
@@ -640,7 +738,22 @@ export default function LeadsPage() {
     void loadHistoryResults(autoHistoryId);
   }, [filteredHistory, historyLoading, loadHistoryResults, selectedHistoryId]);
 
-
+  const handleLoadMoreHistory = useCallback(async () => {
+    if (historyLoadingMore || !historyHasMore) return;
+    setHistoryLoadingMore(true);
+    try {
+      const page = await dashboardSearchHistoryRequest({
+        limit: 30,
+        offset: historyOffset,
+      });
+      setHistory((current) => [...current, ...(page.items as any)]);
+      setHistoryTotal(page.total || 0);
+      setHistoryOffset(page.nextOffset || historyOffset);
+      setHistoryHasMore(Boolean(page.hasMore));
+    } finally {
+      setHistoryLoadingMore(false);
+    }
+  }, [historyHasMore, historyLoadingMore, historyOffset]);
 
   const handleUnlock = async (placeId: string) => {
     if (unlockJobId) {
@@ -668,7 +781,9 @@ export default function LeadsPage() {
 
       // optimistic
       mergeUpdatesIntoLeads([{ place_id: placeId, emailUnlocked: true }]);
-      mergeUpdatesIntoHistoryResults([{ place_id: placeId, emailUnlocked: true }]);
+      mergeUpdatesIntoHistoryResults([
+        { place_id: placeId, emailUnlocked: true },
+      ]);
       markPlaceIdsHighlighted([placeId]);
 
       if (res.jobId && res.enqueued > 0) {
@@ -722,57 +837,126 @@ export default function LeadsPage() {
           <p className="text-muted-foreground mt-1">
             Geçmiş aramalarınız ve kilidi açılmış lead'ler.
           </p>
+          <p className="mt-1 text-xs text-foreground/50">
+            Unlocked inventory ve arama snapshot sonuclari artik ayri ele
+            alinir.
+          </p>
         </div>
 
         <div className="flex flex-col items-end gap-2">
-          <div className="text-xs text-foreground/70 dark:text-foreground/50 flex items-center gap-2">
+          <div className="text-xs text-foreground/50 flex items-center gap-2">
             <Mail className="w-4 h-4 text-primary" />
             {historyResults.length} kayıt
+            <span className="ml-2 rounded-full border border-border/10 bg-white/5 px-2 py-1">
+              inventory {inventoryPlaceIds.length}
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => handleExport("csv")}
+              onClick={() => handleExport("csv", placeIds, "snapshot")}
               disabled={busy !== null || placeIds.length === 0}
               className={cn(
                 "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
-                "bg-foreground text-background hover:opacity-90 disabled:opacity-60"
+                "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
               )}
             >
-              {busy === "export:csv" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-              CSV
+              {busy === "export:snapshot:csv" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              Snapshot CSV
             </button>
             <button
-              onClick={() => handleExport("xlsx")}
+              onClick={() => handleExport("xlsx", placeIds, "snapshot")}
               disabled={busy !== null || placeIds.length === 0}
               className={cn(
                 "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
-                "bg-foreground text-background hover:opacity-90 disabled:opacity-60"
+                "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
               )}
             >
-              {busy === "export:xlsx" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
-              Excel
+              {busy === "export:snapshot:xlsx" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="w-4 h-4" />
+              )}
+              Snapshot Excel
             </button>
             <button
-              onClick={() => handleExport("json")}
+              onClick={() => handleExport("json", placeIds, "snapshot")}
               disabled={busy !== null || placeIds.length === 0}
               className={cn(
                 "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
-                "bg-foreground text-background hover:opacity-90 disabled:opacity-60"
+                "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
               )}
             >
-              {busy === "export:json" ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileJson className="w-4 h-4" />}
-              JSON
+              {busy === "export:snapshot:json" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileJson className="w-4 h-4" />
+              )}
+              Snapshot JSON
+            </button>
+            <button
+              onClick={() => handleVisualExport("png", placeIds, "snapshot")}
+              disabled={busy !== null || placeIds.length === 0}
+              className={cn(
+                "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
+                "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
+              )}
+            >
+              {busy === "visual:snapshot:png" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              Snapshot PNG
+            </button>
+            <button
+              onClick={() => handleVisualExport("pdf", placeIds, "snapshot")}
+              disabled={busy !== null || placeIds.length === 0}
+              className={cn(
+                "inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
+                "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
+              )}
+            >
+              {busy === "visual:snapshot:pdf" ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileText className="w-4 h-4" />
+              )}
+              Snapshot PDF
             </button>
           </div>
 
           {exportJobId ? (
-            <div className="text-xs text-foreground/70 dark:text-foreground/50">
-              Export: <span className="font-mono">{exportJobId}</span> ({exportStatus})
+            <div className="text-xs text-foreground/50">
+              Export: <span className="font-mono">{exportJobId}</span> (
+              {exportStatus})
               {exportStatus === "completed" ? (
                 <a
                   className="ml-2 text-primary hover:underline font-bold"
                   href={`/api/exports/${exportJobId}?download=true`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  download
+                >
+                  indir
+                </a>
+              ) : null}
+            </div>
+          ) : null}
+
+          {visualExportJobId ? (
+            <div className="text-xs text-foreground/50">
+              Harita Export:{" "}
+              <span className="font-mono">{visualExportJobId}</span> (
+              {visualExportStatus})
+              {visualExportStatus === "completed" ? (
+                <a
+                  className="ml-2 text-primary hover:underline font-bold"
+                  href={`/api/visual-exports/${visualExportJobId}?download=true`}
                   target="_blank"
                   rel="noopener noreferrer"
                   download
@@ -789,9 +973,12 @@ export default function LeadsPage() {
         <div
           className={cn(
             "rounded-xl px-4 py-3 text-xs flex items-center justify-between gap-3",
-            unlockNotice.kind === "error" && "border border-red-500/20 bg-red-500/10 text-red-100",
-            unlockNotice.kind === "success" && "border border-emerald-500/20 bg-emerald-500/10 text-emerald-100",
-            unlockNotice.kind === "info" && "border border-blue-400/20 bg-blue-500/10 text-blue-100"
+            unlockNotice.kind === "error" &&
+              "border border-red-500/20 bg-red-500/10 text-red-100",
+            unlockNotice.kind === "success" &&
+              "border border-emerald-500/20 bg-emerald-500/10 text-emerald-100",
+            unlockNotice.kind === "info" &&
+              "border border-blue-400/20 bg-blue-500/10 text-blue-100",
           )}
         >
           <div className="flex items-center gap-2">
@@ -809,14 +996,18 @@ export default function LeadsPage() {
               {unlockJobId ? (
                 <span className="text-[11px] opacity-80">
                   Durum: {unlockPhase} • %{unlockProgressPercent}
-                  {unlockLastUpdateSec !== null ? ` • Son güncelleme ${unlockLastUpdateSec} sn önce` : ""}
+                  {unlockLastUpdateSec !== null
+                    ? ` • Son güncelleme ${unlockLastUpdateSec} sn önce`
+                    : ""}
                   {` • ${formatEtaLabel(unlockEtaSec)}`}
                 </span>
               ) : null}
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {unlockNotice.jobId ? <span className="font-mono opacity-80">{unlockNotice.jobId}</span> : null}
+            {unlockNotice.jobId ? (
+              <span className="font-mono opacity-80">{unlockNotice.jobId}</span>
+            ) : null}
             {unlockNotice.kind === "error" ? (
               <button
                 onClick={() => setUnlockNotice(null)}
@@ -832,15 +1023,102 @@ export default function LeadsPage() {
       ) : null}
 
       <div className="space-y-6">
+        <div className="bg-black/20 border border-border/10 rounded-2xl p-5 backdrop-blur-md shadow-sm">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                <Mail className="w-4 h-4 text-primary" />
+                Unlocked Inventory
+              </div>
+              <p className="mt-2 text-sm text-foreground/60">
+                Bu alan sadece kilidi acilmis lead'leri gosterir. Snapshot
+                sonuclari gecmis arama alaninda ayrica kalir.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() =>
+                  handleExport("csv", inventoryPlaceIds, "inventory")
+                }
+                disabled={busy !== null || inventoryPlaceIds.length === 0}
+                className="inline-flex items-center gap-2 rounded-xl bg-foreground px-4 py-2 text-sm font-bold text-background transition-all hover:opacity-90 disabled:opacity-60"
+              >
+                {busy === "export:inventory:csv" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                Inventory CSV
+              </button>
+              <button
+                onClick={() =>
+                  handleExport("xlsx", inventoryPlaceIds, "inventory")
+                }
+                disabled={busy !== null || inventoryPlaceIds.length === 0}
+                className="inline-flex items-center gap-2 rounded-xl bg-foreground px-4 py-2 text-sm font-bold text-background transition-all hover:opacity-90 disabled:opacity-60"
+              >
+                {busy === "export:inventory:xlsx" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4" />
+                )}
+                Inventory Excel
+              </button>
+              <button
+                onClick={() =>
+                  handleVisualExport("pdf", inventoryPlaceIds, "inventory")
+                }
+                disabled={busy !== null || inventoryPlaceIds.length === 0}
+                className="inline-flex items-center gap-2 rounded-xl bg-white/5 px-4 py-2 text-sm font-bold text-foreground transition-all hover:bg-white/10 disabled:opacity-60"
+              >
+                {busy === "visual:inventory:pdf" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileText className="w-4 h-4" />
+                )}
+                Inventory PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {inventoryPreview.length > 0 ? (
+              inventoryPreview.map((lead) => (
+                <div
+                  key={lead.place_id}
+                  className="rounded-2xl border border-border/10 bg-white/5 p-4"
+                >
+                  <div className="line-clamp-1 text-sm font-black text-foreground">
+                    {lead.name}
+                  </div>
+                  <div className="mt-1 line-clamp-2 text-xs text-foreground/45">
+                    {lead.formatted_address || "-"}
+                  </div>
+                  <div className="mt-3 text-xs text-foreground/65">
+                    <LeadEmailCell place={lead} reducedMotion={false} />
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="md:col-span-2 xl:col-span-4 rounded-2xl border border-border/10 bg-white/5 px-4 py-6 text-sm text-foreground/45">
+                Henuz unlocked inventory kaydi yok.
+              </div>
+            )}
+          </div>
+        </div>
+
         {/* Left: Search History */}
-        <div className="bg-white dark:bg-black/20 border border-border/40 dark:border-border/10 rounded-2xl p-5 backdrop-blur-md shadow-sm">
+        <div className="bg-black/20 border border-border/10 rounded-2xl p-5 backdrop-blur-md shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-bold text-foreground">
               <Search className="w-4 h-4 text-primary" />
               Gecmis Aramalar
             </div>
-            <div className="text-xs text-foreground/70 dark:text-foreground/50 font-mono">
-              {historyLoading ? "yukleniyor" : `${history.length} kayit`}
+            <div className="text-xs text-foreground/50 font-mono">
+              {historyLoading
+                ? "yukleniyor"
+                : `${history.length} / ${historyTotal} kayit`}
             </div>
           </div>
 
@@ -849,53 +1127,97 @@ export default function LeadsPage() {
               value={historyFilter}
               onChange={(e) => setHistoryFilter(e.target.value)}
               placeholder="Ara: sehir veya kelime..."
-              className="w-full h-10 rounded-xl bg-white dark:bg-black/30 border border-border/40 dark:border-border/10 px-3 text-sm text-foreground/80 placeholder:text-foreground/60 dark:placeholder:text-foreground/40 outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
+              className="w-full h-10 rounded-xl bg-black/30 border border-border/10 px-3 text-sm text-foreground/80 placeholder:text-foreground/40 outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
             />
           </div>
 
-          <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+          <div className="mt-4 overflow-hidden rounded-2xl border border-border/10 bg-black/25">
             {historyLoading ? (
-              <div className="text-sm text-foreground/60 dark:text-foreground/40">Yukleniyor...</div>
+              <div className="px-4 py-6 text-sm text-foreground/40">
+                Yukleniyor...
+              </div>
             ) : filteredHistory.length === 0 ? (
-              <div className="text-sm text-foreground/60 dark:text-foreground/40">Kayit yok.</div>
+              <div className="px-4 py-6 text-sm text-foreground/40">
+                Kayit yok.
+              </div>
             ) : (
-              filteredHistory.map((h: any) => (
-                <button
-                  key={h.id}
-                  onClick={() => loadHistoryResults(h.id)}
-                  className={cn(
-                    "shrink-0 min-w-[260px] text-left rounded-2xl border transition-all p-4 shadow-sm",
-                    selectedHistoryId === h.id
-                      ? "bg-primary/5 border-primary/30 ring-1 ring-primary/20"
-                      : "bg-white dark:bg-white/5 border-border/40 dark:border-border/10 hover:bg-gray-50 dark:hover:bg-white/10 hover:border-border/60 dark:hover:border-border/20"
-                  )}
-                  title="Cache'den acilir, kredi dusmez."
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-black text-foreground line-clamp-1">{h.keyword}</div>
-                      <div className="mt-1 text-[11px] text-foreground/45 line-clamp-1">{h.city}</div>
-                    </div>
-                    <div className="shrink-0 text-[11px] text-foreground/60 font-mono">
-                      {typeof h.resultCount === "number" ? `${h.resultCount}` : "—"}
-                    </div>
-                  </div>
-                  <div className="mt-3 text-[11px] text-foreground/35 font-mono">
-                    {h.createdAt ? new Date(h.createdAt).toLocaleString() : ""}
-                  </div>
-                </button>
-              ))
+              <>
+                <div className="hidden grid-cols-[minmax(0,1.5fr)_90px_180px] gap-3 border-b border-border/10 px-4 py-3 text-[11px] font-black uppercase tracking-[0.18em] text-foreground/45 md:grid">
+                  <span>Arama</span>
+                  <span>Sonuc</span>
+                  <span>Tarih</span>
+                </div>
+
+                <div className="divide-y divide-border/10">
+                  {filteredHistory.map((h: SearchHistoryItem) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => loadHistoryResults(h.id)}
+                      aria-pressed={selectedHistoryId === h.id}
+                      className={cn(
+                        "grid w-full gap-2 px-4 py-4 text-left transition-all md:grid-cols-[minmax(0,1.5fr)_90px_180px] md:items-center md:gap-3",
+                        selectedHistoryId === h.id
+                          ? "bg-primary/8 ring-1 ring-inset ring-primary/25"
+                          : "hover:bg-white/5",
+                      )}
+                      title="Cache'den acilir, kredi dusmez."
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-black uppercase tracking-[0.18em] text-foreground/40 md:hidden">
+                          Arama
+                        </div>
+                        <div className="truncate text-sm font-black text-foreground">
+                          {h.keyword}
+                        </div>
+                        <div className="mt-1 truncate text-sm text-foreground/60">
+                          {h.city}
+                        </div>
+                      </div>
+                      <div className="text-sm font-mono text-foreground/75">
+                        {typeof h.resultCount === "number"
+                          ? `${h.resultCount}`
+                          : "—"}
+                      </div>
+                      <div className="text-sm text-foreground/55">
+                        {h.createdAt
+                          ? new Date(h.createdAt).toLocaleString()
+                          : "-"}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
           </div>
+
+          {historyHasMore ? (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                onClick={handleLoadMoreHistory}
+                disabled={historyLoadingMore}
+                className="rounded-xl border border-border/10 bg-white/5 px-4 py-2 text-xs font-bold text-foreground transition-all hover:bg-white/10 disabled:opacity-60"
+              >
+                {historyLoadingMore
+                  ? "Yukleniyor..."
+                  : "Daha fazla gecmis yukle"}
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {/* Right: Heatmap + Results from selected history */}
         <div className="space-y-6">
-          <div className="bg-white dark:bg-black/20 border border-border/40 dark:border-border/10 rounded-2xl p-5 backdrop-blur-md shadow-sm">
+          <div className="bg-black/20 border border-border/10 rounded-2xl p-5 backdrop-blur-md shadow-sm">
             <div className="flex items-center justify-between gap-3">
-              <div className="text-sm font-bold text-foreground">Is Haritasi (Heatmap)</div>
-              <div className="text-xs text-foreground/70 dark:text-foreground/50 font-mono">
-                {selectedQuery ? `${selectedQuery.keyword} • ${selectedQuery.city}` : "—"}
+              <div className="text-sm font-bold text-foreground">
+                Is Haritasi (Heatmap)
+              </div>
+              <div className="text-xs text-foreground/50 font-mono">
+                {selectedQuery
+                  ? `${selectedQuery.keyword} • ${selectedQuery.city}`
+                  : "—"}
               </div>
             </div>
 
@@ -907,15 +1229,16 @@ export default function LeadsPage() {
 
             <div className="mt-4">
               {historyResultsBodyState === "loading" ? (
-                <div className="h-[420px] rounded-2xl border border-border/40 dark:border-border/10 bg-gray-50 dark:bg-black/30 flex items-center justify-center">
+                <div className="h-[420px] rounded-2xl border border-border/10 bg-black/30 flex items-center justify-center">
                   <Loader2 className="w-6 h-6 animate-spin text-foreground/60" />
                 </div>
               ) : historyResultsBodyState === "error" ? (
                 <div className="h-[420px] rounded-2xl border border-red-500/20 bg-red-500/10 flex items-center justify-center text-sm text-red-200 px-4 text-center">
                   {historyResultsError || "Arama sonucu yuklenemedi."}
                 </div>
-              ) : historyResultsBodyState === "no_selection" || historyResultsBodyState === "empty" ? (
-                <div className="h-[420px] rounded-2xl border border-border/40 dark:border-border/10 bg-gray-50 dark:bg-black/30 flex items-center justify-center text-sm text-foreground/70 dark:text-foreground/50">
+              ) : historyResultsBodyState === "no_selection" ||
+                historyResultsBodyState === "empty" ? (
+                <div className="h-[420px] rounded-2xl border border-border/10 bg-black/30 flex items-center justify-center text-sm text-foreground/50">
                   {historyResultsEmptyMessage}
                 </div>
               ) : (
@@ -924,14 +1247,14 @@ export default function LeadsPage() {
                 </div>
               )}
             </div>
-
-
           </div>
 
-          <div className="bg-white dark:bg-black/20 border border-border/40 dark:border-border/10 rounded-2xl backdrop-blur-md shadow-sm overflow-hidden">
-            <div className="p-4 bg-gray-50 dark:bg-white/5 flex items-center justify-between gap-3 border-b border-border/30 dark:border-border/5">
-              <div className="text-sm font-bold text-foreground">Arama Sonuclari</div>
-              <div className="text-xs text-foreground/70 dark:text-foreground/50 font-mono">
+          <div className="bg-black/20 border border-border/10 rounded-2xl backdrop-blur-md shadow-sm overflow-hidden">
+            <div className="p-4 bg-white/5 flex items-center justify-between gap-3 border-b border-border/5">
+              <div className="text-sm font-bold text-foreground">
+                Arama Snapshot Sonuclari
+              </div>
+              <div className="text-xs text-foreground/50 font-mono">
                 {historyResultsCountLabel}
               </div>
             </div>
@@ -940,22 +1263,32 @@ export default function LeadsPage() {
               {historyResultsBodyState === "loading" ? (
                 <LeadSkeletonList count={4} />
               ) : historyResultsBodyState === "error" ? (
-                <div className="p-6 text-sm text-red-200">{historyResultsError || "Arama sonucu yuklenemedi."}</div>
-              ) : historyResultsBodyState === "no_selection" || historyResultsBodyState === "empty" ? (
-                <div className="p-6 text-sm text-foreground/60 dark:text-foreground/40">{historyResultsEmptyMessage}</div>
+                <div className="p-6 text-sm text-red-200">
+                  {historyResultsError || "Arama sonucu yuklenemedi."}
+                </div>
+              ) : historyResultsBodyState === "no_selection" ||
+                historyResultsBodyState === "empty" ? (
+                <div className="p-6 text-sm text-foreground/40">
+                  {historyResultsEmptyMessage}
+                </div>
               ) : (
                 historyResults.map((p) => (
                   <div
                     key={p.place_id}
                     className={cn(
-                      "p-4 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors",
-                      highlightedPlaceIds.includes(p.place_id) && "bg-emerald-500/10 dark:bg-emerald-500/20 ring-1 ring-emerald-400/30"
+                      "p-4 hover:bg-white/5 transition-colors",
+                      highlightedPlaceIds.includes(p.place_id) &&
+                        "bg-emerald-500/20 ring-1 ring-emerald-400/30",
                     )}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-sm font-black text-foreground line-clamp-1">{p.name}</div>
-                        <div className="mt-1 text-[11px] text-foreground/60 dark:text-foreground/40 line-clamp-1">{p.formatted_address || "—"}</div>
+                        <div className="text-sm font-black text-foreground line-clamp-1">
+                          {p.name}
+                        </div>
+                        <div className="mt-1 text-[11px] text-foreground/40 line-clamp-1">
+                          {p.formatted_address || "—"}
+                        </div>
                         <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-foreground/60">
                           <span className="inline-flex items-center gap-1.5">
                             <Phone className="w-3 h-3 text-primary" />
@@ -978,9 +1311,12 @@ export default function LeadsPage() {
                           </span>
                         </div>
                         <div className="mt-2 text-xs text-foreground/60">
-                          <LeadEmailCell place={p} reducedMotion={reducedWaitMotion} />
+                          <LeadEmailCell
+                            place={p}
+                            reducedMotion={reducedWaitMotion}
+                          />
                         </div>
-                        <div className="mt-2 text-[11px] text-foreground/50 dark:text-foreground/30 font-mono">
+                        <div className="mt-2 text-[11px] text-foreground/30 font-mono">
                           {p.scrapeStatus ? `scrape: ${p.scrapeStatus}` : ""}
                         </div>
                       </div>
@@ -988,16 +1324,26 @@ export default function LeadsPage() {
                       <div className="shrink-0 flex items-center gap-2">
                         <button
                           onClick={() => handleUnlock(p.place_id)}
-                          disabled={busy !== null || Boolean(p.emailUnlocked) || Boolean(unlockJobId)}
+                          disabled={
+                            busy !== null ||
+                            Boolean(p.emailUnlocked) ||
+                            Boolean(unlockJobId)
+                          }
                           className={cn(
                             "px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all",
                             p.emailUnlocked
                               ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 cursor-default"
-                              : "bg-primary text-foreground hover:bg-primary/90 disabled:opacity-60"
+                              : "bg-primary text-foreground hover:bg-primary/90 disabled:opacity-60",
                           )}
                           title={p.emailUnlocked ? "Acik" : "3 kredi"}
                         >
-                          {p.emailUnlocked ? "Acik" : unlockJobPlaceIds.includes(p.place_id) ? "Isleniyor" : unlockJobId ? "Sirada" : "Mail Ac"}
+                          {p.emailUnlocked
+                            ? "Acik"
+                            : unlockJobPlaceIds.includes(p.place_id)
+                              ? "Isleniyor"
+                              : unlockJobId
+                                ? "Sirada"
+                                : "Mail Ac"}
                         </button>
                       </div>
                     </div>
@@ -1006,7 +1352,6 @@ export default function LeadsPage() {
               )}
             </div>
           </div>
-
         </div>
       </div>
     </div>
@@ -1018,16 +1363,16 @@ function LeadSkeletonRow() {
     <div className="p-4 animate-pulse">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-3">
-          <div className="h-4 w-2/5 rounded-lg bg-white dark:bg-white/10" />
-          <div className="h-3 w-3/5 rounded-lg bg-white dark:bg-white/5" />
+          <div className="h-4 w-2/5 rounded-lg bg-white/10" />
+          <div className="h-3 w-3/5 rounded-lg bg-white/5" />
           <div className="flex items-center gap-3">
-            <div className="h-3 w-24 rounded-lg bg-white dark:bg-white/5" />
-            <div className="h-3 w-32 rounded-lg bg-white dark:bg-white/5" />
+            <div className="h-3 w-24 rounded-lg bg-white/5" />
+            <div className="h-3 w-32 rounded-lg bg-white/5" />
           </div>
           <div className="h-3 w-28 rounded-lg bg-foreground/8" />
         </div>
         <div className="shrink-0">
-          <div className="h-7 w-16 rounded-lg bg-white dark:bg-white/10" />
+          <div className="h-7 w-16 rounded-lg bg-white/10" />
         </div>
       </div>
     </div>
@@ -1044,12 +1389,22 @@ function LeadSkeletonList({ count = 6 }: { count?: number }) {
   );
 }
 
-function LeadEmailCell({ place, reducedMotion = false }: { place: PlaceResult; reducedMotion?: boolean }) {
+function LeadEmailCell({
+  place,
+  reducedMotion = false,
+}: {
+  place: PlaceResult;
+  reducedMotion?: boolean;
+}) {
   if (!place.emailUnlocked) {
     if (place.maskedEmails && place.maskedEmails.length > 0) {
-      return <span className="text-foreground/60 blur-[1px]">{place.maskedEmails[0]}</span>;
+      return (
+        <span className="text-foreground/60 blur-[1px]">
+          {place.maskedEmails[0]}
+        </span>
+      );
     }
-    return <span className="text-foreground/60 dark:text-foreground/40 italic">kilitli</span>;
+    return <span className="text-foreground/40 italic">kilitli</span>;
   }
 
   const emails = place.emails || [];
@@ -1069,8 +1424,22 @@ function LeadEmailCell({ place, reducedMotion = false }: { place: PlaceResult; r
       />
     );
   }
-  if (state === "queued") return <span className="text-foreground/70 dark:text-foreground/50">Sirada / Kuyrukta</span>;
-  if (state === "failed") return <span className="text-amber-300" title={place.scrapeFailureCode || ""}>{resolveFailureLabel(place.scrapeFailureCode)}</span>;
-  if (state === "skipped") return <span className="text-foreground/45" title={place.scrapeFailureCode || ""}>{resolveFailureLabel(place.scrapeFailureCode)}</span>;
-  return <span className="text-foreground/60 dark:text-foreground/40">Bulunamadi</span>;
+  if (state === "queued")
+    return <span className="text-foreground/50">Sirada / Kuyrukta</span>;
+  if (state === "failed")
+    return (
+      <span className="text-amber-300" title={place.scrapeFailureCode || ""}>
+        {resolveFailureLabel(place.scrapeFailureCode)}
+      </span>
+    );
+  if (state === "skipped")
+    return (
+      <span
+        className="text-foreground/45"
+        title={place.scrapeFailureCode || ""}
+      >
+        {resolveFailureLabel(place.scrapeFailureCode)}
+      </span>
+    );
+  return <span className="text-foreground/40">Bulunamadi</span>;
 }

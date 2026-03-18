@@ -16,14 +16,6 @@ export const ADMIN_DEFAULT_CREDITS_BY_TIER: Record<AdminSubscriptionTier, number
   BUSINESS: 7500,
 };
 
-export const ADMIN_USER_ROLES = ["USER", "SUPER_ADMIN"] as const;
-
-export type AdminUserRoleOption = (typeof ADMIN_USER_ROLES)[number];
-
 export function isAdminSubscriptionTier(value: unknown): value is AdminSubscriptionTier {
   return typeof value === "string" && ADMIN_SUBSCRIPTION_TIERS.includes(value as AdminSubscriptionTier);
-}
-
-export function isAdminUserRoleOption(value: unknown): value is AdminUserRoleOption {
-  return typeof value === "string" && ADMIN_USER_ROLES.includes(value as AdminUserRoleOption);
 }

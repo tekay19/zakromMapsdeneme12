@@ -103,7 +103,7 @@ Amaclari:
 
 ## 5. Role ve Tenant Notlari
 
-- `UserRole`: `USER`, `SUPPORT`, `ADMIN`, `SUPER_ADMIN`
+- `UserRole`: `USER`, `SUPER_ADMIN`
 - Public API icin role-separated prisma kullanimi desteklenir.
 - Ortam degiskenleriyle role separation gevsek veya strict modda calisabilir.
 

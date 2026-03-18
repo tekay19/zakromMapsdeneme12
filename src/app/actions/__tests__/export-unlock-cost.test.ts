@@ -52,13 +52,13 @@ describe("Export Is Free But Email Unlock Is Charged", () => {
     (assertWorkerOnline as any).mockResolvedValue(undefined);
   });
 
-  it("should charge only unlockCost when includeEmails=true", async () => {
+  it("should charge export rows plus unlockCost when includeEmails=true", async () => {
     (prisma.user.findUnique as any).mockResolvedValue({
       id: "u1",
       subscriptionTier: "PRO",
       credits: 100,
     });
-    // 2 locked leads => 2 * 5 = 10 credits (UNLOCK_CONTACT = 5)
+    // 2 rows export => 2 credits, 2 locked leads => 2 * 15 = 30 credits
     (prisma.lead.findMany as any).mockResolvedValue([{ id: "l1" }, { id: "l2" }]);
 
     const res = await startExport({ placeIds: ["g1", "g2"], format: "csv", includeEmails: true });
@@ -66,10 +66,10 @@ describe("Export Is Free But Email Unlock Is Charged", () => {
     expect(addExportJob).toHaveBeenCalled();
 
     const tx = (prisma.creditTransaction.create as any).mock.calls[0][0].data;
-    expect(tx.amount).toBe(-10);
+    expect(tx.amount).toBe(-32);
     expect(tx.type).toBe("EXPORT");
-    expect(tx.metadata.unlockCost).toBe(10);
-    expect(tx.metadata.exportCost).toBe(0);
+    expect(tx.metadata.unlockCost).toBe(30);
+    expect(tx.metadata.exportCost).toBe(2);
   });
 
   it("should fail fast when worker is offline", async () => {

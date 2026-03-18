@@ -14,8 +14,9 @@ async function createSuperUser() {
         update: {
             passwordHash: hashedPassword,
             emailVerified: new Date(),
-            subscriptionTier: "AGENCY", // Assuming AGENCY is a high tier
-            credits: 1000000000, // Effectively unlimited
+            subscriptionTier: "BUSINESS",
+            credits: 1000000000,
+            role: "SUPER_ADMIN",
             twoFactorEnabled: false,
             twoFactorEmailEnabled: false,
             twoFactorTotpEnabled: false,
@@ -26,8 +27,9 @@ async function createSuperUser() {
             name: "Super Admin",
             passwordHash: hashedPassword,
             emailVerified: new Date(),
-            subscriptionTier: "AGENCY",
+            subscriptionTier: "BUSINESS",
             credits: 1000000000,
+            role: "SUPER_ADMIN",
             twoFactorEnabled: false,
             twoFactorEmailEnabled: false,
             twoFactorTotpEnabled: false

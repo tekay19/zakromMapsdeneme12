@@ -17,6 +17,7 @@ export async function getLeads(limit: number = 100): Promise<PlaceResult[]> {
             tx.lead.findMany({
                 where: {
                     userId,
+                    emailUnlocked: true,
                 },
                 select: {
                     emailUnlocked: true,

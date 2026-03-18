@@ -102,7 +102,7 @@ describe("unlockEmails duplicate charge race (deterministic concurrency)", () =>
       .mockReturnValue("job-race-x");
 
     dbState = {
-      credits: 3,
+      credits: 15,
       debitTransactions: [],
       leadsUpdated: 0,
       findUniqueCalls: 0,
@@ -178,13 +178,13 @@ describe("unlockEmails duplicate charge race (deterministic concurrency)", () =>
     expect(debitBarrier.arrived).toBe(2);
     expect(successes).toHaveLength(1);
     expect(failures).toHaveLength(1);
-    expect(successes[0].cost).toBe(3);
+    expect(successes[0].cost).toBe(15);
     expect(failures[0].error).toMatch(/Yetersiz bakiye/i);
 
     expect(dbState.debitTransactions).toHaveLength(1);
     expect(dbState.debitTransactions[0]).toMatchObject({
       userId: "user-1",
-      amount: -3,
+      amount: -15,
       type: "EMAIL_UNLOCK",
     });
     expect(dbState.credits).toBe(0);
@@ -211,4 +211,3 @@ describe("unlockEmails duplicate charge race (deterministic concurrency)", () =>
     expect(txMock.creditTransaction.create).not.toHaveBeenCalled();
   });
 });
-

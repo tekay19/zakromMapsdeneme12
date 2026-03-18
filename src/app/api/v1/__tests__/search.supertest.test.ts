@@ -130,7 +130,7 @@ jest.mock("@/lib/auth/audit", () => ({
 jest.mock("@/lib/billing/search-metering", () => ({
   shouldChargeCacheHit: jest.fn(async () => false),
   buildCreditMetadata: jest.fn((x: any) => x),
-  METERING_CONFIG: { CACHE_HIT_COST: 1 },
+  METERING_CONFIG: { CACHE_HIT_COST: 25 },
 }));
 
 import { POST } from "../search/route";

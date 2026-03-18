@@ -146,6 +146,8 @@ const worker = new Worker("enrichment-jobs", async (job: Job) => {
             scraped = await scrapeAndPersistPlace({
                 placeId,
                 website: effectiveWebsite,
+                placeName: place.name,
+                placeAddress: place.address,
                 scraper,
             });
         }
@@ -253,7 +255,9 @@ const worker = new Worker("enrichment-jobs", async (job: Job) => {
     maxStalledCount: 2,
 });
 
-const REFUND_COST_PER_PLACE = 5;
+import { getCreditCost } from "@/lib/constants/pricing";
+
+const REFUND_COST_PER_PLACE = getCreditCost("UNLOCK_CONTACT");
 
 async function processSingleRefund(jobId: string, placeId: string) {
     const issued = await issueTargetRefund(jobId, placeId);

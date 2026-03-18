@@ -1,18 +1,27 @@
 import { requireAdmin, adminErrorResponse } from "@/lib/auth/admin-guard";
-import { prisma } from "@/lib/prisma";
 import { logAuditEvent } from "@/lib/auth/audit";
+import { isPrivilegedManagedRole } from "@/lib/admin/access";
+import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
+import { prisma } from "@/lib/prisma";
+import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
 
-// POST /api/admin/users/[id]/ban — Ban a user
 export async function POST(
     request: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const admin = await requireAdmin();
+        const admin = await requireAdmin("manage_user_status");
         const { id: targetUserId } = await params;
 
-        const body = await request.json();
+        const body = await readOptionalAdminJsonBody(request);
         const { reason } = body;
+
+        await requireAdminStepUp({
+            adminUserId: admin.userId,
+            action: "user_ban",
+            payload: extractAdminStepUpPayload(body),
+            request,
+        });
 
         if (!reason || typeof reason !== "string" || reason.trim().length < 3) {
             return Response.json({ error: "Ban sebebi belirtmelisiniz (min 3 karakter)." }, { status: 400 });
@@ -24,27 +33,21 @@ export async function POST(
         });
 
         if (!targetUser) {
-            return Response.json({ error: "Kullanıcı bulunamadı." }, { status: 404 });
+            return Response.json({ error: "Kullanici bulunamadi." }, { status: 404 });
         }
 
-        // Can't ban other SUPER_ADMINs
-        if (targetUser.role === "SUPER_ADMIN") {
-            return Response.json(
-                { error: "SUPER_ADMIN kullanıcıları yasaklayamazsınız." },
-                { status: 403 }
-            );
+        if (isPrivilegedManagedRole(targetUser.role)) {
+            return Response.json({ error: "Super Admin kullanicilarini yasaklayamazsiniz." }, { status: 403 });
         }
 
-        // Can't ban yourself
         if (targetUser.id === admin.userId) {
-            return Response.json({ error: "Kendinizi yasaklayamazsınız." }, { status: 400 });
+            return Response.json({ error: "Kendinizi yasaklayamazsiniz." }, { status: 400 });
         }
 
         if (targetUser.banned) {
-            return Response.json({ error: "Bu kullanıcı zaten yasaklanmış." }, { status: 400 });
+            return Response.json({ error: "Bu kullanici zaten yasaklanmis." }, { status: 400 });
         }
 
-        // Ban user + revoke all active API keys + invalidate sessions
         await prisma.$transaction([
             prisma.user.update({
                 where: { id: targetUserId },
@@ -53,7 +56,6 @@ export async function POST(
                     bannedAt: new Date(),
                     bannedReason: reason.trim(),
                     bannedBy: admin.userId,
-                    jwtValidFrom: new Date(), // Immediately invalidate all active sessions
                 },
             }),
             prisma.apiKey.updateMany({
@@ -61,6 +63,7 @@ export async function POST(
                 data: { revokedAt: new Date() },
             }),
         ]);
+        await invalidateUserSessions(targetUserId, { rotateSessionNonce: true });
 
         void logAuditEvent({
             userId: admin.userId,
@@ -78,14 +81,21 @@ export async function POST(
     }
 }
 
-// DELETE /api/admin/users/[id]/ban — Unban a user
 export async function DELETE(
     request: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const admin = await requireAdmin();
+        const admin = await requireAdmin("manage_user_status");
         const { id: targetUserId } = await params;
+        const body = await readOptionalAdminJsonBody(request);
+
+        await requireAdminStepUp({
+            adminUserId: admin.userId,
+            action: "user_ban",
+            payload: extractAdminStepUpPayload(body),
+            request,
+        });
 
         const targetUser = await prisma.user.findUnique({
             where: { id: targetUserId },
@@ -93,11 +103,15 @@ export async function DELETE(
         });
 
         if (!targetUser) {
-            return Response.json({ error: "Kullanıcı bulunamadı." }, { status: 404 });
+            return Response.json({ error: "Kullanici bulunamadi." }, { status: 404 });
+        }
+
+        if (targetUser.id === admin.userId) {
+            return Response.json({ error: "Kendinizi unban edemezsiniz." }, { status: 400 });
         }
 
         if (!targetUser.banned) {
-            return Response.json({ error: "Bu kullanıcı zaten aktif." }, { status: 400 });
+            return Response.json({ error: "Bu kullanici zaten aktif." }, { status: 400 });
         }
 
         await prisma.user.update({

@@ -10,9 +10,8 @@ import { getRequestMeta } from "@/lib/auth/request-meta";
 import { redis } from "@/lib/redis";
 import { assertWorkerOnline } from "@/lib/queue/worker-health";
 import { withTenantTransaction } from "@/lib/db/tenant-context";
+import { getCreditCost, getUnlockContactCreditCost } from "@/lib/constants/pricing";
 import { normalizeWebsiteForReuse, readWarmWebsitePayload } from "@/lib/worker/scrape-place";
-
-const EMAIL_UNLOCK_COST_PER_PLACE = 5; // pricing.ts UNLOCK_CONTACT ile senkron
 const STALE_INFLIGHT_RETRY_MINUTES = Math.max(
   5,
   Number(process.env.ENRICHMENT_STALE_RETRY_MINUTES || 12)
@@ -188,7 +187,7 @@ export async function unlockEmails(placeIds: string[]): Promise<UnlockEmailsResp
       freeUnlocks.push(lead);
     }
 
-    const cost = paidUnlocks.length * EMAIL_UNLOCK_COST_PER_PLACE;
+    const cost = getUnlockContactCreditCost(paidUnlocks.length);
 
     if (cost > 0 && user.credits < cost) {
       return {
@@ -220,7 +219,7 @@ export async function unlockEmails(placeIds: string[]): Promise<UnlockEmailsResp
             metadata: {
               count: toUnlock.length,
               placeIds: uniqueIds,
-              costPerPlace: EMAIL_UNLOCK_COST_PER_PLACE,
+              costPerPlace: getCreditCost("UNLOCK_CONTACT"),
               freeUnlockCount: freeUnlocks.length,
               paidUnlockCount: paidUnlocks.length,
             },
@@ -265,7 +264,22 @@ export async function unlockEmails(placeIds: string[]): Promise<UnlockEmailsResp
       );
     } catch (error) {
       await setEnrichmentFailed(jobId, (error as any)?.message || "Enrichment kuyruğa alınamadı.").catch(() => { });
-      return { ok: false, unlocked: toUnlock.length, cost, jobId, enqueued: 0, skippedFree: freeUnlocks.length, error: "E-posta işleme kuyruğa eklenemedi." };
+      // Refund credits since enrichment jobs could not be queued
+      if (cost > 0) {
+        await withTenantTransaction(userId, async (tx: any) => {
+          await tx.user.update({ where: { id: userId }, data: { credits: { increment: cost } } });
+          await tx.creditTransaction.create({
+            data: {
+              userId,
+              amount: cost,
+              type: "EMAIL_UNLOCK_REFUND",
+              description: `Kuyruğa eklenemedi — ${paidUnlocks.length} site için iade`,
+              metadata: { jobId, reason: "queue_failure", refundedPlaces: paidUnlocks.length },
+            },
+          });
+        }).catch(() => { });
+      }
+      return { ok: false, unlocked: toUnlock.length, cost: 0, jobId, enqueued: 0, skippedFree: freeUnlocks.length, error: "E-posta işleme kuyruğa eklenemedi." };
     }
 
     if (enrichmentTargets.length === 0) {

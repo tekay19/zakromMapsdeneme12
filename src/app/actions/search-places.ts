@@ -12,7 +12,7 @@ import { createHash } from "crypto";
 import { addSearchJob } from "@/lib/queue/search-queue";
 import { assertWorkerOnline } from "@/lib/queue/worker-health";
 import { maskEmail } from "@/lib/masking";
-import { CREDIT_COSTS, CREDIT_COSTS_BY_TIER } from "@/lib/constants/pricing";
+import { getSearchCreditCost, getSearchPageCreditCost } from "@/lib/constants/pricing";
 
 import { ECONOMICS, getGuardrailState, calculatePlanSpendCeiling } from "@/lib/billing/economics";
 import { shouldChargeCacheHit, buildCreditMetadata, METERING_CONFIG } from "@/lib/billing/search-metering";
@@ -24,7 +24,6 @@ import { filterPlacesByLocation } from "@/lib/search/city-filter";
 import { withTenantTransaction } from "@/lib/db/tenant-context";
 import {
     estimateDeepSearchCredits,
-    estimateDeepSearchUsageCharge,
     resolveDeepDiscoveryProfile,
 } from "@/lib/search/deep-discovery-config";
 import { adaptDeepPrefillBudget } from "@/lib/search/prefill-policy";
@@ -64,14 +63,30 @@ const DEEP_INDEX_READ_ENABLED = process.env.DEEP_INDEX_READ_ENABLED !== "false";
 const DEEP_PREFILL_ADAPTIVE_ENABLED = process.env.DEEP_PREFILL_ADAPTIVE_ENABLED !== "false";
 
 const SearchSchema = z.object({
-    city: z.string().trim().min(2, "Şehir adı en az 2 karakter olmalıdır.").max(50, "Şehir adı çok uzun."),
+    city: z.string().trim().min(2, "Şehir adı en az 2 karakter olmalıdır.").max(160, "Şehir adı çok uzun."),
     keyword: z.string().trim().min(2, "Anahtar kelime en az 2 karakter olmalıdır.").max(50, "Anahtar kelime çok uzun."),
     deepSearch: z.boolean().optional().default(false),
 });
 
+function createInsufficientCreditsError(requiredCredits: number) {
+    const error = new Error(`Yetersiz bakiye. Bu islem icin en az ${requiredCredits} kredi gerekiyor.`) as Error & {
+        statusCode?: number;
+        code?: string;
+    };
+    error.statusCode = 402;
+    error.code = "INSUFFICIENT_CREDITS";
+    return error;
+}
+
 type SearchSource = "default" | "explore";
+type SearchGeoContext = {
+    countryCode: string;
+    stateCode?: string;
+    cityName?: string;
+};
 type SearchFlags = {
     useMapScraper?: boolean;
+    geoContext?: SearchGeoContext;
 };
 type SearchExecutionResult = {
     places: any[];
@@ -91,6 +106,16 @@ type SearchRuntimeOptions = {
     runtimeGuardReason?: string;
     idempotencyKeyHash?: string;
 };
+
+function resolveGoogleSearchLocale(geoContext?: SearchGeoContext) {
+    const countryCode = String(geoContext?.countryCode || "").trim().toUpperCase();
+    if (!countryCode) return {};
+
+    return {
+        regionCode: countryCode,
+        languageCode: countryCode === "TR" ? "tr" : "en",
+    };
+}
 
 function shouldUseMapScraper(keyword: string, flags?: SearchFlags) {
     if (flags?.useMapScraper) return true;
@@ -296,6 +321,7 @@ async function resolveCityViewport(args: {
     normalizedCity: string;
     userId: string;
     tier: SubscriptionTier;
+    geoContext?: SearchGeoContext;
 }): Promise<{ viewport: GridViewport | null; apiCallsUsed: number }> {
     const ttlRaw = Number(process.env.CITY_VIEWPORT_CACHE_TTL_SECONDS || 60 * 60 * 24 * 30);
     const ttlSeconds = Number.isFinite(ttlRaw) && ttlRaw > 0 ? Math.floor(ttlRaw) : 60 * 60 * 24 * 30;
@@ -309,6 +335,7 @@ async function resolveCityViewport(args: {
         pageSize: 5,
         billing: { userId: args.userId, tier: args.tier },
         fieldProfile: "lite",
+        ...resolveGoogleSearchLocale(args.geoContext),
     });
     const viewport = parseCityViewport(cityResult.places);
 
@@ -480,6 +507,7 @@ async function fillDeepCacheToTarget(args: {
     ttlSeconds: number;
     targetCount: number;
     apiCallBudget: number;
+    geoContext?: SearchGeoContext;
 }): Promise<DeepFillSummary> {
     const lockKey = deepFillLockKey(args.normalizedCity, args.normalizedKeyword);
     const lockToken = await acquireLock(lockKey, 30000);
@@ -567,6 +595,7 @@ async function fillDeepCacheToTarget(args: {
                 pageToken: state.cellNextPageToken || undefined,
                 billing: { userId: args.billingUserId, tier: args.billingTier },
                 fieldProfile: "lite",
+                ...resolveGoogleSearchLocale(args.geoContext),
             });
 
             budgetLeft -= 1;
@@ -958,6 +987,7 @@ export async function executeSearchCore(
     const fieldProfile = resolveSearchFieldProfile();
     const requestedSource = source;
     let effectiveSource: SearchSource = requestedSource;
+    const googleLocale = resolveGoogleSearchLocale(flags.geoContext);
 
     // --- 1. Rate Limiting (Safety Knobs) ---
     const globalLimit = GLOBAL_RATE_LIMIT_PER_MIN > 0 ? GLOBAL_RATE_LIMIT_PER_MIN : 1000;
@@ -1006,9 +1036,8 @@ export async function executeSearchCore(
 
     let requiredCredits = 0;
     if (isPagination) {
-        const pageLoadCost = (CREDIT_COSTS_BY_TIER as any)?.PAGE_LOAD?.[tier] ?? CREDIT_COSTS.PAGINATION;
-        const explorePageLoadCostRaw = Number(process.env.EXPLORE_PAGE_LOAD_CREDITS || 25);
-        const exploreCost = Number.isFinite(explorePageLoadCostRaw) ? explorePageLoadCostRaw : 25;
+        const pageLoadCost = getSearchPageCreditCost();
+        const exploreCost = getSearchPageCreditCost();
         const allowExplorePagination = process.env.ALLOW_EXPLORE_PAGINATION === "true";
 
         if (requestedSource === "explore" && !allowExplorePagination) {
@@ -1021,15 +1050,15 @@ export async function executeSearchCore(
             requiredCredits = requestedSource === "explore" ? exploreCost : pageLoadCost;
         }
     } else {
-        // Base search init cost
-        requiredCredits = (CREDIT_COSTS_BY_TIER as any)?.SEARCH?.[tier] ?? CREDIT_COSTS.SEARCH;
+        requiredCredits = getSearchCreditCost();
         if (deepSearch && deepCreditQuote) {
             requiredCredits = deepCreditQuote.requiredCredits;
         }
     }
 
-    if (!isExternalBatch && user.credits < requiredCredits) {
-        throw new Error(`Yetersiz bakiye. Bu işlem için ${requiredCredits} kredi gerekiyor.`);
+    // Always enforce credit check — even external_batch must have sufficient balance
+    if (user.credits < requiredCredits) {
+        throw createInsufficientCreditsError(requiredCredits);
     }
 
     // --- 4. Deep Search Parameters & Budget ---
@@ -1090,7 +1119,7 @@ export async function executeSearchCore(
 
             if (existingState && !existingState.done) {
                 // Resolve city viewport for progressive fill
-                const cityViewportResult = await resolveCityViewport({ city, normalizedCity, userId, tier });
+                const cityViewportResult = await resolveCityViewport({ city, normalizedCity, userId, tier, geoContext: flags.geoContext });
                 const cityViewport = cityViewportResult.viewport;
 
                 if (cityViewport) {
@@ -1115,6 +1144,7 @@ export async function executeSearchCore(
                         ttlSeconds: DEEP_SEARCH_CACHE_TTL_SECONDS,
                         targetCount: progressiveTarget,
                         apiCallBudget: progressiveBudget,
+                        geoContext: flags.geoContext,
                     });
                     apiCallsUsed += progressiveFill.apiCallsUsed;
                     didProgressiveSearch = progressiveFill.apiCallsUsed > 0;
@@ -1178,10 +1208,15 @@ export async function executeSearchCore(
         enrichedPlaces = await persistAndPublish(limitedPlaces);
 
         // --- BILLING TRANSACTION (deep pagination) ---
-        // Charge DEEP_PAGE_LOAD if we made new API calls, PAGE_LOAD if cache-only
-        const deepPageLoadCost = (CREDIT_COSTS_BY_TIER as any)?.DEEP_PAGE_LOAD?.[tier] ?? CREDIT_COSTS.DEEP_PAGE_LOAD ?? 5;
-        const cachePageLoadCost = (CREDIT_COSTS_BY_TIER as any)?.PAGE_LOAD?.[tier] ?? CREDIT_COSTS.PAGINATION ?? 1;
-        const actualPageCost = didProgressiveSearch ? deepPageLoadCost : cachePageLoadCost;
+        const actualPageCost = getSearchPageCreditCost();
+
+        // Even in external_batch mode, verify the user still has credits
+        if (isExternalBatch) {
+            const freshUser = await prisma.user.findUnique({ where: { id: userId }, select: { credits: true } });
+            if (!freshUser || freshUser.credits < actualPageCost) {
+                throw createInsufficientCreditsError(actualPageCost);
+            }
+        }
 
         if (!isExternalBatch) {
             await withTenantTransaction(userId, async (tx: any) => {
@@ -1301,7 +1336,7 @@ export async function executeSearchCore(
                 cacheHit = true;
                 deepResultPoolCount = allPlaces.length;
                 if (await shouldChargeCacheHit(userId, listDataCacheKey)) {
-                    requiredCredits = METERING_CONFIG.CACHE_HIT_COST; // Charge only 1 credit
+                    requiredCredits = METERING_CONFIG.CACHE_HIT_COST;
                     chargedCredits = requiredCredits;
                 } else {
                     requiredCredits = 0; // Grace period or already charged
@@ -1317,6 +1352,7 @@ export async function executeSearchCore(
                     normalizedCity,
                     userId,
                     tier,
+                    geoContext: flags.geoContext,
                 });
                 const cityViewport = cityViewportResult.viewport;
                 apiCallsUsed += cityViewportResult.apiCallsUsed;
@@ -1326,6 +1362,7 @@ export async function executeSearchCore(
                     const result = await googlePlacesGateway.searchText(`${keyword} in ${city}`, {
                         billing: { userId, tier },
                         fieldProfile,
+                        ...googleLocale,
                     });
                     apiCallsUsed += 1;
                     allPlaces = result.places;
@@ -1405,6 +1442,7 @@ export async function executeSearchCore(
                             ttlSeconds: DEEP_SEARCH_CACHE_TTL_SECONDS,
                             targetCount: prefillTargetCount,
                             apiCallBudget: adaptiveApiBudget,
+                            geoContext: flags.geoContext,
                         });
                         apiCallsUsed += deepFillSummary.apiCallsUsed;
 
@@ -1448,6 +1486,7 @@ export async function executeSearchCore(
                     pageToken: currentToken,
                     billing: { userId, tier },
                     fieldProfile,
+                    ...googleLocale,
                 });
                 apiCallsUsed += 1;
                 let newPlaces = result.places;
@@ -1494,15 +1533,7 @@ export async function executeSearchCore(
             ? Math.max(0, Number.isFinite(limitedPlaces.length) ? Math.floor(limitedPlaces.length) : 0)
             : 0;
 
-        const effectiveRequiredCredits =
-            deepSearch && !isPagination && !cacheHit
-                ? estimateDeepSearchUsageCharge({
-                    plannedCredits: requiredCredits,
-                    apiCallsUsed: deepFillSummary.apiCallsUsed,
-                    resultCount: deepResultPoolCount,
-                    pageSize: DEEP_PAGE_SIZE,
-                })
-                : requiredCredits;
+        const effectiveRequiredCredits = requiredCredits;
 
         const totalCost = effectiveRequiredCredits;
         let reportId: string | undefined;
@@ -1681,6 +1712,7 @@ export async function executeSearchCore(
             pageToken: initialPageToken,
             billing: { userId, tier },
             fieldProfile,
+            ...googleLocale,
         });
         apiCallsUsed += 1;
         limitedPlaces = result.places; // Google returns 20
@@ -1929,6 +1961,10 @@ export async function searchPlaces(
     const userId = session.user.id;
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new Error("Kullanıcı bulunamadı.");
+    const minimumRequiredCredits = initialPageToken ? getSearchPageCreditCost() : getSearchCreditCost();
+    if ((user.credits ?? 0) < minimumRequiredCredits) {
+        throw createInsufficientCreditsError(minimumRequiredCredits);
+    }
     const tier = resolveSubscriptionTier(user.subscriptionTier);
     const plan = PLANS[tier] || PLANS.FREE;
 
@@ -1982,7 +2018,7 @@ export async function searchPlaces(
                         if ((user.credits ?? 0) < cost) {
                             // Fail gracefully for cache access if no credits, or throw? 
                             // Throwing stops the user from seeing data they technically "have" in cache but can't pay for access.
-                            throw new Error("Yetersiz bakiye (Önbellek Erişimi).");
+                            throw createInsufficientCreditsError(cost);
                         }
 
                         await withTenantTransaction(userId, async (tx: any) => {
@@ -1990,7 +2026,7 @@ export async function searchPlaces(
                                 where: { id: userId, credits: { gte: cost } },
                                 data: { credits: { decrement: cost } },
                             });
-                            if (updated.count === 0) throw new Error("Yetersiz bakiye.");
+                            if (updated.count === 0) throw createInsufficientCreditsError(cost);
 
                             await tx.creditTransaction.create({
                                 data: {
@@ -2089,7 +2125,7 @@ export async function searchPlaces(
                 hasPageToken: Boolean(initialPageToken),
                 useMapScraper: Boolean(flags.useMapScraper),
                 resultCount: (res?.places || []).length,
-                nextPageToken: res?.nextPageToken || null
+                nextPageToken: res?.nextPageToken || null,
             },
         });
     }

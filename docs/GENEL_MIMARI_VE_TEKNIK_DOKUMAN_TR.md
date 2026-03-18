@@ -7,7 +7,7 @@ Bu belge Zakrom'un bugunku calisan mimarisini anlatir. Eski crawl tabanli yaklas
 ### Web katmani
 
 - Next.js App Router tabanlidir.
-- UI, dashboard, auth sayfalari, admin paneli ve internal/public API route'lari ayni uygulama icindedir.
+- UI, dashboard, auth sayfalari, Super Admin Paneli ve internal/public API route'lari ayni uygulama icindedir.
 - Web prosesi production'da `127.0.0.1:3001` uzerinde calisir ve sadece Nginx tarafindan disariya acilir.
 
 ### Worker katmani

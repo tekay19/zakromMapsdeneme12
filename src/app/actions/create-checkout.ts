@@ -14,8 +14,8 @@ const PRICE_CONFIG: Record<SubscriptionTier, { envName: string; value: string }>
 };
 
 export async function createCheckoutSession(tier: SubscriptionTier) {
-    // Mock mode — skip Stripe entirely
-    if (process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK === "true") {
+    // Mock mode — skip Stripe entirely (never in production)
+    if (process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK === "true") {
         return { url: `/checkout/mock?tier=${tier}` };
     }
 

@@ -18,6 +18,20 @@ async function getAuthenticatedUserId() {
   return userId ?? null;
 }
 
+const SECURITY_EVENT_ACTIONS = [
+  "LOGIN_SUCCESS",
+  "LOGIN_2FA_SUCCESS",
+  "PASSWORD_CHANGE_SUCCESS",
+  "EMAIL_CHANGE_REQUESTED",
+  "2FA_EMAIL_ENABLED",
+  "2FA_EMAIL_DISABLED",
+  "2FA_TOTP_ENABLED",
+  "2FA_TOTP_DISABLED",
+  "2FA_RECOVERY_CODES_REGENERATED",
+  "USER_STEP_UP_SUCCEEDED",
+  "USER_STEP_UP_FAILED",
+] as const;
+
 export async function GET() {
   const userId = await getAuthenticatedUserId();
   if (!userId) {
@@ -45,6 +59,32 @@ export async function GET() {
     },
   });
 
+  const [recoveryCodesRemaining, recentSecurityEvents] = await Promise.all([
+    prisma.twoFactorRecoveryCode.count({
+      where: {
+        userId,
+        usedAt: null,
+      },
+    }),
+    prisma.auditLog.findMany({
+      where: {
+        actorUserId: userId,
+        action: {
+          in: [...SECURITY_EVENT_ACTIONS],
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        action: true,
+        createdAt: true,
+        ip: true,
+        metadata: true,
+      },
+    }),
+  ]);
+
   if (!user) {
     return jsonNotFound("Kullanici bulunamadi.", "USER_NOT_FOUND");
   }
@@ -62,6 +102,8 @@ export async function GET() {
       twoFactorEmailEnabled: user.twoFactorEmailEnabled,
       twoFactorTotpEnabled: user.twoFactorTotpEnabled,
       hasPassword: Boolean(user.passwordHash),
+      recoveryCodesRemaining,
+      recentSecurityEvents,
     },
   });
 }

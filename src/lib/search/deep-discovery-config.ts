@@ -1,4 +1,4 @@
-import { CREDIT_COSTS, CREDIT_COSTS_BY_TIER } from "@/lib/constants/pricing";
+import { getSearchCreditCost } from "@/lib/constants/pricing";
 import type { SubscriptionTier } from "@/lib/plans";
 
 const BASELINE_GRID_SIZE: Record<SubscriptionTier, number> = {
@@ -120,12 +120,6 @@ export type DeepSearchCreditQuote = {
   baselineComplexityScore: number;
 };
 
-function toRatio(value: unknown, fallback: number) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return fallback;
-  return clamp(parsed, 0, 1);
-}
-
 export function resolveDeepDiscoveryProfile(tier: SubscriptionTier): DeepDiscoveryProfile {
   const gridCap = toPositiveInt(process.env.DEEP_SEARCH_GRID_SIZE_CAP, 8);
   const pagesCap = toPositiveInt(process.env.DEEP_SEARCH_MAX_PAGES_PER_GRID_CAP, 6);
@@ -186,10 +180,7 @@ export function estimateDeepSearchCredits(args: {
   tier: SubscriptionTier;
   profile: Pick<DeepDiscoveryProfile, "gridSize" | "maxPagesPerGrid" | "maxDepth" | "apiBudget">;
 }): DeepSearchCreditQuote {
-  const baseCredits =
-    Number((CREDIT_COSTS_BY_TIER as any)?.SEARCH?.[args.tier]) ||
-    Number(CREDIT_COSTS.SEARCH) ||
-    1;
+  const baseCredits = getSearchCreditCost();
 
   const complexityScore =
     args.profile.gridSize *
@@ -206,18 +197,12 @@ export function estimateDeepSearchCredits(args: {
   const complexityDelta = Math.max(0, complexityScore - baselineComplexityScore);
   const budgetDelta = Math.max(0, Math.floor(args.profile.apiBudget) - BASELINE_API_BUDGET[args.tier]);
 
-  const complexityStep = toPositiveInt(process.env.DEEP_SEARCH_COMPLEXITY_CREDIT_STEP, 70);
-  const budgetStep = toPositiveInt(process.env.DEEP_SEARCH_BUDGET_CREDIT_STEP, 8);
-  const maxCreditsCap = toPositiveInt(process.env.DEEP_SEARCH_CREDITS_CAP, 120);
+  void complexityDelta;
+  void budgetDelta;
 
-  const complexityCredits = complexityDelta > 0 ? Math.ceil(complexityDelta / complexityStep) : 0;
-  const budgetCredits = budgetDelta > 0 ? Math.ceil(budgetDelta / budgetStep) : 0;
-
-  const requiredCredits = clamp(
-    Math.floor(baseCredits + complexityCredits + budgetCredits),
-    Math.max(1, Math.floor(baseCredits)),
-    maxCreditsCap
-  );
+  const complexityCredits = 0;
+  const budgetCredits = 0;
+  const requiredCredits = Math.max(1, Math.floor(baseCredits));
 
   return {
     requiredCredits,
@@ -227,41 +212,4 @@ export function estimateDeepSearchCredits(args: {
     complexityScore,
     baselineComplexityScore,
   };
-}
-
-export function estimateDeepSearchUsageCharge(args: {
-  plannedCredits: number;
-  apiCallsUsed: number;
-  resultCount: number;
-  pageSize: number;
-}) {
-  const planned = Math.max(0, Math.floor(args.plannedCredits));
-  if (planned <= 0) return 0;
-
-  const minCredits = clamp(
-    toPositiveInt(process.env.DEEP_SEARCH_USAGE_MIN_CREDITS, 1),
-    1,
-    planned
-  );
-  const apiCallsPerCredit = toPositiveInt(process.env.DEEP_SEARCH_API_CALLS_PER_CREDIT, 2);
-  const usageMinRatio = toRatio(process.env.DEEP_SEARCH_USAGE_MIN_RATIO, 0.55);
-  const lowYieldMinRatio = toRatio(process.env.DEEP_SEARCH_LOW_YIELD_MIN_RATIO, 0.35);
-  const lowYieldDiscountRatio = toRatio(process.env.DEEP_SEARCH_LOW_YIELD_DISCOUNT_RATIO, 0.2);
-  const lowYieldThreshold = Math.max(
-    1,
-    toPositiveInt(process.env.DEEP_SEARCH_LOW_YIELD_THRESHOLD, Math.max(10, Math.floor(args.pageSize / 2)))
-  );
-
-  const usageFloor = clamp(Math.ceil(planned * usageMinRatio), minCredits, planned);
-  const lowYieldFloor = clamp(Math.ceil(planned * lowYieldMinRatio), minCredits, planned);
-
-  const usageBased = args.apiCallsUsed > 0 ? Math.ceil(args.apiCallsUsed / apiCallsPerCredit) : minCredits;
-  let charge = clamp(usageBased, usageFloor, planned);
-
-  if (args.resultCount <= lowYieldThreshold) {
-    const discounted = Math.floor(charge * (1 - lowYieldDiscountRatio));
-    charge = clamp(discounted, lowYieldFloor, planned);
-  }
-
-  return clamp(charge, minCredits, planned);
 }

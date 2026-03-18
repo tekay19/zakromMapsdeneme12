@@ -42,7 +42,7 @@ describe("Visual Export Credit Cost", () => {
   it("should decrement credits for PNG export and enqueue job", async () => {
     (prisma.user.findUnique as any).mockResolvedValue({
       subscriptionTier: "PRO",
-      credits: 10,
+      credits: 30,
     });
 
     const res = await startVisualExport({ placeIds: ["g1", "g2"], format: "png" });
@@ -51,7 +51,7 @@ describe("Visual Export Credit Cost", () => {
 
     const txCalls = (prisma.creditTransaction.create as any).mock.calls;
     expect(txCalls.length).toBe(1);
-    expect(txCalls[0][0].data.amount).toBe(-3);
+    expect(txCalls[0][0].data.amount).toBe(-20);
     expect(txCalls[0][0].data.type).toBe("VISUAL_EXPORT");
   });
 
@@ -69,7 +69,7 @@ describe("Visual Export Credit Cost", () => {
   it("should fail fast when worker is offline", async () => {
     (prisma.user.findUnique as any).mockResolvedValue({
       subscriptionTier: "PRO",
-      credits: 10,
+      credits: 30,
     });
     (assertWorkerOnline as any).mockRejectedValue(new Error("Arka plan işlem servisi şu an erişilemiyor."));
 

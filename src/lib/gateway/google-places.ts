@@ -489,6 +489,8 @@ class GooglePlacesGateway {
             locationBias?: any;
             billing?: BillingContext;
             fieldProfile?: GooglePlacesFieldProfile;
+            languageCode?: string;
+            regionCode?: string;
         } = {}
     ): Promise<GatewayResponse> {
         if (MOCK_MODE) {
@@ -518,10 +520,14 @@ class GooglePlacesGateway {
 
                             const body: any = {
                                 textQuery: query,
-                                languageCode: "tr",
+                                languageCode: options.languageCode || "tr",
                                 pageSize: options.pageSize || 20,
                                 pageToken: options.pageToken,
                             };
+
+                            if (options.regionCode) {
+                                body.regionCode = options.regionCode;
+                            }
 
                             if (options.locationBias) {
                                 body.locationBias = options.locationBias;

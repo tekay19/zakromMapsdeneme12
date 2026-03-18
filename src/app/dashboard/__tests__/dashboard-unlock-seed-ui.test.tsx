@@ -96,6 +96,7 @@ jest.mock("@/app/dashboard/dashboard-api", () => ({
   dashboardSearchRequest: jest.fn(async () => ({ ok: false })),
   dashboardSearchHistoryResultsRequest: jest.fn(async () => ({ success: false })),
   dashboardStartExportRequest: jest.fn(async () => ({ jobId: "export-test" })),
+  dashboardStartVisualExportRequest: jest.fn(async () => ({ jobId: "visual-test", used: 1, limit: 3 })),
   dashboardWideSearchRequest: jest.fn(async () => ({ ok: false })),
   dashboardUnlockRequest: jest.fn(async () => ({ ok: false })),
 }));

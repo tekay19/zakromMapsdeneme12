@@ -5,7 +5,18 @@ import { jsonBadRequest, jsonRateLimited, jsonUnauthorized } from "@/lib/api/res
 import { logAuditEvent } from "@/lib/auth/audit";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
+import {
+  clearUserStepUpCookie,
+  clearUserStepUpSession,
+  extractUserStepUpPayload,
+  requireUserStepUp,
+  UserStepUpFailedError,
+  UserStepUpRequiredError,
+  UserStepUpUnavailableError,
+  userStepUpErrorResponse,
+} from "@/lib/auth/step-up";
 import { prisma } from "@/lib/prisma";
+import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
 
 export async function POST(req: NextRequest) {
   const session = await auth();
@@ -19,6 +30,31 @@ export async function POST(req: NextRequest) {
   const { allowed, retryAfter } = await rateLimit(`2fa:totp:disable:${userId}`, { limit: 5, windowMs: 60_000 });
   if (!allowed) {
     return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
+  }
+
+  let body: unknown = null;
+  try {
+    body = await req.json();
+  } catch {
+    body = null;
+  }
+
+  try {
+    await requireUserStepUp({
+      userId,
+      action: "two_factor_totp_disable",
+      payload: extractUserStepUpPayload(body),
+      request: req,
+    });
+  } catch (error) {
+    if (
+      error instanceof UserStepUpRequiredError ||
+      error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpUnavailableError
+    ) {
+      return userStepUpErrorResponse(error);
+    }
+    throw error;
   }
 
   const user = await prisma.user.findUnique({
@@ -38,6 +74,11 @@ export async function POST(req: NextRequest) {
       twoFactorEnabled: Boolean(user?.twoFactorEmailEnabled),
     },
   });
+  await prisma.twoFactorRecoveryCode.deleteMany({
+    where: { userId },
+  });
+  await invalidateUserSessions(userId, { rotateSessionNonce: true });
+  await clearUserStepUpSession(userId);
 
   await logAuditEvent({
     userId,
@@ -46,5 +87,7 @@ export async function POST(req: NextRequest) {
     userAgent,
   });
 
-  return NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true });
+  clearUserStepUpCookie(response);
+  return response;
 }
