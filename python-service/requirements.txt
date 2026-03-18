@@ -5,3 +5,5 @@ pydantic
 aiohttp
 aiodns
 playwright
+pytesseract
+Pillow

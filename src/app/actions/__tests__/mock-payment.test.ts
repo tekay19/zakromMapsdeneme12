@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { PLANS } from "@/lib/plans";
-import { applyPaymentEnv, resetMockFns } from "./__helpers__/payment-test-mocks";
+import { applyPaymentEnv, makePaymentUser, resetMockFns } from "./__helpers__/payment-test-mocks";
 
 jest.mock("@/auth", () => ({ auth: jest.fn() }));
 
@@ -43,7 +43,9 @@ describe("processMockPayment", () => {
 
     applyPaymentEnv({ NEXT_PUBLIC_ENABLE_STRIPE_MOCK: "true" });
     (auth as any).mockResolvedValue({ user: { id: "user-12345678" } });
-    (prisma.user.findUnique as any).mockResolvedValue({ id: "user-12345678" });
+    (prisma.user.findUnique as any).mockResolvedValue(
+      makePaymentUser({ id: "user-12345678", credits: 0 })
+    );
     (prisma.$transaction as any).mockImplementation(async (cb: any) => cb((prisma as any).__tx));
   });
 
@@ -55,7 +57,7 @@ describe("processMockPayment", () => {
     );
   });
 
-  it("processes mock subscription and records renewal transaction", async () => {
+  it("processes mock subscription and records only the granted delta", async () => {
     const tx = (prisma as any).__tx;
 
     const res = await processMockPayment({ type: "subscription", tier: "PRO" });
@@ -74,6 +76,30 @@ describe("processMockPayment", () => {
       data: {
         userId: "user-12345678",
         amount: PLANS.PRO.credits,
+        type: "SUBSCRIPTION_RENEWAL",
+      },
+    });
+  });
+
+  it("preserves a higher existing balance for mock subscriptions", async () => {
+    const tx = (prisma as any).__tx;
+    (prisma.user.findUnique as any).mockResolvedValue(
+      makePaymentUser({ id: "user-12345678", credits: PLANS.BUSINESS.credits })
+    );
+
+    const res = await processMockPayment({ type: "subscription", tier: "PRO" });
+
+    expect(res).toEqual({ success: true, redirectUrl: "/dashboard/settings?success=true" });
+    expect((tx.user.update as any).mock.calls[0][0]).toMatchObject({
+      where: { id: "user-12345678" },
+      data: {
+        credits: PLANS.BUSINESS.credits,
+      },
+    });
+    expect((tx.creditTransaction.create as any).mock.calls[0][0]).toMatchObject({
+      data: {
+        userId: "user-12345678",
+        amount: 0,
         type: "SUBSCRIPTION_RENEWAL",
       },
     });
@@ -104,11 +130,11 @@ describe("processMockPayment", () => {
 
   it("throws on invalid parameters", async () => {
     await expect(processMockPayment({ type: "subscription", tier: "FREE" as any })).rejects.toThrow(
-      "Geçersiz plan."
+      "Gecersiz plan."
     );
 
     await expect(processMockPayment({ type: "topup", credits: 0 })).rejects.toThrow(
-      "Geçersiz ödeme parametreleri."
+      "Gecersiz odeme parametreleri."
     );
   });
 });

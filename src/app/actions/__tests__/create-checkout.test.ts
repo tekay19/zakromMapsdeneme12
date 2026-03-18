@@ -12,6 +12,9 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 const stripeMock = {
+  prices: {
+    retrieve: jest.fn(),
+  },
   billingPortal: {
     sessions: {
       create: jest.fn(),
@@ -47,6 +50,7 @@ describe("createCheckoutSession", () => {
     resetMockFns(
       auth as any,
       (prisma.user.findUnique as any),
+      stripeMock.prices.retrieve as any,
       stripeMock.billingPortal.sessions.create as any,
       stripeMock.checkout.sessions.create as any,
     );
@@ -61,6 +65,7 @@ describe("createCheckoutSession", () => {
 
     (auth as any).mockResolvedValue({ user: { id: "user-1", email: "user@test.com" } });
     (prisma.user.findUnique as any).mockResolvedValue(makePaymentUser());
+    (stripeMock.prices.retrieve as any).mockResolvedValue({ unit_amount: 12_900 });
   });
 
   it("returns mock checkout url when mock mode is enabled", async () => {

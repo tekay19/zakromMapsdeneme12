@@ -40,23 +40,23 @@ export function SwotMatrix({ strategy }: { strategy: StrategyReport }) {
         >
           <div className="flex items-center justify-between gap-3">
             <h4 className="text-sm font-black uppercase tracking-wide text-foreground">{quadrantTitle(key)}</h4>
-            <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-white dark:bg-white/5 dark:bg-black/30 border border-border/40 dark:border-border/10 text-foreground/90">
+            <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-white/5 bg-black/30 border border-border/10 text-foreground/90">
               Skor: {strategy.quadrantScores[key]}
             </span>
           </div>
 
           <div className="space-y-3">
             {strategy.swotDetailed[key].map((item) => (
-              <article key={item.id} className="rounded-xl border border-border/40 dark:border-border/10 bg-white dark:bg-white/5 dark:bg-black/20 p-3">
+              <article key={item.id} className="rounded-xl border border-border/10 bg-white/5 bg-black/20 p-3">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-sm font-bold text-foreground leading-tight">{item.title}</p>
-                  <span className="text-[11px] font-black px-2 py-0.5 rounded-md bg-white dark:bg-white/10 border border-border/50 dark:border-border/15 text-foreground/85">
+                  <span className="text-[11px] font-black px-2 py-0.5 rounded-md bg-white/10 border border-border/15 text-foreground/85">
                     {item.score}
                   </span>
                 </div>
                 <p className="text-xs text-foreground/65 mt-2">{item.evidence}</p>
                 <p className="text-xs text-foreground/80 mt-2">
-                  <span className="text-foreground/70 dark:text-foreground/50">Aksiyon:</span> {item.action}
+                  <span className="text-foreground/50">Aksiyon:</span> {item.action}
                 </p>
                 <span
                   className={cn(

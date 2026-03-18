@@ -4,7 +4,6 @@ import { createContext, useCallback, useContext, useMemo, useRef } from "react";
 import { DashboardDataCache, parsePositiveInt } from "@/components/dashboard/dashboard-data-cache";
 import {
     dashboardAnalyticsSummaryRequest,
-    dashboardApiKeyStatusRequest,
     dashboardCreditSummaryRequest,
     dashboardLeadsRequest,
     dashboardReportDetailRequest,
@@ -12,7 +11,6 @@ import {
 } from "@/app/dashboard/dashboard-api";
 import type {
     DashboardAnalyticsSummary as DashboardAnalyticsSummaryType,
-    DashboardApiKeyStatus as DashboardApiKeyStatusType,
     DashboardCreditSummary as DashboardCreditSummaryType,
     DashboardSearchReportDetail as DashboardSearchReportDetailType,
     DashboardSearchReportHistoryResult as DashboardSearchReportHistoryResultType,
@@ -24,21 +22,18 @@ type DashboardCacheKey =
     | "creditSummary"
     | "leads"
     | "analyticsSummary"
-    | "apiKeyStatus"
     | "searchReportHistory"
     | "searchReportDetail";
 
 type CreditSummary = DashboardCreditSummaryType;
 type Leads = PlaceResult[];
 type AnalyticsSummary = DashboardAnalyticsSummaryType;
-type ApiKeyStatus = DashboardApiKeyStatusType;
 type SearchReportHistory = DashboardSearchReportHistoryResultType;
 type SearchReportDetail = DashboardSearchReportDetailType;
 
 export type DashboardCreditSummary = CreditSummary;
 export type DashboardLeads = Leads;
 export type DashboardAnalyticsSummary = AnalyticsSummary;
-export type DashboardApiKeyStatus = ApiKeyStatus;
 export type DashboardSearchReportHistory = SearchReportHistory;
 export type DashboardSearchReportDetail = SearchReportDetail;
 
@@ -46,7 +41,6 @@ type DashboardDataContextValue = {
     getCreditSummary: (options?: FetchOptions) => Promise<CreditSummary>;
     getLeads: (options?: FetchOptions & { limit?: number }) => Promise<Leads>;
     getAnalyticsSummary: (options?: FetchOptions) => Promise<AnalyticsSummary>;
-    getApiKeyStatus: (options?: FetchOptions) => Promise<ApiKeyStatus>;
     getSearchReportHistory: (options?: FetchOptions & { limit?: number; offset?: number; query?: string }) => Promise<SearchReportHistory>;
     getSearchReportDetail: (reportId: string, options?: FetchOptions) => Promise<SearchReportDetail>;
     invalidate: (keys?: DashboardCacheKey[]) => void;
@@ -90,12 +84,6 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
 
     const getAnalyticsSummaryCached = useCallback(async (options?: FetchOptions) => {
         return cacheRef.current.get("analyticsSummary", () => dashboardAnalyticsSummaryRequest(), {
-            force: options?.force,
-        });
-    }, []);
-
-    const getApiKeyStatusCached = useCallback(async (options?: FetchOptions) => {
-        return cacheRef.current.get("apiKeyStatus", () => dashboardApiKeyStatusRequest(), {
             force: options?.force,
         });
     }, []);
@@ -186,13 +174,11 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
         getCreditSummary: getCreditSummaryCached,
         getLeads: getLeadsCached,
         getAnalyticsSummary: getAnalyticsSummaryCached,
-        getApiKeyStatus: getApiKeyStatusCached,
         getSearchReportHistory: getSearchReportHistoryCached,
         getSearchReportDetail: getSearchReportDetailCached,
         invalidate,
     }), [
         getAnalyticsSummaryCached,
-        getApiKeyStatusCached,
         getCreditSummaryCached,
         getLeadsCached,
         getSearchReportDetailCached,

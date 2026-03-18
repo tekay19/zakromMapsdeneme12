@@ -37,19 +37,19 @@ export function AnalyticsSlot({ results, reportId }: { results: PlaceResult[]; r
       </div>
 
       <div className="relative grid grid-cols-2 gap-4 mt-4">
-        <div className="bg-white dark:bg-white/5 dark:bg-black/20 p-3 rounded-lg border border-border/30 dark:border-border/5">
+        <div className="bg-white/5 bg-black/20 p-3 rounded-lg border border-border/5">
           <div className="text-[10px] text-muted-foreground uppercase font-bold">Ort. Puan</div>
           <div className="text-xl font-bold text-foreground flex items-center gap-1">
             {stats?.avgRating.toFixed(1)} <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />
           </div>
         </div>
-        <div className="bg-white dark:bg-white/5 dark:bg-black/20 p-3 rounded-lg border border-border/30 dark:border-border/5">
+        <div className="bg-white/5 bg-black/20 p-3 rounded-lg border border-border/5">
           <div className="text-[10px] text-muted-foreground uppercase font-bold">Toplam Yorum</div>
           <div className="text-xl font-bold text-foreground">{(stats?.totalReviews || 0).toLocaleString()}</div>
         </div>
       </div>
 
-      <div className="relative mt-4 flex items-center justify-center w-full py-2 rounded-lg bg-white dark:bg-white/5 border border-border/30 dark:border-border/5 text-xs font-medium text-foreground group-hover:bg-primary group-hover:border-primary transition-all">
+      <div className="relative mt-4 flex items-center justify-center w-full py-2 rounded-lg bg-white/5 border border-border/5 text-xs font-medium text-foreground group-hover:bg-primary group-hover:border-primary transition-all">
         Rapor Sayfasına Git
       </div>
     </Link>

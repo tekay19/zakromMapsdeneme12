@@ -170,6 +170,24 @@ describe("searchPlaces wrapper behavior", () => {
     expect(addSearchJob).not.toHaveBeenCalled();
   });
 
+  it("should reject background cached search when the user has no search credits left", async () => {
+    process.env.BACKGROUND_WORKER_ENABLED = "true";
+    (prisma.user.findUnique as any).mockResolvedValue({
+      id: "test-user-id",
+      credits: 0,
+      subscriptionTier: "PRO",
+    });
+    (redis.get as any).mockResolvedValue(
+      JSON.stringify({ places: [{ place_id: "place-1", name: "Place 1" }], nextPageToken: null })
+    );
+
+    await expect(searchPlaces("Istanbul", "Kebab", undefined, true)).rejects.toMatchObject({
+      statusCode: 402,
+      code: "INSUFFICIENT_CREDITS",
+    });
+    expect(addSearchJob).not.toHaveBeenCalled();
+  });
+
   it("should not create history/report on pagination requests", async () => {
     delete (process.env as any).BACKGROUND_WORKER_ENABLED;
 
@@ -209,5 +227,27 @@ describe("searchPlaces wrapper behavior", () => {
     expect(res.success).toBe(true);
     expect(res.jobId).toBe("mock-job-id");
     expect(res.data).toEqual([]);
+  });
+
+  it("should forward geo context to Google for long international locations", async () => {
+    delete (process.env as any).BACKGROUND_WORKER_ENABLED;
+
+    const city = "Hotan, Hotan Prefecture, Xinjiang Uygur Autonomous Region, China";
+    const res = await searchPlaces(city, "restaurant", undefined, false, "default", {
+      geoContext: {
+        countryCode: "CN",
+        stateCode: "XJ",
+        cityName: "Hotan",
+      },
+    });
+
+    expect(res.success).toBe(true);
+    expect(googlePlacesGateway.searchText).toHaveBeenCalledWith(
+      `restaurant in ${city}`,
+      expect.objectContaining({
+        regionCode: "CN",
+        languageCode: "en",
+      })
+    );
   });
 });

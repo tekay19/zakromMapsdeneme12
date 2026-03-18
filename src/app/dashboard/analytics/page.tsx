@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useDashboardData } from "@/components/dashboard/DashboardDataProvider";
-import { UsageView } from "@/components/UsageView";
+import { BarChart3, Loader2, Search, TriangleAlert } from "lucide-react";
+
 import { AnalyticsSlot } from "@/components/AnalyticsSlot";
+import { UsageView } from "@/components/UsageView";
+import { useDashboardData } from "@/components/dashboard/DashboardDataProvider";
 import { resolveSubscriptionTier, type SubscriptionTier } from "@/lib/plans";
 import type { PlaceResult } from "@/lib/types";
-import { BarChart3, Loader2, Search } from "lucide-react";
 import type {
   DashboardAnalyticsSummary as AnalyticsSummary,
   DashboardSearchReportHistoryItem as SearchReportHistoryItem,
@@ -17,47 +18,48 @@ const HISTORY_PAGE_SIZE = 12;
 const CORE_LOAD_TIMEOUT_MS = Math.max(2000, Number(process.env.NEXT_PUBLIC_ANALYTICS_CORE_TIMEOUT_MS || 12000));
 const HISTORY_LOAD_TIMEOUT_MS = Math.max(2000, Number(process.env.NEXT_PUBLIC_ANALYTICS_HISTORY_TIMEOUT_MS || 10000));
 
-const EMPTY_ANALYTICS_SUMMARY: AnalyticsSummary = {
-  totalSearches: 0,
-  totalReports: 0,
-  readyReports: 0,
-  sourceExpiredReports: 0,
-  failedReports: 0,
-  averageOpportunityScore: 0,
-  lastReportAt: null,
-  lastReadyReportId: null,
-  schemaReady: true,
-  scrapeMetrics: {
-    successRate: 0,
-    completed: 0,
-    failed: 0,
-    skipped: 0,
-    emptyCompleted: 0,
-    avgDurationMs: 0,
-  },
-};
-
-async function withTimeoutFallback<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((resolve) => setTimeout(() => resolve(fallback), timeoutMs)),
-    ]);
-  } catch {
-    return fallback;
+class TimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TimeoutError";
   }
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      setTimeout(() => reject(new TimeoutError(`${label} zaman asimina ugradi.`)), timeoutMs);
+    }),
+  ]);
+}
+
+function toUiError(error: unknown, fallback: string) {
+  if (error instanceof TimeoutError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
 function statusLabel(status: SearchReportHistoryItem["status"]) {
-  if (status === "READY") return "Hazır";
-  if (status === "SOURCE_EXPIRED") return "Kaynak Süresi Doldu";
-  return "Başarısız";
+  if (status === "READY") return "Hazir";
+  if (status === "SOURCE_EXPIRED") return "Kaynak suresi doldu";
+  return "Basarisiz";
 }
 
 function statusClass(status: SearchReportHistoryItem["status"]) {
-  if (status === "READY") return "text-emerald-300 border-emerald-500/20 bg-emerald-500/10";
-  if (status === "SOURCE_EXPIRED") return "text-amber-200 border-amber-500/20 bg-amber-500/10";
-  return "text-red-200 border-red-500/20 bg-red-500/10";
+  if (status === "READY") return "border-emerald-500/20 bg-emerald-500/10 text-emerald-300";
+  if (status === "SOURCE_EXPIRED") return "border-amber-500/20 bg-amber-500/10 text-amber-200";
+  return "border-red-500/20 bg-red-500/10 text-red-200";
+}
+
+function MetricCard(props: { label: string; value: string; hint?: string; accent?: string }) {
+  return (
+    <div className="rounded-2xl border border-border/10 bg-white/5 p-4">
+      <p className="text-xs uppercase tracking-wider text-foreground/40">{props.label}</p>
+      <p className={`mt-2 text-2xl font-black ${props.accent || "text-foreground"}`}>{props.value}</p>
+      {props.hint ? <p className="mt-1 text-[11px] text-foreground/40">{props.hint}</p> : null}
+    </div>
+  );
 }
 
 export default function AnalyticsPage() {
@@ -67,12 +69,15 @@ export default function AnalyticsPage() {
     getAnalyticsSummary: getAnalyticsSummaryCached,
     getSearchReportHistory: getSearchReportHistoryCached,
   } = useDashboardData();
+
   const [tier, setTier] = useState<SubscriptionTier>("FREE");
   const [leads, setLeads] = useState<PlaceResult[]>([]);
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [summarySchemaReady, setSummarySchemaReady] = useState(true);
   const [summarySchemaWarning, setSummarySchemaWarning] = useState<string | null>(null);
   const [coreLoading, setCoreLoading] = useState(true);
+  const [coreError, setCoreError] = useState<string | null>(null);
+  const [runtimeWarning, setRuntimeWarning] = useState<string | null>(null);
 
   const [history, setHistory] = useState<SearchReportHistoryItem[]>([]);
   const [historyTotal, setHistoryTotal] = useState(0);
@@ -84,33 +89,52 @@ export default function AnalyticsPage() {
   const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
   const [historyQueryInput, setHistoryQueryInput] = useState("");
   const [historyQuery, setHistoryQuery] = useState("");
-  const [runtimeWarning, setRuntimeWarning] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      withTimeoutFallback(getCreditSummary(), CORE_LOAD_TIMEOUT_MS, null as Awaited<ReturnType<typeof getCreditSummary>> | null),
-      withTimeoutFallback(getLeads({ limit: 150 }), CORE_LOAD_TIMEOUT_MS, [] as PlaceResult[]),
-      withTimeoutFallback(getAnalyticsSummaryCached(), CORE_LOAD_TIMEOUT_MS, EMPTY_ANALYTICS_SUMMARY),
-    ])
-      .then(([creditSummary, leadItems, analyticsSummary]) => {
-        if (cancelled) return;
-        if (creditSummary?.subscriptionTier) {
-          setTier(resolveSubscriptionTier(creditSummary.subscriptionTier));
-        }
-        setLeads(Array.isArray(leadItems) ? leadItems : []);
-        setSummary(analyticsSummary || EMPTY_ANALYTICS_SUMMARY);
-        setSummarySchemaReady((analyticsSummary || EMPTY_ANALYTICS_SUMMARY).schemaReady);
-        setSummarySchemaWarning((analyticsSummary || EMPTY_ANALYTICS_SUMMARY).schemaWarning || null);
-        if (!creditSummary) {
-          setRuntimeWarning("Analiz verileri kısmi yüklendi (zaman aşımı). Sayfayı yenileyip tekrar deneyin.");
-        } else {
-          setRuntimeWarning(null);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setCoreLoading(false);
-      });
+
+    (async () => {
+      setCoreLoading(true);
+      setCoreError(null);
+      setRuntimeWarning(null);
+
+      const [creditResult, leadsResult, analyticsResult] = await Promise.allSettled([
+        withTimeout(getCreditSummary(), CORE_LOAD_TIMEOUT_MS, "Kredi ozeti"),
+        withTimeout(getLeads({ limit: 150 }), CORE_LOAD_TIMEOUT_MS, "Lead seti"),
+        withTimeout(getAnalyticsSummaryCached(), CORE_LOAD_TIMEOUT_MS, "Analitik ozeti"),
+      ]);
+
+      if (cancelled) return;
+
+      const warnings: string[] = [];
+
+      if (creditResult.status === "fulfilled" && creditResult.value?.subscriptionTier) {
+        setTier(resolveSubscriptionTier(creditResult.value.subscriptionTier));
+      } else if (creditResult.status === "rejected") {
+        warnings.push(toUiError(creditResult.reason, "Kredi ozeti yuklenemedi."));
+      }
+
+      if (leadsResult.status === "fulfilled") {
+        setLeads(Array.isArray(leadsResult.value) ? leadsResult.value : []);
+      } else {
+        setLeads([]);
+        warnings.push(toUiError(leadsResult.reason, "Lead seti yuklenemedi."));
+      }
+
+      if (analyticsResult.status === "fulfilled") {
+        setSummary(analyticsResult.value);
+        setSummarySchemaReady(analyticsResult.value.schemaReady);
+        setSummarySchemaWarning(analyticsResult.value.schemaWarning || null);
+      } else {
+        setSummary(null);
+        setCoreError(toUiError(analyticsResult.reason, "Analitik ozeti gecici olarak yuklenemedi."));
+      }
+
+      setRuntimeWarning(warnings.length > 0 ? warnings.join(" ") : null);
+      setCoreLoading(false);
+    })();
+
     return () => {
       cancelled = true;
     };
@@ -118,30 +142,39 @@ export default function AnalyticsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setHistoryLoading(true);
-    withTimeoutFallback(
-      getSearchReportHistoryCached({ limit: HISTORY_PAGE_SIZE, offset: 0, query: historyQuery }),
-      HISTORY_LOAD_TIMEOUT_MS,
-      {
-        items: [],
-        total: 0,
-        hasMore: false,
-        nextOffset: null,
-        schemaReady: true,
-      }
-    )
-      .then((res) => {
+
+    (async () => {
+      setHistoryLoading(true);
+      setHistoryError(null);
+
+      try {
+        const result = await withTimeout(
+          getSearchReportHistoryCached({ limit: HISTORY_PAGE_SIZE, offset: 0, query: historyQuery }),
+          HISTORY_LOAD_TIMEOUT_MS,
+          "Rapor gecmisi"
+        );
+
         if (cancelled) return;
-        setHistory(res.items);
-        setHistoryTotal(res.total);
-        setHistoryHasMore(res.hasMore);
-        setHistoryOffset(res.nextOffset || 0);
-        setHistorySchemaReady(res.schemaReady);
-        setHistorySchemaWarning(res.schemaWarning || null);
-      })
-      .finally(() => {
-        if (!cancelled) setHistoryLoading(false);
-      });
+        setHistory(result.items);
+        setHistoryTotal(result.total);
+        setHistoryHasMore(result.hasMore);
+        setHistoryOffset(result.nextOffset || 0);
+        setHistorySchemaReady(result.schemaReady);
+        setHistorySchemaWarning(result.schemaWarning || null);
+      } catch (error) {
+        if (cancelled) return;
+        setHistory([]);
+        setHistoryTotal(0);
+        setHistoryHasMore(false);
+        setHistoryOffset(0);
+        setHistoryError(toUiError(error, "Rapor gecmisi yuklenemedi."));
+      } finally {
+        if (!cancelled) {
+          setHistoryLoading(false);
+        }
+      }
+    })();
+
     return () => {
       cancelled = true;
     };
@@ -150,14 +183,22 @@ export default function AnalyticsPage() {
   const handleLoadMore = async () => {
     if (!historyHasMore || historyLoadingMore) return;
     setHistoryLoadingMore(true);
+    setHistoryError(null);
+
     try {
-      const res = await getSearchReportHistoryCached({ limit: HISTORY_PAGE_SIZE, offset: historyOffset, query: historyQuery });
-      setHistory((curr) => [...curr, ...res.items]);
-      setHistoryHasMore(res.hasMore);
-      setHistoryOffset(res.nextOffset || historyOffset);
-      setHistoryTotal(res.total);
-      setHistorySchemaReady(res.schemaReady);
-      setHistorySchemaWarning(res.schemaWarning || null);
+      const result = await withTimeout(
+        getSearchReportHistoryCached({ limit: HISTORY_PAGE_SIZE, offset: historyOffset, query: historyQuery }),
+        HISTORY_LOAD_TIMEOUT_MS,
+        "Rapor gecmisi"
+      );
+      setHistory((current) => [...current, ...result.items]);
+      setHistoryHasMore(result.hasMore);
+      setHistoryOffset(result.nextOffset || historyOffset);
+      setHistoryTotal(result.total);
+      setHistorySchemaReady(result.schemaReady);
+      setHistorySchemaWarning(result.schemaWarning || null);
+    } catch (error) {
+      setHistoryError(toUiError(error, "Rapor gecmisi genisletilemedi."));
     } finally {
       setHistoryLoadingMore(false);
     }
@@ -168,8 +209,8 @@ export default function AnalyticsPage() {
 
   if (coreLoading) {
     return (
-      <div className="h-[60vh] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      <div className="flex h-[60vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -177,161 +218,183 @@ export default function AnalyticsPage() {
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
       <div>
-        <h1 className="text-3xl font-bold bg-gradient-to-r from-foreground to-gray-400 bg-clip-text text-transparent flex items-center gap-2">
-          <BarChart3 className="w-7 h-7 text-primary" />
+        <h1 className="flex items-center gap-2 bg-gradient-to-r from-foreground to-gray-400 bg-clip-text text-3xl font-bold text-transparent">
+          <BarChart3 className="h-7 w-7 text-primary" />
           Analizler
         </h1>
-        <p className="text-muted-foreground mt-1">Kullanıcı analizi ve arama bazlı rapor geçmişi.</p>
+        <p className="mt-1 text-muted-foreground">Kullanici analizi ve arama bazli rapor gecmisi.</p>
       </div>
 
       <UsageView tier={tier} />
 
-      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
-          <p className="text-xs text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Toplam Arama</p>
-          <p className="mt-2 text-2xl font-black text-foreground">{summary?.totalSearches ?? 0}</p>
-        </div>
-        <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
-          <p className="text-xs text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Hazır Rapor</p>
-          <p className="mt-2 text-2xl font-black text-emerald-300">
-            {summary?.readyReports ?? 0}
-            <span className="text-sm text-foreground/60 dark:text-foreground/40 ml-1">/ {summary?.totalReports ?? 0}</span>
-          </p>
-        </div>
-        <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
-          <p className="text-xs text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Ort. Fırsat Puanı</p>
-          <p className="mt-2 text-2xl font-black text-primary">{summary?.averageOpportunityScore ?? 0}</p>
-        </div>
-        <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
-          <p className="text-xs text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Son Rapor</p>
-          <p className="mt-2 text-sm font-bold text-foreground/80">
-            {summary?.lastReportAt ? new Date(summary.lastReportAt).toLocaleString() : "Henüz rapor yok"}
-          </p>
-        </div>
-      </section>
-
-      <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
-          <p className="text-xs text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Scrape Başarı</p>
-          <p className="mt-2 text-2xl font-black text-emerald-300">
-            {summary?.scrapeMetrics?.successRate ?? 0}%
-          </p>
-          <p className="text-[11px] text-foreground/60 dark:text-foreground/40 mt-1">
-            completed: {summary?.scrapeMetrics?.completed ?? 0} | failed: {summary?.scrapeMetrics?.failed ?? 0}
-          </p>
-        </div>
-        <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
-          <p className="text-xs text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Boş Completed</p>
-          <p className="mt-2 text-2xl font-black text-amber-200">
-            {summary?.scrapeMetrics?.emptyCompleted ?? 0}
-          </p>
-          <p className="text-[11px] text-foreground/60 dark:text-foreground/40 mt-1">E-posta çıkmayan COMPLETED kayıt</p>
-        </div>
-        <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
-          <p className="text-xs text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Skipped</p>
-          <p className="mt-2 text-2xl font-black text-foreground">{summary?.scrapeMetrics?.skipped ?? 0}</p>
-          <p className="text-[11px] text-foreground/60 dark:text-foreground/40 mt-1">Website olmayan veya atlanan kayıt</p>
-        </div>
-        <div className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-4">
-          <p className="text-xs text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Ort. Süre</p>
-          <p className="mt-2 text-2xl font-black text-primary">
-            {summary?.scrapeMetrics?.avgDurationMs ?? 0} ms
-          </p>
-          <p className="text-[11px] text-foreground/60 dark:text-foreground/40 mt-1">Sadece COMPLETED kayıtlar</p>
-        </div>
-      </section>
-
       {!schemaReady ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-          {schemaWarning || "Rapor geçmişi geçici olarak devre dışı; migration bekleniyor."}
+          {schemaWarning || "Rapor gecmisi gecici olarak devre disi; migration bekleniyor."}
         </div>
       ) : null}
+
       {runtimeWarning ? (
         <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 px-4 py-3 text-sm text-blue-100">
           {runtimeWarning}
         </div>
       ) : null}
 
+      {coreError ? (
+        <div className="rounded-2xl border border-red-500/25 bg-red-500/10 p-5 text-sm text-red-100">
+          <div className="flex items-start gap-3">
+            <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+              <div className="font-semibold">Analitik ozeti su anda hazir degil.</div>
+              <div className="mt-1 text-red-100/80">{coreError}</div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <MetricCard label="Toplam Arama" value={String(summary?.totalSearches ?? "--")} />
+            <MetricCard
+              label="Hazir Rapor"
+              value={
+                typeof summary?.readyReports === "number" && typeof summary?.totalReports === "number"
+                  ? `${summary.readyReports} / ${summary.totalReports}`
+                  : "--"
+              }
+              accent="text-emerald-300"
+            />
+            <MetricCard
+              label="Ort. Firsat Puani"
+              value={typeof summary?.averageOpportunityScore === "number" ? String(summary.averageOpportunityScore) : "--"}
+              accent="text-primary"
+            />
+            <MetricCard
+              label="Son Rapor"
+              value={summary?.lastReportAt ? new Date(summary.lastReportAt).toLocaleString("tr-TR") : "Henuz rapor yok"}
+            />
+          </section>
+
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+              label="Scrape Basari"
+              value={
+                typeof summary?.scrapeMetrics?.successRate === "number"
+                  ? `${summary.scrapeMetrics.successRate}%`
+                  : "--"
+              }
+              hint={`completed: ${summary?.scrapeMetrics?.completed ?? "--"} | failed: ${summary?.scrapeMetrics?.failed ?? "--"}`}
+              accent="text-emerald-300"
+            />
+            <MetricCard
+              label="Bos Completed"
+              value={typeof summary?.scrapeMetrics?.emptyCompleted === "number" ? String(summary.scrapeMetrics.emptyCompleted) : "--"}
+              hint="E-posta cikmayan COMPLETED kayit"
+              accent="text-amber-200"
+            />
+            <MetricCard
+              label="Skipped"
+              value={typeof summary?.scrapeMetrics?.skipped === "number" ? String(summary.scrapeMetrics.skipped) : "--"}
+              hint="Website olmayan veya atlanan kayit"
+            />
+            <MetricCard
+              label="Ort. Sure"
+              value={
+                typeof summary?.scrapeMetrics?.avgDurationMs === "number"
+                  ? `${summary.scrapeMetrics.avgDurationMs} ms`
+                  : "--"
+              }
+              hint="Sadece COMPLETED kayitlar"
+              accent="text-primary"
+            />
+          </section>
+        </>
+      )}
+
       <div className="space-y-3">
-        <h2 className="text-lg font-bold text-foreground">Pazar Görünümü (Lead Seti)</h2>
+        <h2 className="text-lg font-bold text-foreground">Pazar Gorunumu (Unlocked Inventory)</h2>
         {leads.length > 0 ? (
-          <div className="h-[220px] bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl overflow-hidden">
+          <div className="h-[220px] overflow-hidden rounded-2xl border border-border/10 bg-white/5">
             <AnalyticsSlot results={leads} reportId={summary?.lastReadyReportId} />
           </div>
         ) : (
-          <div className="text-sm text-foreground/70 dark:text-foreground/50 bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-6">
-            Henüz lead yok. Önce keşif yapıp mail kilidini açın.
+          <div className="rounded-2xl border border-border/10 bg-white/5 p-6 text-sm text-foreground/50">
+            Henuz unlocked lead yok. Once kesif yapip email kilidini acin.
           </div>
         )}
       </div>
 
-      <section className="bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 rounded-2xl p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <h2 className="text-lg font-bold text-foreground">Rapor Geçmişi</h2>
-          <div className="flex items-center gap-2 w-full md:w-auto">
+      <section className="space-y-4 rounded-2xl border border-border/10 bg-white/5 p-5">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <h2 className="text-lg font-bold text-foreground">Rapor Gecmisi</h2>
+          <div className="flex w-full items-center gap-2 md:w-auto">
             <div className="relative w-full md:w-80">
-              <Search className="w-4 h-4 text-foreground/60 dark:text-foreground/40 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/40" />
               <input
                 value={historyQueryInput}
-                onChange={(e) => setHistoryQueryInput(e.target.value)}
-                placeholder="Şehir veya anahtar kelime ara..."
-                className="w-full h-10 rounded-xl bg-white dark:bg-white/5 dark:bg-black/30 border border-border/40 dark:border-border/10 pl-9 pr-3 text-sm text-foreground/80 placeholder:text-foreground/50 dark:placeholder:text-foreground/30 outline-none focus:ring-2 focus:ring-primary/30"
+                onChange={(event) => setHistoryQueryInput(event.target.value)}
+                placeholder="Sehir veya anahtar kelime ara..."
+                className="h-10 w-full rounded-xl border border-border/10 bg-black/30 pl-9 pr-3 text-sm text-foreground/80 outline-none focus:ring-2 focus:ring-primary/30 placeholder:text-foreground/30"
               />
             </div>
             <button
+              type="button"
               onClick={() => setHistoryQuery(historyQueryInput.trim())}
-              className="h-10 px-4 rounded-xl bg-foreground text-black text-sm font-black hover:bg-gray-200 transition-all"
+              className="h-10 rounded-xl bg-foreground px-4 text-sm font-black text-black transition-all hover:bg-gray-200"
             >
               Filtrele
             </button>
           </div>
         </div>
 
-        <div className="text-xs text-foreground/70 dark:text-foreground/50">{historyTotal} rapor kaydı</div>
+        <div className="text-xs text-foreground/50">{historyTotal} rapor kaydi</div>
 
-        <div className="divide-y divide-border/10 border border-border/40 dark:border-border/10 rounded-2xl overflow-hidden bg-white dark:bg-white/5 dark:bg-black/20">
+        <div className="overflow-hidden rounded-2xl border border-border/10 bg-black/20">
           {historyLoading ? (
-            <div className="p-8 flex items-center justify-center">
-              <Loader2 className="w-5 h-5 animate-spin text-foreground/60" />
+            <div className="flex items-center justify-center p-8">
+              <Loader2 className="h-5 w-5 animate-spin text-foreground/60" />
             </div>
+          ) : historyError ? (
+            <div className="p-8 text-sm text-red-200">{historyError}</div>
           ) : history.length === 0 ? (
-            <div className="p-8 text-sm text-foreground/60 dark:text-foreground/40 text-center">
-              {historySchemaReady ? "Rapor kaydı bulunamadı." : "Rapor geçmişi veritabanı güncellemesi sonrası aktif olacak."}
+            <div className="p-8 text-center text-sm text-foreground/40">
+              {historySchemaReady ? "Rapor kaydi bulunamadi." : "Rapor gecmisi veritabani guncellemesi sonrasi aktif olacak."}
             </div>
           ) : (
-            history.map((item) => (
-              <div key={item.id} className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors">
-                <div className="min-w-0">
-                  <div className="text-sm font-black text-foreground line-clamp-1">{item.keyword}</div>
-                  <div className="mt-1 text-xs text-foreground/70 dark:text-foreground/50 line-clamp-1">{item.city}</div>
-                  <div className="mt-1 text-[11px] text-foreground/50 dark:text-foreground/30">{new Date(item.createdAt).toLocaleString()}</div>
-                </div>
+            <div className="divide-y divide-border/10">
+              {history.map((item) => (
+                <div key={item.id} className="flex flex-col gap-3 p-4 transition-colors hover:bg-white/5 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0">
+                    <div className="line-clamp-1 text-sm font-black text-foreground">{item.keyword}</div>
+                    <div className="mt-1 line-clamp-1 text-xs text-foreground/50">{item.city}</div>
+                    <div className="mt-1 text-[11px] text-foreground/30">{new Date(item.createdAt).toLocaleString("tr-TR")}</div>
+                  </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`text-[11px] px-2 py-1 rounded border ${statusClass(item.status)}`}>{statusLabel(item.status)}</span>
-                  <span className="text-xs text-foreground/60">
-                    Fırsat: {typeof item.opportunityScore === "number" ? item.opportunityScore.toFixed(1) : "—"}
-                  </span>
-                  <Link
-                    href={`/dashboard/analytics/report?reportId=${encodeURIComponent(item.id)}`}
-                    className="text-xs font-black px-3 py-1.5 rounded-lg bg-primary text-foreground hover:bg-primary/90"
-                  >
-                    Raporu Aç
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`rounded border px-2 py-1 text-[11px] ${statusClass(item.status)}`}>{statusLabel(item.status)}</span>
+                    <span className="text-xs text-foreground/60">
+                      Firsat: {typeof item.opportunityScore === "number" ? item.opportunityScore.toFixed(1) : "-"}
+                    </span>
+                    <Link
+                      href={`/dashboard/analytics/report?reportId=${encodeURIComponent(item.id)}`}
+                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-black text-foreground hover:bg-primary/90"
+                    >
+                      Raporu ac
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            ))
+              ))}
+            </div>
           )}
         </div>
 
         {historyHasMore ? (
           <div className="flex justify-center">
             <button
+              type="button"
               onClick={handleLoadMore}
               disabled={historyLoadingMore}
-              className="px-4 py-2 rounded-xl bg-foreground text-black text-xs font-black hover:bg-gray-200 disabled:opacity-60"
+              className="rounded-xl bg-foreground px-4 py-2 text-xs font-black text-black transition-all hover:bg-gray-200 disabled:opacity-60"
             >
-              {historyLoadingMore ? "Yükleniyor..." : "Daha Fazla"}
+              {historyLoadingMore ? "Yukleniyor..." : "Daha fazla"}
             </button>
           </div>
         ) : null}

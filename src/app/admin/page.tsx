@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/admin-guard";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { CommandCenterClient } from "./CommandCenterClient";
 
 export default async function AdminDashboard() {
@@ -8,7 +8,7 @@ export default async function AdminDashboard() {
     try {
         admin = await requireAdmin();
     } catch {
-        redirect("/dashboard");
+        notFound();
     }
 
     const now = new Date();
@@ -65,7 +65,7 @@ export default async function AdminDashboard() {
                 action: true,
                 createdAt: true,
                 ip: true,
-                user: { select: { email: true, name: true } },
+                actor: { select: { email: true, name: true } },
             },
         }),
     ]);

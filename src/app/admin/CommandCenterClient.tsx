@@ -37,7 +37,7 @@ type AuditEntry = {
     action: string;
     createdAt: string;
     ip: string | null;
-    user: { email: string | null; name: string | null } | null;
+    actor: { email: string | null; name: string | null } | null;
 };
 
 type Props = {
@@ -222,7 +222,7 @@ export function CommandCenterClient({ stats, recentTransactions, recentAuditLogs
                             >
                                 <div className="min-w-0 flex-1">
                                     <p className="text-sm font-bold truncate text-zinc-100">
-                                        {l.user?.email || l.user?.name || "Sistem"}
+                                        {l.actor?.email || l.actor?.name || "Sistem"}
                                     </p>
                                     <p className="text-xs font-medium text-zinc-400 mt-0.5">
                                         {l.action}

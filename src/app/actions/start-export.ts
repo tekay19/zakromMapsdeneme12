@@ -1,17 +1,15 @@
 "use server";
 
-import { auth } from "@/auth";
-import { addExportJob } from "@/lib/queue/export-queue";
-import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
-import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+
+import { auth } from "@/auth";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { getRequestMeta } from "@/lib/auth/request-meta";
-import { assertWorkerOnline } from "@/lib/queue/worker-health";
 import { withTenantTransaction } from "@/lib/db/tenant-context";
-
-const EXPORT_COST_PER_ROW = 0; // CSV/Excel/JSON export ücretsiz (rakiplerle rekabet)
-const EMAIL_UNLOCK_COST_PER_PLACE = 5; // pricing.ts UNLOCK_CONTACT ile senkron
+import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
+import { addExportJob } from "@/lib/queue/export-queue";
+import { assertWorkerOnline } from "@/lib/queue/worker-health";
+import { getStructuredExportCreditCost, getUnlockContactCreditCost } from "@/lib/constants/pricing";
 
 export async function startExport(args: {
     placeIds: string[];
@@ -19,7 +17,7 @@ export async function startExport(args: {
     includeEmails?: boolean;
 }) {
     const session = await auth();
-    if (!session?.user?.id) throw new Error("Oturum açmanız gerekiyor.");
+    if (!session?.user?.id) throw new Error("Oturum acmaniz gerekiyor.");
     const userId = session.user.id;
 
     const user = await withTenantTransaction(userId, async (tx) =>
@@ -31,7 +29,7 @@ export async function startExport(args: {
     const format = args.format;
     const includeEmails = Boolean(args.includeEmails);
     const uniqueIds = Array.from(new Set(args.placeIds.filter(Boolean))).slice(0, 2000);
-    if (uniqueIds.length === 0) throw new Error("Dışa aktarılacak kayıt bulunamadı.");
+    if (uniqueIds.length === 0) throw new Error("Disa aktarilacak kayit bulunamadi.");
 
     {
         const { ip, userAgent } = await getRequestMeta();
@@ -45,7 +43,7 @@ export async function startExport(args: {
     }
 
     if (!plan.features.export.includes(format)) {
-        throw new Error(`${format.toUpperCase()} dışa aktarma işlemi ${tier} planında desteklenmiyor.`);
+        throw new Error(`${format.toUpperCase()} disa aktarma islemi ${tier} planinda desteklenmiyor.`);
     }
 
     let unlockCost = 0;
@@ -53,7 +51,7 @@ export async function startExport(args: {
 
     if (includeEmails) {
         if (!plan.features.emailEnrichment) {
-            throw new Error("Maillerle dışa aktarma için Growth veya Business planı gerekir.");
+            throw new Error("Maillerle disa aktarma icin Growth veya Business plani gerekir.");
         }
         const lockedLeads = await withTenantTransaction(userId, async (tx) =>
             tx.lead.findMany({
@@ -65,16 +63,15 @@ export async function startExport(args: {
                 select: { id: true },
             })
         );
-        lockedLeadIds = lockedLeads.map(l => l.id);
-        unlockCost = lockedLeadIds.length * EMAIL_UNLOCK_COST_PER_PLACE;
+        lockedLeadIds = lockedLeads.map((lead) => lead.id);
+        unlockCost = getUnlockContactCreditCost(lockedLeadIds.length);
     }
 
-    // Satır başına kredi maliyeti
-    const exportCost = uniqueIds.length * EXPORT_COST_PER_ROW;
+    const exportCost = getStructuredExportCreditCost(uniqueIds.length);
     const totalCost = exportCost + unlockCost;
     if ((user?.credits ?? 0) < totalCost) {
         throw new Error(
-            `Yetersiz bakiye. Bu işlem için ${totalCost} kredi gerekiyor (Export: ${exportCost}, Mail kilidi: ${unlockCost}).`
+            `Yetersiz bakiye. Bu islem icin ${totalCost} kredi gerekiyor (Export: ${exportCost}, Mail kilidi: ${unlockCost}).`
         );
     }
 
@@ -100,8 +97,8 @@ export async function startExport(args: {
                 amount: -totalCost,
                 type: "EXPORT",
                 description: includeEmails
-                    ? `${format.toUpperCase()} dışa aktarma (mailler dahil)`
-                    : `${format.toUpperCase()} dışa aktarma`,
+                    ? `${format.toUpperCase()} disa aktarma (mailler dahil)`
+                    : `${format.toUpperCase()} disa aktarma`,
                 metadata: {
                     format,
                     includeEmails,
@@ -121,7 +118,7 @@ export async function startExport(args: {
             action: "EXPORT_JOB_ENQUEUED",
             ip,
             userAgent,
-            metadata: { jobId, format, includeEmails, placeCount: uniqueIds.length, unlockCost, exportCost: 0, totalCost },
+            metadata: { jobId, format, includeEmails, placeCount: uniqueIds.length, unlockCost, exportCost, totalCost },
         });
     }
     return { jobId };

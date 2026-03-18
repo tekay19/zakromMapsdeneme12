@@ -4,6 +4,8 @@ import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 
+import { formatUserRoleLabel } from "@/lib/admin/access";
+
 type Props = {
     children: React.ReactNode;
     userRole: string;
@@ -13,6 +15,27 @@ type Props = {
 
 export function AdminLayoutClient({ children, userRole, userEmail, userName }: Props) {
     const [collapsed, setCollapsed] = useState(false);
+
+    useEffect(() => {
+        const root = document.documentElement;
+        const body = document.body;
+        const rootWasDark = root.classList.contains("dark");
+        const bodyWasDark = body.classList.contains("dark");
+        const prevRootColorScheme = root.style.colorScheme;
+        const prevBodyColorScheme = body.style.colorScheme;
+
+        if (!rootWasDark) root.classList.add("dark");
+        if (!bodyWasDark) body.classList.add("dark");
+        root.style.colorScheme = "dark";
+        body.style.colorScheme = "dark";
+
+        return () => {
+            if (!rootWasDark) root.classList.remove("dark");
+            if (!bodyWasDark) body.classList.remove("dark");
+            root.style.colorScheme = prevRootColorScheme;
+            body.style.colorScheme = prevBodyColorScheme;
+        };
+    }, []);
 
     useEffect(() => {
         try {
@@ -36,7 +59,7 @@ export function AdminLayoutClient({ children, userRole, userEmail, userName }: P
     }, []);
 
     return (
-        <div className="flex h-screen bg-black text-foreground overflow-hidden font-sans selection:bg-red-500/30 selection:text-foreground">
+        <div className="dark flex h-screen overflow-hidden bg-[#020617] text-foreground font-sans selection:bg-red-500/30 selection:text-foreground [color-scheme:dark]">
             {/* Ambient Background */}
             <div className="fixed inset-0 pointer-events-none -z-10 opacity-20 bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-red-500/20 via-orange-500/5 to-transparent blur-[100px]" />
             <div className="fixed inset-0 pointer-events-none -z-10 opacity-20 bg-[radial-gradient(ellipse_at_bottom_right,_var(--tw-gradient-stops))] from-orange-500/20 via-red-500/5 to-transparent blur-[100px]" />
@@ -58,12 +81,12 @@ export function AdminLayoutClient({ children, userRole, userEmail, userName }: P
                     <div className="flex items-center gap-3">
                         <div className="h-2 w-2 rounded-full bg-green-500 animate-[pulse_2s_ease-in-out_infinite] shadow-[0_0_12px_rgba(34,197,94,0.6)]" />
                         <span className="text-sm font-semibold text-foreground/70">
-                            Admin Sistem Paneli
+                            Super Admin Paneli
                         </span>
                     </div>
                     <div className="flex items-center gap-4">
                         <div className="px-3 py-1 rounded-full font-bold text-[11px] uppercase tracking-widest bg-gradient-to-r from-red-500/10 to-orange-500/10 border border-red-500/20 text-red-400 shadow-sm">
-                            {userRole}
+                            {formatUserRoleLabel(userRole)}
                         </div>
                         <div className="h-6 w-px bg-zinc-800" />
                         <span className="text-sm font-medium text-foreground/80">

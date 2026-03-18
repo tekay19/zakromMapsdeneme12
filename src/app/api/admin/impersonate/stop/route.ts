@@ -1,43 +1,69 @@
-import { IMPERSONATION_COOKIE_NAME, IMPERSONATION_COOKIE_ALIASES, verifyImpersonationToken } from "@/lib/auth/impersonation";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+
+import {
+  IMPERSONATION_COOKIE_ALIASES,
+  isImpersonationSessionValid,
+  verifyImpersonationToken,
+} from "@/lib/auth/impersonation";
 import { logAuditEvent } from "@/lib/auth/audit";
+import { getRequestMeta } from "@/lib/auth/request-meta";
+import { requireValidatedSessionActor } from "@/lib/auth/session-token";
+import { jsonUnauthorized } from "@/lib/api/responses";
 
 export async function POST(request: Request) {
-    const cookieStore = await cookies();
+  const cookieStore = await cookies();
+  const validatedSession = await requireValidatedSessionActor();
 
-    // Attempt to read the impersonation token for audit purposes
-    let adminId: string | null = null;
-    let targetUserId: string | null = null;
-    for (const alias of IMPERSONATION_COOKIE_ALIASES) {
-        const cookie = cookieStore.get(alias);
-        if (cookie?.value) {
-            try {
-                const decoded = await verifyImpersonationToken(cookie.value);
-                if (decoded) {
-                    adminId = (decoded.impersonatedBy as string) || null;
-                    targetUserId = (decoded.sub as string) || null;
-                }
-            } catch { /* ignore */ }
-            break;
-        }
+  let impersonationPayload = null;
+  for (const alias of IMPERSONATION_COOKIE_ALIASES) {
+    const cookie = cookieStore.get(alias);
+    if (!cookie?.value) {
+      continue;
     }
 
-    // Clear all possible impersonation cookie aliases
-    for (const alias of IMPERSONATION_COOKIE_ALIASES) {
-        cookieStore.delete(alias);
+    impersonationPayload = await verifyImpersonationToken(cookie.value);
+    if (impersonationPayload) {
+      break;
     }
+  }
 
-    // Audit log the stop event
-    if (adminId) {
-        void logAuditEvent({
-            userId: adminId,
-            action: "ADMIN_IMPERSONATE_STOP",
-            ip: request.headers.get("x-forwarded-for") || "",
-            metadata: { targetUserId },
-        });
-    }
+  for (const alias of IMPERSONATION_COOKIE_ALIASES) {
+    cookieStore.delete(alias);
+  }
 
-    // Redirect back to the admin users list
-    return NextResponse.redirect(new URL("/admin/users", request.url));
+  if (!validatedSession || !impersonationPayload) {
+    return jsonUnauthorized("Gecerli bir impersonation oturumu bulunamadi.");
+  }
+
+  const activeSession = {
+    userId: validatedSession.actor.id,
+    role: validatedSession.actor.role,
+    sessionNonce: validatedSession.actor.sessionNonce,
+    jwtValidFrom: Math.floor(validatedSession.actor.jwtValidFrom.getTime() / 1000),
+  };
+
+  if (!isImpersonationSessionValid(impersonationPayload, activeSession)) {
+    return jsonUnauthorized("Impersonation oturumu gecersiz veya suresi dolmus.");
+  }
+
+  const requestMeta = await getRequestMeta(request);
+  await logAuditEvent({
+    actorUserId: validatedSession.actor.id,
+    actorRole: validatedSession.actor.role,
+    action: "ADMIN_IMPERSONATE_STOP",
+    targetType: "user",
+    targetId: impersonationPayload.sub,
+    ip: requestMeta.ip,
+    userAgent: requestMeta.userAgent,
+    requestId: requestMeta.requestId,
+    route: requestMeta.route,
+    result: "success",
+    metadata: {
+      targetUserId: impersonationPayload.sub,
+      impersonationId: impersonationPayload.impersonationId,
+    },
+  });
+
+  return NextResponse.json({ ok: true, redirectUrl: "/admin/users" });
 }

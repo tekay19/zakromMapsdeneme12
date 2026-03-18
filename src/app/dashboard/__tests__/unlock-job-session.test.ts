@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import {
   clearUnlockJobSession,
   readUnlockJobSession,
+  resolveInitialUnlockJobState,
   saveUnlockJobSession,
   UNLOCK_JOB_SESSION_KEY,
   UNLOCK_JOB_SESSION_TTL_MS,
@@ -63,8 +64,12 @@ describe("unlock job session helpers", () => {
       savedAtMs: now,
     });
 
-    expect(readUnlockJobSession(now + UNLOCK_JOB_SESSION_TTL_MS + 1)).toBeNull();
-    expect((global as any).window.localStorage.getItem(UNLOCK_JOB_SESSION_KEY)).toBeNull();
+    expect(
+      readUnlockJobSession(now + UNLOCK_JOB_SESSION_TTL_MS + 1),
+    ).toBeNull();
+    expect(
+      (global as any).window.localStorage.getItem(UNLOCK_JOB_SESSION_KEY),
+    ).toBeNull();
   });
 
   it("clears by job id and full clear", () => {
@@ -92,5 +97,47 @@ describe("unlock job session helpers", () => {
     });
     clearUnlockJobSession();
     expect(readUnlockJobSession(now + 500)).toBeNull();
+  });
+
+  it("resolves initial unlock state from saved progress", () => {
+    const now = Date.now();
+    saveUnlockJobSession({
+      jobId: "job-5",
+      placeIds: ["p-11", "p-12"],
+      startedAtMs: now - 8_000,
+      source: "leads",
+      savedAtMs: now,
+      progress: {
+        totalTargets: 4,
+        processed: 2,
+        completed: 1,
+        failed: 0,
+        skipped: 0,
+        withEmail: 1,
+        unlocked: 1,
+        cost: 3,
+        startedAtMs: now - 6_000,
+        updatedAtMs: now,
+      },
+    });
+
+    expect(resolveInitialUnlockJobState(now + 250)).toEqual({
+      jobId: "job-5",
+      placeIds: ["p-11", "p-12"],
+      startedAtMs: now - 6_000,
+      source: "leads",
+      progress: {
+        totalTargets: 4,
+        processed: 2,
+        completed: 1,
+        failed: 0,
+        skipped: 0,
+        withEmail: 1,
+        unlocked: 1,
+        cost: 3,
+        startedAtMs: now - 6_000,
+        updatedAtMs: now,
+      },
+    });
   });
 });

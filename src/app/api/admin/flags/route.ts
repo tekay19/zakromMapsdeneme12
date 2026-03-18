@@ -1,56 +1,93 @@
-import { requireAdmin, adminErrorResponse } from "@/lib/auth/admin-guard";
-import { redis } from "@/lib/redis";
+import { adminErrorResponse, requireAdmin } from "@/lib/auth/admin-guard";
+import { extractAdminStepUpPayload, requireAdminStepUp } from "@/lib/admin/step-up";
+import { logAuditEvent } from "@/lib/auth/audit";
+import { getRequestMeta } from "@/lib/auth/request-meta";
+import {
+  isAdminFeatureFlagKey,
+  readAdminFeatureFlags,
+  writeAdminFeatureFlag,
+} from "@/lib/admin/feature-flags";
+
+function toFlagResponse(flag: Awaited<ReturnType<typeof readAdminFeatureFlags>>[number]) {
+  return {
+    ...flag,
+    name: flag.key,
+  };
+}
 
 export async function GET() {
-    try {
-        await requireAdmin();
+  try {
+    await requireAdmin("manage_feature_flags");
 
-        const keys = await redis.keys("feature_flag:*");
-
-        const flags = await Promise.all(
-            keys.map(async (key: string) => {
-                const name = key.replace("feature_flag:", "");
-                const val = await redis.get(key);
-                return { name, enabled: val === "1" || val === "true" };
-            })
-        );
-
-        // Pre-fill default ones if they don't exist yet
-        const defaults = [
-            "stripe_payments",
-            "python_scraper_v2",
-            "beta_mode",
-            "signups_enabled",
-            "deep_search"
-        ];
-
-        const mergedFlags = [...flags];
-        for (const defaultFlag of defaults) {
-            if (!flags.some((f: { name: string }) => f.name === defaultFlag)) {
-                mergedFlags.push({ name: defaultFlag, enabled: false });
-            }
-        }
-
-        return Response.json({ flags: mergedFlags });
-    } catch (error) {
-        return adminErrorResponse(error);
-    }
+    const flags = await readAdminFeatureFlags();
+    return Response.json({ flags: flags.map(toFlagResponse) });
+  } catch (error) {
+    return adminErrorResponse(error);
+  }
 }
 
 export async function POST(request: Request) {
-    try {
-        await requireAdmin();
-        const body = await request.json();
-        const { name, enabled } = body;
+  try {
+    const admin = await requireAdmin("manage_feature_flags");
+    const body = await request.json().catch(() => ({}));
 
-        if (!name) {
-            return Response.json({ error: "Feature flag ismi zorunludur." }, { status: 400 });
-        }
+    await requireAdminStepUp({
+      adminUserId: admin.userId,
+      action: "feature_flag_update",
+      payload: extractAdminStepUpPayload(body),
+      request,
+    });
+    const candidateKey =
+      typeof body.key === "string"
+        ? body.key.trim()
+        : typeof body.name === "string"
+          ? body.name.trim()
+          : "";
 
-        await redis.set(`feature_flag:${name}`, enabled ? "1" : "0");
-
-        return Response.json({ success: true, name, enabled });
-    } catch (error) {
-        return adminErrorResponse(error);
+    if (!candidateKey) {
+      return Response.json({ error: "Feature flag anahtari zorunludur." }, { status: 400 });
     }
+
+    if (typeof body.enabled !== "boolean") {
+      return Response.json({ error: "enabled boolean olmalidir." }, { status: 400 });
+    }
+
+    if (!isAdminFeatureFlagKey(candidateKey)) {
+      return Response.json({ error: "Gecersiz feature flag." }, { status: 400 });
+    }
+
+    const { previous, next } = await writeAdminFeatureFlag(candidateKey, body.enabled);
+    const requestMeta = await getRequestMeta(request);
+
+    await logAuditEvent({
+      actorUserId: admin.userId,
+      actorRole: admin.role,
+      action: "ADMIN_FEATURE_FLAG_UPDATE",
+      targetType: "feature_flag",
+      targetId: candidateKey,
+      diff: {
+        before: { enabled: previous.enabled },
+        after: { enabled: next.enabled },
+      },
+      ip: requestMeta.ip,
+      userAgent: requestMeta.userAgent,
+      requestId: requestMeta.requestId,
+      route: requestMeta.route,
+      metadata: {
+        key: next.key,
+        label: next.label,
+        description: next.description,
+        previousEnabled: previous.enabled,
+        enabled: next.enabled,
+      },
+      result: "success",
+    });
+
+    return Response.json({
+      success: true,
+      flag: toFlagResponse(next),
+    });
+  } catch (error) {
+    return adminErrorResponse(error);
+  }
 }

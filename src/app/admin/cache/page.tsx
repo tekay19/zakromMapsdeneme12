@@ -1,9 +1,11 @@
+import { notFound } from "next/navigation";
+
 import { requireAdmin } from "@/lib/auth/admin-guard";
-import { redirect } from "next/navigation";
+
 import { CacheExplorerClient } from "./CacheExplorerClient";
 
 export const metadata = {
-    title: "Cache Yönetimi | Admin Panel"
+    title: "Cache Yonetimi | Super Admin Paneli",
 };
 
 export default async function AdminCachePage() {
@@ -11,7 +13,7 @@ export default async function AdminCachePage() {
     try {
         admin = await requireAdmin();
     } catch {
-        redirect("/dashboard");
+        notFound();
     }
 
     return <CacheExplorerClient adminRole={admin.role} />;

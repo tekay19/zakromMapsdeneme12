@@ -112,7 +112,7 @@ function buildSegmentStats(items: QualityOpportunityPoint[]): SegmentStats[] {
 function PieTooltip({ active, payload }: { active?: boolean; payload?: Array<{ name: string; value: number }> }) {
     if (!active || !payload?.[0]) return null;
     return (
-        <div className="bg-white dark:bg-white/5 dark:bg-black/80 backdrop-blur-md border border-border/40 dark:border-border/10 rounded-lg px-3 py-2 text-xs text-foreground shadow-xl">
+        <div className="bg-white/5 bg-black/80 backdrop-blur-md border border-border/10 rounded-lg px-3 py-2 text-xs text-foreground shadow-xl">
             <span className="font-bold">{payload[0].name}</span>: {payload[0].value} işletme
         </div>
     );
@@ -122,7 +122,7 @@ function PieTooltip({ active, payload }: { active?: boolean; payload?: Array<{ n
 export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoint[] }) {
     if (!items || items.length === 0) {
         return (
-            <div className="rounded-xl border border-border/40 dark:border-border/10 bg-white dark:bg-white/5 dark:bg-black/20 p-6 text-sm text-foreground/70 dark:text-foreground/50 text-center">
+            <div className="rounded-xl border border-border/10 bg-white/5 bg-black/20 p-6 text-sm text-foreground/50 text-center">
                 Segment analizi oluşturulamadı — henüz yeterli veri yok.
             </div>
         );
@@ -148,21 +148,21 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
         <div className="space-y-6">
             {/* Summary row */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="flex items-center gap-3 bg-white dark:bg-white/5 rounded-2xl border border-border/40 dark:border-border/10 p-4">
+                <div className="flex items-center gap-3 bg-white/5 rounded-2xl border border-border/10 p-4">
                     <Layers className="w-6 h-6 text-primary shrink-0" />
                     <div>
                         <p className="text-2xl font-black text-foreground">{items.length}</p>
-                        <p className="text-[11px] text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Toplam Analiz Edilen</p>
+                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">Toplam Analiz Edilen</p>
                     </div>
                 </div>
-                <div className="flex items-center gap-3 bg-white dark:bg-white/5 rounded-2xl border border-border/40 dark:border-border/10 p-4">
+                <div className="flex items-center gap-3 bg-white/5 rounded-2xl border border-border/10 p-4">
                     <Users className="w-6 h-6 text-purple-400 shrink-0" />
                     <div>
                         <p className="text-2xl font-black text-foreground">{activeSegments.length}</p>
-                        <p className="text-[11px] text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">Aktif Segment</p>
+                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">Aktif Segment</p>
                     </div>
                 </div>
-                <div className="flex items-center gap-3 bg-white dark:bg-white/5 rounded-2xl border border-border/40 dark:border-border/10 p-4">
+                <div className="flex items-center gap-3 bg-white/5 rounded-2xl border border-border/10 p-4">
                     <TrendingUp className="w-6 h-6 text-amber-400 shrink-0" />
                     <div>
                         <p className="text-2xl font-black text-foreground">
@@ -176,7 +176,7 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                                         : "Hızlı"
                                 : "—"}
                         </p>
-                        <p className="text-[11px] text-foreground/60 dark:text-foreground/40 uppercase tracking-wider">En Büyük Segment</p>
+                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">En Büyük Segment</p>
                     </div>
                 </div>
             </div>
@@ -184,9 +184,9 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
             {/* Charts: Pie + Bar side by side */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Pie Chart */}
-                <div className="bg-white dark:bg-white/5 dark:bg-black/20 rounded-2xl border border-border/40 dark:border-border/10 p-5">
+                <div className="bg-white/5 bg-black/20 rounded-2xl border border-border/10 p-5">
                     <h4 className="text-sm font-bold text-foreground/80 mb-4 flex items-center gap-2">
-                        <Users className="w-4 h-4 text-foreground/70 dark:text-foreground/50" /> Segment Dağılımı
+                        <Users className="w-4 h-4 text-foreground/50" /> Segment Dağılımı
                     </h4>
                     <div className="h-[220px]">
                         <ResponsiveContainer width="100%" height="100%">
@@ -222,9 +222,9 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                 </div>
 
                 {/* Bar Chart: Dijital vs Kalite per segment */}
-                <div className="bg-white dark:bg-white/5 dark:bg-black/20 rounded-2xl border border-border/40 dark:border-border/10 p-5">
+                <div className="bg-white/5 bg-black/20 rounded-2xl border border-border/10 p-5">
                     <h4 className="text-sm font-bold text-foreground/80 mb-4 flex items-center gap-2">
-                        <Star className="w-4 h-4 text-foreground/70 dark:text-foreground/50" /> Segment Ortalamaları
+                        <Star className="w-4 h-4 text-foreground/50" /> Segment Ortalamaları
                     </h4>
                     <div className="h-[220px]">
                         <ResponsiveContainer width="100%" height="100%">
@@ -270,34 +270,34 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                                     <div className={cn("p-2 rounded-xl", meta.bg, meta.border, "border")}>{meta.icon}</div>
                                     <div>
                                         <h4 className="text-base font-bold text-foreground">{meta.label}</h4>
-                                        <p className="text-xs text-foreground/70 dark:text-foreground/50 mt-0.5 max-w-lg">{meta.desc}</p>
+                                        <p className="text-xs text-foreground/50 mt-0.5 max-w-lg">{meta.desc}</p>
                                     </div>
                                 </div>
                                 <div className="text-right shrink-0">
                                     <span className="text-2xl font-black text-foreground">{seg.count}</span>
-                                    <span className="text-sm text-foreground/60 dark:text-foreground/40 ml-1">işletme</span>
-                                    <p className="text-xs text-foreground/60 dark:text-foreground/40">%{seg.percentage}</p>
+                                    <span className="text-sm text-foreground/40 ml-1">işletme</span>
+                                    <p className="text-xs text-foreground/40">%{seg.percentage}</p>
                                 </div>
                             </div>
 
                             {/* Metrics */}
                             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                                <div className="bg-white dark:bg-white/5 dark:bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/60 dark:text-foreground/40 uppercase font-bold">Ort. Puan</p>
+                                <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Ort. Puan</p>
                                     <p className="text-lg font-black text-foreground flex items-center gap-1">
                                         {seg.avgRating}
                                         <Star className="w-3.5 h-3.5 text-yellow-500 fill-yellow-500" />
                                     </p>
                                 </div>
-                                <div className="bg-white dark:bg-white/5 dark:bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/60 dark:text-foreground/40 uppercase font-bold">Ort. Yorum</p>
+                                <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Ort. Yorum</p>
                                     <p className="text-lg font-black text-foreground">{seg.avgReviews}</p>
                                 </div>
-                                <div className="bg-white dark:bg-white/5 dark:bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/60 dark:text-foreground/40 uppercase font-bold">Dijital Skor</p>
+                                <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Dijital Skor</p>
                                     <div className="flex items-center gap-2">
                                         <p className="text-lg font-black text-blue-400">{seg.avgDigitalScore}%</p>
-                                        <div className="flex-1 h-1.5 bg-white dark:bg-white/10 rounded-full overflow-hidden">
+                                        <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
                                             <div
                                                 className="h-full bg-blue-500 rounded-full transition-all"
                                                 style={{ width: `${seg.avgDigitalScore}%` }}
@@ -305,11 +305,11 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                                         </div>
                                     </div>
                                 </div>
-                                <div className="bg-white dark:bg-white/5 dark:bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/60 dark:text-foreground/40 uppercase font-bold">Kalite Skor</p>
+                                <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Kalite Skor</p>
                                     <div className="flex items-center gap-2">
                                         <p className="text-lg font-black text-purple-400">{seg.avgQualityScore}%</p>
-                                        <div className="flex-1 h-1.5 bg-white dark:bg-white/10 rounded-full overflow-hidden">
+                                        <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
                                             <div
                                                 className="h-full bg-purple-500 rounded-full transition-all"
                                                 style={{ width: `${seg.avgQualityScore}%` }}
@@ -317,8 +317,8 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                                         </div>
                                     </div>
                                 </div>
-                                <div className="bg-white dark:bg-white/5 dark:bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/60 dark:text-foreground/40 uppercase font-bold">Fırsat Açığı</p>
+                                <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Fırsat Açığı</p>
                                     <p className="text-lg font-black text-amber-400 flex items-center gap-1">
                                         <TrendingUp className="w-4 h-4" />
                                         {seg.avgOpportunityGap}

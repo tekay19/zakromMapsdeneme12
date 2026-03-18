@@ -32,7 +32,14 @@ export function getSearchQueue() {
 export type SearchJobCommon = {
     userId: string;
     source?: "default" | "explore";
-    flags?: { useMapScraper?: boolean };
+    flags?: {
+        useMapScraper?: boolean;
+        geoContext?: {
+            countryCode: string;
+            stateCode?: string;
+            cityName?: string;
+        };
+    };
 };
 
 export type SingleSearchJobData = SearchJobCommon & {

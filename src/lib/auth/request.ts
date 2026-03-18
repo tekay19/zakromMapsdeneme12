@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { getClientIpFromHeaders } from "@/lib/security/anti-bot";
 
 function resolveHeaders(input?: Request | Headers) {
     if (input instanceof Request) return input.headers;
@@ -10,9 +11,7 @@ function resolveHeaders(input?: Request | Headers) {
 export function getClientId(input?: Request | Headers) {
     const headerStore = resolveHeaders(input);
     if (typeof headerStore.get !== "function") return "unknown";
-    const forwardedFor = headerStore.get("x-forwarded-for");
-    if (forwardedFor) return forwardedFor.split(",")[0]?.trim() ?? "unknown";
-    return headerStore.get("x-real-ip") ?? "unknown";
+    return getClientIpFromHeaders(headerStore) ?? "unknown";
 }
 
 export function getUserAgent(input?: Request | Headers) {

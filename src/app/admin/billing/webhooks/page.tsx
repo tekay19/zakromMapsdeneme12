@@ -1,12 +1,12 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/admin-guard";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 
 export default async function WebhooksPage() {
     try {
         await requireAdmin();
     } catch {
-        redirect("/dashboard");
+        notFound();
     }
 
     const webhooks = await prisma.stripeWebhookEvent.findMany({

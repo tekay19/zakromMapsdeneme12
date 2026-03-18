@@ -8,7 +8,7 @@ export default function SettingsPage() {
   return (
     <Suspense
       fallback={
-        <div className="h-[60vh] flex items-center justify-center text-foreground/60">
+        <div className="h-[60vh] flex items-center justify-center bg-[#020617] text-foreground/60">
           Yükleniyor...
         </div>
       }
@@ -17,4 +17,3 @@ export default function SettingsPage() {
     </Suspense>
   );
 }
-

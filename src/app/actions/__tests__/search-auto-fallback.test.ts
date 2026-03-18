@@ -91,11 +91,10 @@ describe("Explore pagination silent fallback", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.DEEP_SEARCH_PAGE_SIZE = "60";
-    process.env.EXPLORE_PAGE_LOAD_CREDITS = "25";
 
     (prisma.user.findUnique as any).mockResolvedValue({
       id: "u1",
-      credits: 2,
+      credits: 50,
       subscriptionTier: "FREE",
     });
     (prisma.user.updateMany as any).mockResolvedValue({ count: 1 });
@@ -136,19 +135,19 @@ describe("Explore pagination silent fallback", () => {
 
     expect(googlePlacesGateway.searchText).toHaveBeenCalledTimes(0);
     expect(res.effectiveSource).toBe("default");
-    expect(res.chargedCredits).toBe(1);
+    expect(res.chargedCredits).toBe(25);
     expect(res.places.length).toBe(60);
 
     expect(prisma.user.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { credits: { decrement: 1 } },
+        data: { credits: { decrement: 25 } },
       })
     );
 
     const tx = (prisma.creditTransaction.create as any).mock.calls[0][0].data;
     expect(tx.metadata.requestedSource).toBe("explore");
     expect(tx.metadata.effectiveSource).toBe("default");
-    expect(tx.metadata.chargedCredits).toBe(1);
+    expect(tx.metadata.chargedCredits).toBe(25);
   });
 
   it("keeps source fallback behavior when useMapScraper flag is enabled", async () => {
@@ -171,7 +170,7 @@ describe("Explore pagination silent fallback", () => {
     );
 
     expect(res.effectiveSource).toBe("default");
-    expect(res.chargedCredits).toBe(1);
+    expect(res.chargedCredits).toBe(25);
     expect((scraperGateway.scanRegion as any).mock.calls.length).toBe(0);
   });
 });

@@ -73,14 +73,12 @@ describe("POST /api/v1/search metering", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.API_V1_CACHE_HIT_COST_CREDITS = "1";
-    process.env.API_V1_CACHE_HIT_GRACE_SECONDS = "15";
     process.env.API_V1_REQUIRE_IDEMPOTENCY = "false";
     process.env.API_V1_KEY_SCOPE_ENFORCED = "false";
     (prisma.user.findFirst as any).mockResolvedValue({
       id: "u1",
       subscriptionTier: "BUSINESS",
-      credits: 10,
+      credits: 100,
     });
     (prisma.apiKey.findUnique as any).mockResolvedValue(null);
     (prisma.apiKey.update as any).mockResolvedValue(null);

@@ -8,8 +8,15 @@ import { verifyPassword } from "@/lib/auth/password";
 import { decryptSecret } from "@/lib/auth/encryption";
 import { verifyTotp } from "@/lib/auth/totp";
 import { verifyEmailOtp } from "@/lib/auth/email-otp";
+import { verifyRecoveryCode } from "@/lib/auth/recovery-code";
 import { cookies } from "next/headers";
-import { verifyImpersonationToken, IMPERSONATION_COOKIE_ALIASES } from "@/lib/auth/impersonation";
+import {
+    IMPERSONATION_COOKIE_ALIASES,
+    isImpersonationSessionValid,
+    verifyImpersonationToken,
+} from "@/lib/auth/impersonation";
+import { canAccessSuperAdminPanel } from "@/lib/admin/access";
+import { serializeJwtValidFrom } from "@/lib/auth/session-lifecycle";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
     adapter: PrismaAdapter(prisma),
@@ -43,6 +50,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                         twoFactorEmailEnabled: true,
                         twoFactorTotpEnabled: true,
                         totpSecretEnc: true,
+                        twoFactorEnabled: true,
+                        role: true,
                     },
                 });
 
@@ -55,7 +64,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 if (typeof otp === "string" && otp.length > 0) {
                     const totpEnabled = user.twoFactorTotpEnabled && user.totpSecretEnc;
                     const emailEnabled =
-                        user.twoFactorEmailEnabled || (process.env.REQUIRE_2FA === "true" && !totpEnabled);
+                        user.twoFactorEmailEnabled ||
+                        ((process.env.REQUIRE_2FA === "true" || canAccessSuperAdminPanel(user.role)) && !totpEnabled);
                     if (!totpEnabled && !emailEnabled) {
                         return null;
                     }
@@ -74,9 +84,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                         } catch {
                             // fall through to email OTP
                         }
+
+                        const validRecoveryCode = await verifyRecoveryCode(user.id, otp);
+                        if (validRecoveryCode) {
+                            return {
+                                id: user.id,
+                                email: user.email,
+                                name: user.name,
+                                image: user.image,
+                            };
+                        }
                     }
                     if (emailEnabled) {
-                        const validEmailOtp = await verifyEmailOtp(user.id, otp);
+                        const validEmailOtp = await verifyEmailOtp(user.id, otp, "LOGIN");
                         if (!validEmailOtp) return null;
                     } else {
                         return null;
@@ -86,6 +106,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     const isValid = await verifyPassword(password, user.passwordHash);
                     if (!isValid) return null;
                     if (
+                        canAccessSuperAdminPanel(user.role) ||
                         user.twoFactorEmailEnabled ||
                         user.twoFactorTotpEnabled ||
                         process.env.REQUIRE_2FA === "true"
@@ -140,25 +161,41 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             if (token.id) {
                 const dbUser = await prisma.user.findUnique({
                     where: { id: token.id as string },
-                    select: { credits: true, subscriptionTier: true, role: true, banned: true, jwtValidFrom: true }
+                    select: {
+                        credits: true,
+                        subscriptionTier: true,
+                        role: true,
+                        banned: true,
+                        jwtValidFrom: true,
+                        sessionNonce: true,
+                        twoFactorEnabled: true,
+                    }
                 });
 
                 if (!dbUser) return {};
 
+                if (token.sessionNonce && dbUser.sessionNonce && token.sessionNonce !== dbUser.sessionNonce) {
+                    return {};
+                }
+
                 if (dbUser.jwtValidFrom && token.iat) {
                     const validFromSecs = Math.floor(dbUser.jwtValidFrom.getTime() / 1000);
-                    // NextAuth `iat` is slightly behind in ms rounding sometimes, give a 2-second grace period
-                    if ((token.iat as number) < validFromSecs - 2) {
+                    // NextAuth `iat` may trail by up to 1s due to ms→s rounding
+                    if ((token.iat as number) < validFromSecs - 1) {
                         return {}; // Invalidates token
                     }
                 }
 
                 if (dbUser.banned) return {};
+                if (canAccessSuperAdminPanel(dbUser.role) && !dbUser.twoFactorEnabled) return {};
 
                 token.credits = dbUser.credits;
                 token.subscriptionTier = dbUser.subscriptionTier;
                 token.role = dbUser.role;
                 token.banned = dbUser.banned;
+                token.sessionNonce = dbUser.sessionNonce;
+                token.jwtValidFrom = serializeJwtValidFrom(dbUser.jwtValidFrom);
+                token.twoFactorEnabled = dbUser.twoFactorEnabled;
             }
             return token;
         },
@@ -167,8 +204,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 session.user.id = token.id as string;
                 session.user.credits = token.credits;
                 session.user.subscriptionTier = token.subscriptionTier;
-                session.user.role = token.role || "USER";
                 session.user.banned = token.banned || false;
+                session.user.actorUserId = token.id as string;
+                session.user.actorRole = token.role as string | undefined;
 
                 // --- Impersonation Check ---
                 try {
@@ -184,7 +222,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
                     if (impTokenStr) {
                         const impPayload = await verifyImpersonationToken(impTokenStr);
-                        if (impPayload && impPayload.sub) {
+                        const activeSession =
+                            typeof token.id === "string" &&
+                            typeof token.role === "string" &&
+                            typeof token.sessionNonce === "string" &&
+                            typeof token.jwtValidFrom === "number"
+                                ? {
+                                    userId: token.id,
+                                    role: token.role,
+                                    sessionNonce: token.sessionNonce,
+                                    jwtValidFrom: token.jwtValidFrom,
+                                }
+                                : null;
+
+                        if (impPayload && isImpersonationSessionValid(impPayload, activeSession) && impPayload.sub) {
                             const targetUser = await prisma.user.findUnique({
                                 where: { id: impPayload.sub },
                                 select: {
@@ -204,10 +255,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                                 session.user.name = targetUser.name;
                                 session.user.credits = targetUser.credits;
                                 session.user.subscriptionTier = targetUser.subscriptionTier;
-                                session.user.role = targetUser.role;
                                 session.user.banned = targetUser.banned;
                                 session.user.isImpersonating = true;
-                                session.user.impersonatedBy = impPayload.impersonatedBy;
+                                session.user.impersonatedBy = impPayload.adminUserId;
+                                session.user.impersonationId = impPayload.impersonationId;
                             }
                         }
                     }

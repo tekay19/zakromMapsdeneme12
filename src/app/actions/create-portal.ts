@@ -5,8 +5,8 @@ import { getStripe } from "@/lib/stripe";
 import { prisma } from "@/lib/prisma";
 
 export async function createCustomerPortalSession() {
-    // Mock mode — just redirect back to settings
-    if (process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK === "true") {
+    // Mock mode — just redirect back to settings (never in production)
+    if (process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK === "true") {
         return { url: "/dashboard/settings" };
     }
 

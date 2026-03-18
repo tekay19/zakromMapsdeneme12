@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/admin-guard";
-import { redirect, notFound } from "next/navigation";
+import { notFound } from "next/navigation";
 import { UserDetailClient } from "./UserDetailClient";
 
 export default async function AdminUserDetail({
@@ -12,7 +12,7 @@ export default async function AdminUserDetail({
     try {
         admin = await requireAdmin();
     } catch {
-        redirect("/dashboard");
+        notFound();
     }
 
     const { id } = await params;
@@ -89,7 +89,12 @@ export default async function AdminUserDetail({
             },
         }),
         prisma.auditLog.findMany({
-            where: { userId: id },
+            where: {
+                OR: [
+                    { actorUserId: id },
+                    { targetId: id },
+                ],
+            },
             orderBy: { createdAt: "desc" },
             take: 20,
             select: {
@@ -97,6 +102,9 @@ export default async function AdminUserDetail({
                 action: true,
                 ip: true,
                 route: true,
+                result: true,
+                targetType: true,
+                targetId: true,
                 createdAt: true,
             },
         }),
@@ -116,4 +124,3 @@ export default async function AdminUserDetail({
         />
     );
 }
-

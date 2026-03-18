@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -16,14 +16,18 @@ import {
     LogOut,
     Coins,
     Webhook,
+    RotateCcw,
+    Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
+import { adminMutationFetch } from "@/lib/admin/client-fetch";
 
 const navigation = [
     { name: "Genel Bakış", href: "/admin", icon: LayoutDashboard },
     { name: "Kullanıcılar", href: "/admin/users", icon: Users },
     { name: "Finans", href: "/admin/billing", icon: CreditCard },
+    { name: "Refunds", href: "/admin/refunds", icon: RotateCcw },
     { name: "Kredi Hareketleri", href: "/admin/credits", icon: Coins },
     { name: "Stripe Webhooks", href: "/admin/webhooks", icon: Webhook },
     { name: "Cache", href: "/admin/cache", icon: Database },
@@ -42,6 +46,7 @@ export const AdminSidebar = memo(function AdminSidebar({
 }: AdminSidebarProps) {
     const pathname = usePathname();
     const router = useRouter();
+    const [loggingOut, setLoggingOut] = useState(false);
 
     const prefetchRoute = useCallback(
         (href: string) => {
@@ -55,6 +60,18 @@ export const AdminSidebar = memo(function AdminSidebar({
             void router.prefetch(item.href);
         }
     }, [router]);
+
+    const handleSecureLogout = useCallback(async () => {
+        if (loggingOut) return;
+        setLoggingOut(true);
+        try {
+            const res = await adminMutationFetch("/api/admin/logout", { method: "POST" });
+            const data = await res.json().catch(() => null);
+            window.location.href = data?.redirectUrl || "/auth/signin";
+        } catch {
+            window.location.href = "/auth/signin";
+        }
+    }, [loggingOut]);
 
     return (
         <div className="flex flex-col h-full p-4 relative">
@@ -86,7 +103,7 @@ export const AdminSidebar = memo(function AdminSidebar({
                                 Zakrom
                             </h1>
                             <span className="text-[10px] font-bold text-zinc-400 mt-1 uppercase tracking-widest pl-0.5">
-                                Admin Panel
+                                Super Admin Paneli
                             </span>
                         </motion.div>
                     )}
@@ -153,6 +170,32 @@ export const AdminSidebar = memo(function AdminSidebar({
                     );
                 })}
             </nav>
+
+            {/* Secure Logout */}
+            <div className="mt-auto pt-4 border-t border-zinc-800/50">
+                <button
+                    type="button"
+                    onClick={handleSecureLogout}
+                    disabled={loggingOut}
+                    title={collapsed ? "Guvenli Cikis" : undefined}
+                    className={cn(
+                        "flex items-center gap-3 w-full px-4 py-3.5 rounded-2xl text-sm font-semibold transition-all group",
+                        collapsed ? "justify-center px-0" : "",
+                        "text-zinc-400 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50"
+                    )}
+                >
+                    {loggingOut ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-red-400" />
+                    ) : (
+                        <LogOut className="w-5 h-5 text-zinc-500 group-hover:text-red-400 transition-colors" />
+                    )}
+                    {!collapsed && (
+                        <span className="whitespace-nowrap">
+                            {loggingOut ? "Cikis yapiliyor..." : "Guvenli Cikis"}
+                        </span>
+                    )}
+                </button>
+            </div>
 
             {/* Toggle */}
             <motion.button

@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { getClientIpFromHeaders } from "@/lib/security/anti-bot";
 
 type RequestLike = {
   headers?: Headers;
@@ -14,9 +15,7 @@ export async function getRequestMeta(request?: RequestLike | Request | null) {
         : await headers();
     const h = requestHeaders as Headers;
     const userAgent = h.get("user-agent");
-    const forwardedFor = h.get("x-forwarded-for");
-    const realIp = h.get("x-real-ip");
-    const ip = (forwardedFor ? forwardedFor.split(",")[0]?.trim() : null) || realIp || null;
+    const ip = getClientIpFromHeaders(h);
     const requestId = h.get("x-request-id");
 
     let route: string | null = null;

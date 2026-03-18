@@ -1,231 +1,313 @@
 "use client";
 
-import { SUBSCRIPTION_PLANS, CREDIT_COSTS, CREDIT_COSTS_BY_TIER } from "@/lib/constants/pricing";
-import { CheckCircle2, ShieldCheck, Zap } from "lucide-react";
+import { useState } from "react";
 import Link from "next/link";
-import { cn } from "@/lib/utils";
-import { Tilt3D } from "@/components/marketing/Tilt3D";
+import { motion, useScroll, useTransform, AnimatePresence } from "framer-motion";
+import { ArrowRight, CheckCircle2, Sparkles, Zap, ChevronDown, ShieldCheck } from "lucide-react";
+
+import MarketingFooter from "@/components/marketing/MarketingFooter";
 import SiteHeader from "@/components/marketing/SiteHeader";
-import { FOOTER_LEGAL_BADGES, FOOTER_LEGAL_LINKS } from "@/lib/marketing/landing-content";
 import { useMotionBudget } from "@/hooks/useMotionBudget";
-import { motion } from "framer-motion";
+import {
+    getSearchCreditCost,
+    getSearchPageCreditCost,
+    getStructuredExportCreditCost,
+    getUnlockContactCreditCost,
+    getVisualExportCreditCost,
+    SUBSCRIPTION_PLANS,
+} from "@/lib/constants/pricing";
+import { cn } from "@/lib/utils";
+
+const VP = { once: true, amount: 0.15 } as const;
+
+const PLAN_COMPARISON = [
+    { label: "Aylık kredi", values: ["50", "500", "2,500", "7,500"] },
+    { label: "Email enrichment", values: ["Yok", "Opsiyonel", "Var", "Var"] },
+    { label: "Görsel export", values: ["Yok", "Yok", "PNG / PDF", "PNG / PDF"] },
+    { label: "API erişimi", values: ["Yok", "Yok", "Yok", "Var"] },
+    { label: "En uygun ekip", values: ["Test", "Küçük ekip", "Büyüyen ekip", "Yoğun operasyon"] },
+];
+
+const CREDIT_ITEMS = [
+    { label: "Arama", desc: "Grid tarama başlatma" },
+    { label: "Pagination", desc: "Sayfa yükleme ve cache hit" },
+    { label: "Email unlock", desc: "Kayıt başına iletişim açma" },
+    { label: "Structured export", desc: "CSV / XLSX / JSON başına" },
+    { label: "Visual export", desc: "PNG / PDF export" },
+];
+
+const PRICING_HIGHLIGHTS = [
+    { label: "Arama maliyeti", value: `${getSearchCreditCost()} kredi`, icon: Zap },
+    { label: "Unlock maliyeti", value: `${getUnlockContactCreditCost(1)} kredi`, icon: ShieldCheck },
+    { label: "Teslim formatı", value: "CRM'ye hazır", icon: Sparkles },
+];
 
 export default function PricingPageClient() {
     const { budget, isLite } = useMotionBudget();
-    const pageLoadCosts = CREDIT_COSTS_BY_TIER.PAGE_LOAD;
+    const { scrollY } = useScroll();
+    const heroOpacity = useTransform(scrollY, [0, 500], [1, 0]);
+    const heroY = useTransform(scrollY, [0, 500], [0, 150]);
+
+    const creditValues = [
+        `${getSearchCreditCost()} kredi`,
+        `${getSearchPageCreditCost()} kredi`,
+        `${getUnlockContactCreditCost(1)} kredi`,
+        `${getStructuredExportCreditCost(1)} kredi`,
+        `${getVisualExportCreditCost("png")} / ${getVisualExportCreditCost("pdf")}`,
+    ];
+
     return (
-        <div data-motion={budget} className="min-h-screen bg-background text-foreground relative overflow-hidden">
+        <div data-motion={budget} className="bg-black min-h-screen text-white selection:bg-white selection:text-black">
             <SiteHeader />
 
-            {/* Background Glow */}
-            <div className={cn(
-                "fixed -top-40 left-[-150px] w-[500px] h-[500px] rounded-full bg-primary/30 blur-[130px] pointer-events-none -z-10",
-                !isLite && "public-orb-float"
-            )} />
-            <div className={cn(
-                "fixed -top-10 right-[-100px] w-[400px] h-[400px] rounded-full bg-indigo-500/20 blur-[120px] pointer-events-none -z-10",
-                !isLite && "public-orb-float [animation-delay:-1.5s]"
-            )} />
-            <div className={cn(
-                "fixed -bottom-32 left-1/3 w-[600px] h-[600px] rounded-full bg-accent/25 blur-[140px] pointer-events-none -z-10",
-                !isLite && "public-orb-float [animation-delay:-3s]"
-            )} />
+            <main>
+                {/* ════════════ CINEMATIC HERO ════════════ */}
+                <section className="relative flex min-h-[50svh] flex-col items-center justify-center overflow-hidden pt-24 pb-10 md:min-h-[70vh] md:pt-32 md:pb-16">
+                    {/* Abstract ambient backdrop */}
+                    <div className="absolute inset-0 pointer-events-none">
+                        <div className="absolute -top-1/4 left-1/4 h-[600px] w-[600px] rounded-full bg-indigo-500/16 blur-[120px] mix-blend-screen animate-pulse-ring" />
+                        <div className="absolute right-[16%] top-1/2 h-[500px] w-[500px] rounded-full bg-cyan-400/10 blur-[150px] mix-blend-screen" />
+                        <div className="absolute bottom-[-120px] left-[12%] h-[320px] w-[320px] rounded-full bg-emerald-400/8 blur-[110px] mix-blend-screen" />
+                        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_38%)] opacity-80 mix-blend-overlay pointer-events-none" />
+                        {/* Stark horizontal light ray */}
+                        <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent shadow-[0_0_20px_rgba(255,255,255,0.3)]" />
+                    </div>
 
-            <main className="max-w-6xl mx-auto public-reveal px-6 pt-32 pb-24">
-                {/* Header */}
-                <motion.div
-                    initial={isLite ? false : { opacity: 0, y: 30 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.6 }}
-                    className="text-center space-y-4 mb-16"
-                >
-                    <h1 className="text-4xl md:text-6xl font-black tracking-tighter text-glow">
-                        Basit, Şeffaf <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary via-cyan-400 to-accent">Fiyatlandırma</span>
-                    </h1>
-                    <p className="type-subtitle text-foreground/70 max-w-xl mx-auto">
-                        Google Maps odaklı lead toplama ve export ihtiyaçlarınıza uygun planı seçin.
-                        Tüm planlar aylık faturalandırılır ve istediğiniz zaman iptal edilebilir.
-                    </p>
-                </motion.div>
-
-                {/* Credit Cost Info */}
-                <motion.div
-                    initial={isLite ? false : { opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.5, delay: 0.1 }}
-                >
-                    <Tilt3D disabled={isLite} className="mb-12 p-6 rounded-2xl bg-white/5 border border-border/10 max-w-3xl mx-auto">
-                        <h3 className="text-sm font-bold text-foreground/80 mb-4 flex items-center gap-2 public-depth-1">
-                            <Zap className="w-4 h-4 text-primary" /> Kredi Kullanımı
-                        </h3>
-
-                        {/* Arama Maliyetleri */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-foreground/60 mb-4">
-                            <div className="flex justify-between p-2 rounded-lg bg-white/5">
-                                <span>Arama (Grid Tarama)</span>
-                                <span className="font-mono text-primary">{CREDIT_COSTS.SEARCH} Kredi</span>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-white/5">
-                                <span>Sayfa Yükleme (Plana Göre)</span>
-                                <span className="font-mono text-primary">
-                                    FREE {pageLoadCosts.FREE} • Starter {pageLoadCosts.STARTER} • Growth {pageLoadCosts.PRO} • Business {pageLoadCosts.BUSINESS}
-                                </span>
-                            </div>
-                        </div>
-
-                        {/* İletişim ve Export */}
-                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs text-foreground/60">
-                            <div className="flex justify-between p-2 rounded-lg bg-white/5">
-                                <span>Email Açma</span>
-                                <span className="font-mono text-primary">{CREDIT_COSTS.UNLOCK_CONTACT} Kredi</span>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-white/5">
-                                <span>CSV/Excel/JSON Export</span>
-                                <span className="font-mono text-emerald-400">Ücretsiz ✓</span>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-white/5">
-                                <span>PNG Export</span>
-                                <span className="font-mono text-primary">{CREDIT_COSTS.EXPORT_PNG} Kredi</span>
-                            </div>
-                            <div className="flex justify-between p-2 rounded-lg bg-white/5">
-                                <span>PDF Export</span>
-                                <span className="font-mono text-primary">{CREDIT_COSTS.EXPORT_PDF} Kredi</span>
-                            </div>
-                        </div>
-                    </Tilt3D>
-                </motion.div>
-
-                {/* Pricing Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                    {SUBSCRIPTION_PLANS.map((plan, index) => (
-                        <motion.div
-                            key={plan.id}
+                    <motion.div 
+                        style={isLite ? {} : { opacity: heroOpacity, y: heroY }}
+                        className="relative z-10 mx-auto flex w-full max-w-5xl flex-col items-center gap-6 px-5 text-center sm:px-6 md:gap-8"
+                    >
+                        <motion.div 
                             initial={isLite ? false : { opacity: 0, y: 30 }}
                             animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.5, delay: isLite ? 0 : 0.2 + (index * 0.1) }}
+                            transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+                            className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1.5 px-4 text-xs font-semibold uppercase tracking-widest text-zinc-300 backdrop-blur-md"
                         >
-                            <Tilt3D
-                                disabled={isLite}
-                                className={cn(
-                                    "relative p-8 rounded-3xl border space-y-6",
-                                    plan.highlight
-                                        ? "bg-primary/10 border-primary/30 shadow-2xl shadow-primary/10"
-                                        : "bg-white/5 border-border/10"
-                                )}
-                                maxTilt={6}
-                            >
-                                {plan.highlight && (
-                                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 bg-primary rounded-full text-[10px] font-black uppercase tracking-widest">
-                                        En Popüler
+                            <Sparkles className="h-3 w-3 text-white" />
+                            Limitsiz Ölçeklenme
+                        </motion.div>
+
+                        <motion.h1 
+                            initial={isLite ? false : { opacity: 0, y: 30 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.8, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                            className="text-4xl font-bold tracking-tighter text-white leading-[1.05] sm:text-5xl md:text-7xl lg:text-8xl"
+                        >
+                            İhtiyacın Kadar. <br />
+                            Sürpriz Yok.
+                        </motion.h1>
+
+                        <motion.p 
+                            initial={isLite ? false : { opacity: 0, y: 30 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.8, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                            className="max-w-2xl text-base font-medium leading-relaxed text-zinc-400 sm:text-lg md:text-xl"
+                        >
+                            Kredi tabanlı sistem ile statik listelere değil, anlık çekilen güncel verilere ödeme yapın.
+                        </motion.p>
+                        <motion.div
+                            initial={isLite ? false : { opacity: 0, y: 24 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.8, delay: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                            className="grid w-full max-w-4xl grid-cols-1 gap-3 sm:grid-cols-3"
+                        >
+                            {PRICING_HIGHLIGHTS.map((item) => {
+                                const Icon = item.icon;
+                                return (
+                                    <div
+                                        key={item.label}
+                                        className="rounded-[24px] border border-white/10 bg-[linear-gradient(180deg,rgba(255,255,255,0.10),rgba(255,255,255,0.04))] px-4 py-4 backdrop-blur-md"
+                                    >
+                                        <div className="flex items-center gap-3">
+                                            <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/12 bg-white/8 text-white">
+                                                <Icon className="h-4 w-4" />
+                                            </div>
+                                            <div className="text-left">
+                                                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-500">{item.label}</p>
+                                                <p className="mt-1 text-sm font-semibold text-white">{item.value}</p>
+                                            </div>
+                                        </div>
                                     </div>
-                                )}
+                                );
+                            })}
+                        </motion.div>
+                    </motion.div>
+                </section>
 
-                                <div>
-                                    <h3 className="text-xl font-bold public-depth-1">{plan.name}</h3>
-                                    <p className="text-sm text-foreground/40 mt-1">{plan.description}</p>
-                                </div>
+                {/* ════════════ PLANS GRID ════════════ */}
+                <section className="relative bg-[radial-gradient(circle_at_top,rgba(79,70,229,0.16),transparent_24%),radial-gradient(circle_at_84%_18%,rgba(16,185,129,0.12),transparent_22%),black] py-14 md:py-24">
+                    <div className="container mx-auto px-5 sm:px-6">
+                        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4 lg:gap-6">
+                            {SUBSCRIPTION_PLANS.map((plan, index) => {
+                                // Assign colors depending on index to match Landing Page Bento colors
+                                const colors = [
+                                    "from-emerald-500/18 via-emerald-500/[0.08]",
+                                    "from-indigo-500/18 via-indigo-500/[0.08]",
+                                    "from-violet-500/22 via-violet-500/[0.10]",
+                                    "from-amber-500/18 via-amber-500/[0.08]"
+                                ];
+                                const shellColors = [
+                                    "border-emerald-400/18 bg-[linear-gradient(180deg,rgba(6,95,70,0.26),rgba(9,14,23,0.72))] shadow-[0_26px_80px_-34px_rgba(16,185,129,0.28)]",
+                                    "border-indigo-400/18 bg-[linear-gradient(180deg,rgba(55,48,163,0.28),rgba(9,14,23,0.72))] shadow-[0_26px_80px_-34px_rgba(79,70,229,0.28)]",
+                                    "border-violet-300/28 bg-[linear-gradient(180deg,rgba(139,92,246,0.30),rgba(12,14,24,0.78))] shadow-[0_28px_90px_-30px_rgba(167,139,250,0.34)]",
+                                    "border-amber-400/18 bg-[linear-gradient(180deg,rgba(146,64,14,0.26),rgba(9,14,23,0.72))] shadow-[0_26px_80px_-34px_rgba(245,158,11,0.26)]"
+                                ];
+                                const buttonColors = [
+                                    "bg-emerald-500 hover:bg-emerald-600 shadow-[0_0_20px_rgba(16,185,129,0.3)]",
+                                    "bg-indigo-500 hover:bg-indigo-600 shadow-[0_0_20px_rgba(99,102,241,0.3)]",
+                                    "bg-white text-black hover:bg-zinc-200 shadow-[0_0_30px_rgba(255,255,255,0.4)]", // Most popular
+                                    "bg-amber-500 hover:bg-amber-600 shadow-[0_0_20px_rgba(245,158,11,0.3)]"
+                                ];
+                                
+                                return (
+                                    <motion.article
+                                        key={plan.id}
+                                        initial={isLite ? false : { opacity: 0, y: 30 }}
+                                        whileInView={{ opacity: 1, y: 0 }}
+                                        viewport={VP}
+                                        transition={{ duration: 0.5, delay: isLite ? 0 : index * 0.1, ease: [0.22, 1, 0.36, 1] }}
+                                        className={cn(
+                                            "relative overflow-hidden rounded-[32px] border transition-all duration-500 group flex flex-col",
+                                            plan.highlight 
+                                                ? `${shellColors[index % shellColors.length]} md:-translate-y-4` 
+                                                : `${shellColors[index % shellColors.length]} hover:-translate-y-2`
+                                        )}
+                                    >
+                                        <div className={cn("absolute inset-0 bg-gradient-to-br to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500", colors[index % colors.length])} />
+                                        <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent opacity-70" />
+                                        
+                                        {/* Highlight Badge */}
+                                        {plan.highlight && (
+                                            <div className="absolute top-0 left-1/2 -translate-x-1/2 bg-white text-black px-4 py-1.5 rounded-b-xl text-[10px] font-bold uppercase tracking-widest shadow-[0_10px_20px_rgba(255,255,255,0.2)]">
+                                                En Popüler
+                                            </div>
+                                        )}
 
-                                <div>
-                                    <span className="text-4xl font-black">
-                                        {plan.price === 0 ? "Ücretsiz" : `$${plan.price}`}
-                                    </span>
-                                    {plan.price > 0 && (
-                                        <span className="text-sm text-foreground/40">/ay</span>
-                                    )}
-                                </div>
+                                        <div className="relative z-10 flex flex-1 flex-col p-6 pt-10 sm:p-8">
+                                            <h3 className="text-2xl font-bold text-white mb-2">{plan.name}</h3>
+                                            <p className="mb-8 h-10 text-sm text-zinc-300/80">{plan.description}</p>
+                                            
+                                            <div className="mb-8">
+                                                <span className="text-5xl font-bold tracking-tighter text-white">
+                                                    {plan.price === 0 ? "Free" : `$${plan.price}`}
+                                                </span>
+                                                {plan.price > 0 && <span className="text-zinc-500 ml-2">/ay</span>}
+                                                <div className="mt-2 text-sm font-medium text-white/60">
+                                                    <span className="text-white">{plan.credits.toLocaleString()}</span> kredi dahil
+                                                </div>
+                                            </div>
 
-                                <div className="text-xs text-foreground/50">
-                                    <span className="font-mono text-lg text-foreground">{plan.credits.toLocaleString()}</span> Kredi / Ay
-                                </div>
+                                            <div className="flex-1">
+                                                <ul className="space-y-4">
+                                                    {plan.features.map((feature) => (
+                                                        <li key={feature} className="flex items-start gap-3 text-sm text-zinc-100/88 leading-relaxed">
+                                                            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-white/80" />
+                                                            {feature}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </div>
 
-                                <ul className="space-y-3">
-                                    {plan.features.map((feature, i) => (
-                                        <li key={i} className="flex items-start gap-2 text-sm text-foreground/70">
-                                            <CheckCircle2 className={cn(
-                                                "w-4 h-4 mt-0.5 shrink-0",
-                                                plan.highlight ? "text-primary" : "text-foreground/30"
-                                            )} />
-                                            {feature}
-                                        </li>
-                                    ))}
-                                </ul>
+                                            <div className="mt-8 pt-6 border-t border-white/10">
+                                                <Link
+                                                    href={plan.price === 0 ? "/auth/signup" : `/dashboard/settings?upgrade=${plan.id}`}
+                                                    className={cn(
+                                                        "flex w-full items-center justify-center gap-2 rounded-full py-4 text-sm font-bold transition-all",
+                                                        plan.highlight 
+                                                            ? buttonColors[2] 
+                                                            : "bg-white/5 text-white border border-white/10 hover:bg-white/10"
+                                                    )}
+                                                >
+                                                    {plan.price === 0 ? "Ücretsiz Başla" : "Planı Seç"}
+                                                    <ArrowRight className="h-4 w-4" />
+                                                </Link>
+                                            </div>
+                                        </div>
+                                    </motion.article>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </section>
 
-                                <Link
-                                    href={plan.price === 0 ? "/auth/signup" : `/dashboard/settings?upgrade=${plan.id}`}
+                {/* ════════════ CREDIT USAGE EXPLAINER ════════════ */}
+                <section className="relative border-t border-white/5 bg-[radial-gradient(circle_at_top,rgba(79,70,229,0.14),transparent_28%),black] py-14 md:py-24">
+                    <div className="container mx-auto px-5 sm:px-6">
+                        <div className="max-w-3xl mx-auto text-center mb-16">
+                            <h2 className="text-4xl font-bold tracking-tighter text-white mb-4">Şeffaf Kredi Tüketimi</h2>
+                            <p className="text-zinc-400">Gizli maliyet veya sürpriz limitler yok. Tüm hesaplamalar açıkça paylaşıldı.</p>
+                        </div>
+
+                        <div className="mx-auto grid max-w-6xl gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                            {CREDIT_ITEMS.map((item, i) => (
+                                <motion.div
+                                    key={item.label}
+                                    initial={isLite ? false : { opacity: 0, y: 20 }}
+                                    whileInView={{ opacity: 1, y: 0 }}
+                                    viewport={VP}
+                                    transition={{ duration: 0.4, delay: i * 0.1 }}
                                     className={cn(
-                                        "block w-full text-center py-4 rounded-xl font-bold transition-all",
-                                        plan.highlight
-                                            ? "bg-gradient-to-r from-primary to-accent text-white hover:scale-[1.02] hover:shadow-[0_0_30px_-5px_var(--color-primary)] shadow-lg"
-                                            : "bg-white/10 text-foreground hover:bg-foreground/5 hover:-translate-y-0.5"
+                                        "relative flex flex-col rounded-3xl p-6 transition-colors",
+                                        [
+                                            "border border-emerald-400/15 bg-[linear-gradient(180deg,rgba(16,185,129,0.12),rgba(10,10,10,0.64))]",
+                                            "border border-indigo-400/15 bg-[linear-gradient(180deg,rgba(99,102,241,0.12),rgba(10,10,10,0.64))]",
+                                            "border border-violet-400/15 bg-[linear-gradient(180deg,rgba(167,139,250,0.12),rgba(10,10,10,0.64))]",
+                                            "border border-cyan-400/15 bg-[linear-gradient(180deg,rgba(34,211,238,0.12),rgba(10,10,10,0.64))]",
+                                            "border border-amber-400/15 bg-[linear-gradient(180deg,rgba(245,158,11,0.12),rgba(10,10,10,0.64))]",
+                                        ][i]
                                     )}
                                 >
-                                    {plan.price === 0 ? "Ücretsiz Başla" : "Planı Seç"}
-                                </Link>
-                            </Tilt3D>
-                        </motion.div>
-                    ))}
-                </div>
+                                    <div className="text-xs font-bold uppercase tracking-widest text-zinc-500 mb-4">{item.label}</div>
+                                    <div className="text-xl font-bold text-white mb-2">{creditValues[i]}</div>
+                                    <p className="text-sm text-zinc-400">{item.desc}</p>
+                                </motion.div>
+                            ))}
+                        </div>
+                    </div>
+                </section>
 
-                {/* FAQ / Notes */}
-                <div className="mt-20 text-center text-sm text-foreground/40 max-w-2xl mx-auto space-y-4">
-                    <p>
-                        Tüm fiyatlar USD cinsindendir. Kurumsal faturalama için <a href="mailto:sales@zakrom.io" className="text-primary hover:underline">sales@zakrom.io</a> adresine ulaşın.
-                    </p>
-                    <p>
-                        Krediler aylık yenilenir. Kullanılmayan krediler bir sonraki fatura dönemine aktarılmaz.
-                    </p>
-                </div>
+                {/* ════════════ COMPARISON TABLE ════════════ */}
+                <section className="relative border-t border-white/5 bg-zinc-950/50 py-16 md:py-32">
+                    <div className="container mx-auto px-5 sm:px-6">
+                        <div className="max-w-3xl mx-auto text-center mb-16">
+                            <h2 className="text-4xl font-bold tracking-tighter text-white mb-4">Detaylı Karşılaştırma</h2>
+                            <p className="text-zinc-400">Tüm planların teknik ve limitasyon farklarını detaylıca inceleyin.</p>
+                        </div>
+
+                        <div className="max-w-6xl mx-auto overflow-hidden rounded-3xl border border-white/10 bg-black backdrop-blur-3xl shadow-2xl">
+                            <div className="overflow-x-auto">
+                                <table className="min-w-full text-left border-collapse">
+                                    <thead>
+                                        <tr className="border-b border-white/10 bg-white/5">
+                                            <th className="px-8 py-6 font-semibold text-zinc-400 text-sm tracking-wider uppercase">Özellikler</th>
+                                            {SUBSCRIPTION_PLANS.map((plan) => (
+                                                <th key={plan.id} className="px-6 py-6 font-bold text-white text-base">
+                                                    {plan.name}
+                                                </th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-white/5">
+                                        {PLAN_COMPARISON.map((row) => (
+                                            <tr key={row.label} className="hover:bg-white/[0.02] transition-colors">
+                                                <td className="px-8 py-5 text-sm font-medium text-white">{row.label}</td>
+                                                {row.values.map((value, index) => (
+                                                    <td key={`${row.label}-${index}`} className="px-6 py-5 text-sm text-zinc-400 whitespace-nowrap">
+                                                        {value}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
             </main>
-            <footer className="border-t border-border/10 bg-background relative z-10 mt-auto">
-                <div className="container-fluid py-12 space-y-10">
-                    <div className="grid lg:grid-cols-3 gap-6">
-                        <div className="space-y-3">
-                            <div className="flex items-center gap-2">
-                                <div className="w-7 h-7 rounded-md bg-primary text-primary-foreground flex items-center justify-center font-black text-xs">Z</div>
-                                <span className="text-lg font-bold tracking-tight">Zakrom</span>
-                            </div>
-                            <p className="text-foreground/65 max-w-sm">
-                                Zakrom, Google Maps tabanlı lead intelligence altyapısı ile satış ekiplerine hedeflenmiş pazar verisi sağlar.
-                            </p>
-                        </div>
 
-                        <div>
-                            <p className="text-xs tracking-[0.2em] text-foreground/70 mb-3">GÜVEN MERKEZİ</p>
-                            <div className="space-y-2">
-                                {FOOTER_LEGAL_BADGES.map((badge) => (
-                                    <div key={badge.label} className="rounded-xl border border-border/10 bg-white/5 p-3">
-                                        <div className="flex items-center gap-2">
-                                            <ShieldCheck className="w-4 h-4 text-emerald-300" />
-                                            <span className="text-sm font-bold">{badge.label}</span>
-                                        </div>
-                                        <p className="text-xs text-foreground/60 mt-1">{badge.description}</p>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div>
-                            <p className="text-xs tracking-[0.2em] text-foreground/70 mb-3">HUKUKİ</p>
-                            <div className="space-y-2">
-                                {FOOTER_LEGAL_LINKS.map((link) => (
-                                    <Link
-                                        key={link.label}
-                                        href={link.href}
-                                        className="block rounded-lg border border-border/10 bg-white/5 px-3 py-2 text-sm text-foreground/80 hover:bg-white/10 transition-colors"
-                                    >
-                                        {link.label}
-                                    </Link>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="pt-5 border-t border-border/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-foreground/45">
-                        <span>© 2026 Zakrom. Tüm hakları saklıdır.</span>
-                        <span>Bu sayfadaki hukuki içerik bilgilendirme amaçlıdır.</span>
-                    </div>
-                </div>
-            </footer>
-        </div >
+            <MarketingFooter />
+        </div>
     );
 }

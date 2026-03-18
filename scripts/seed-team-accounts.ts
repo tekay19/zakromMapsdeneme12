@@ -12,15 +12,16 @@ type AccountSeed = {
 
 const TEAM_DEFAULT_PASSWORD = process.env.TEAM_ACCOUNT_DEFAULT_PASSWORD || "ChangeMe123!";
 
+// Legacy ADMIN accounts are now seeded as USER because the app only keeps USER and SUPER_ADMIN roles.
 const accounts: AccountSeed[] = [
     { email: "furkan@zakrom.com", name: "Furkan", role: "USER" },
-    { email: "furkanadmin@zakrom.com", name: "Furkan Admin", role: "ADMIN" },
+    { email: "furkanadmin@zakrom.com", name: "Furkan Admin", role: "USER" },
     { email: "semih@zakrom.com", name: "Semih", role: "USER" },
-    { email: "semihadmin@zakrom.com", name: "Semih Admin", role: "ADMIN" },
+    { email: "semihadmin@zakrom.com", name: "Semih Admin", role: "USER" },
     { email: "mahmut@zakrom.com", name: "Mahmut", role: "USER" },
-    { email: "mahmutadmin@zakrom.com", name: "Mahmut Admin", role: "ADMIN" },
+    { email: "mahmutadmin@zakrom.com", name: "Mahmut Admin", role: "USER" },
     { email: "tekay@zakrom.com", name: "Tekay", role: "USER" },
-    { email: "tekayadmin@zakrom.com", name: "Tekay Admin", role: "ADMIN" },
+    { email: "tekayadmin@zakrom.com", name: "Tekay Admin", role: "USER" },
 ];
 
 async function upsertAccount(account: AccountSeed) {

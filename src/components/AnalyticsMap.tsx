@@ -21,6 +21,20 @@ type PlaceLike = PlaceResult & {
 };
 const DEFAULT_CENTER: MapPoint = { lat: 51.5074, lng: -0.1278 };
 
+const HEATMAP_GRADIENT = [
+    "rgba(0, 0, 0, 0)",
+    "rgba(102, 51, 153, 0.4)",
+    "rgba(138, 43, 226, 0.6)",
+    "rgba(75, 0, 130, 0.7)",
+    "rgba(0, 191, 255, 0.8)",
+    "rgba(0, 255, 255, 0.85)",
+    "rgba(127, 255, 0, 0.9)",
+    "rgba(255, 255, 0, 0.92)",
+    "rgba(255, 165, 0, 0.95)",
+    "rgba(255, 69, 0, 0.97)",
+    "rgba(255, 0, 0, 1)",
+];
+
 function getPoint(place: PlaceLike): MapPoint | null {
     const fromLocation = place?.location || place?.geometry?.location;
     if (!fromLocation || typeof fromLocation !== "object") return null;
@@ -57,14 +71,14 @@ export function AnalyticsMap({ results }: AnalyticsMapProps) {
 
     if (!apiKey) {
         return (
-            <div className="w-full h-[300px] bg-white dark:bg-white/5 rounded-2xl border border-border/30 dark:border-border/5 flex items-center justify-center text-muted-foreground p-4 text-center">
+            <div className="w-full h-[300px] bg-white/5 rounded-2xl border border-border/5 flex items-center justify-center text-muted-foreground p-4 text-center">
                 Harita görüntülemek için Google Maps API Anahtarı gerekli.
             </div>
         );
     }
 
     return (
-        <div className="w-full h-full min-h-[400px] rounded-2xl overflow-hidden border border-border/30 dark:border-border/5 relative bg-[#1c1c1c]">
+        <div className="w-full h-full min-h-[400px] rounded-2xl overflow-hidden border border-border/5 relative bg-[#1c1c1c]">
             <APIProvider apiKey={apiKey} libraries={["visualization"]}>
                 <Map
                     center={center}
@@ -114,23 +128,11 @@ function HeatmapLayer({ points, pointSignature }: { points: MapPoint[]; pointSig
         if (!map || !visualization) return;
 
         const layer = new visualization.HeatmapLayer({
-            radius: 50, // Larger radius for better visibility
+            radius: 50,
             opacity: 0.8,
             dissipating: true,
             maxIntensity: 10,
-            gradient: [
-                "rgba(0, 0, 0, 0)",        // Transparent
-                "rgba(102, 51, 153, 0.4)", // Deep Purple (low density)
-                "rgba(138, 43, 226, 0.6)", // Blue Violet
-                "rgba(75, 0, 130, 0.7)",   // Indigo
-                "rgba(0, 191, 255, 0.8)",  // Deep Sky Blue
-                "rgba(0, 255, 255, 0.85)", // Cyan
-                "rgba(127, 255, 0, 0.9)",  // Chartreuse
-                "rgba(255, 255, 0, 0.92)", // Yellow
-                "rgba(255, 165, 0, 0.95)", // Orange
-                "rgba(255, 69, 0, 0.97)",  // Red-Orange
-                "rgba(255, 0, 0, 1)"       // Red (high density)
-            ]
+            gradient: HEATMAP_GRADIENT,
         });
         layer.setMap(map);
         heatmapRef.current = layer;

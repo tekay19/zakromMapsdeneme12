@@ -1,8 +1,9 @@
+import { getCacheHitCreditCost } from "@/lib/constants/pricing";
 import { redis } from "@/lib/redis";
 import { createHash } from "crypto";
 
 export const METERING_CONFIG = {
-    CACHE_HIT_COST: 1, // 1 Credit for UI/API cache hits
+    CACHE_HIT_COST: getCacheHitCreditCost(),
     GRACE_SECONDS: 15, // 15 seconds grace period for duplicate/follow-up hits
 } as const;
 

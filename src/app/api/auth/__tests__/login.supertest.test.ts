@@ -21,6 +21,7 @@ const verifyPasswordMock = jest.fn(async () => true);
 const signInMock = jest.fn(async () => "/dashboard");
 const rateLimitMock = jest.fn(async () => ({ allowed: true, retryAfter: 60 }));
 const issueEmailOtpMock = jest.fn(async () => undefined);
+const issueNewSessionNonceMock = jest.fn(async () => "session-nonce-1");
 const logAuditEventMock = jest.fn(async (event: any) => {
   auditEvents.push(event);
 });
@@ -59,6 +60,10 @@ jest.mock("@/lib/auth/email-otp", () => ({
   issueEmailOtp: (...args: any[]) => issueEmailOtpMock(...args),
 }));
 
+jest.mock("@/lib/auth/session-lifecycle", () => ({
+  issueNewSessionNonce: (...args: any[]) => issueNewSessionNonceMock(...args),
+}));
+
 jest.mock("@/lib/auth/audit", () => ({
   logAuditEvent: (...args: any[]) => logAuditEventMock(...args),
 }));
@@ -79,6 +84,7 @@ describe("Supertest integration: POST /api/auth/login", () => {
     verifyPasswordMock.mockResolvedValue(true);
     signInMock.mockResolvedValue("/dashboard");
     issueEmailOtpMock.mockResolvedValue(undefined);
+    issueNewSessionNonceMock.mockResolvedValue("session-nonce-1");
 
     currentUser = {
       id: "user-1",
@@ -91,6 +97,7 @@ describe("Supertest integration: POST /api/auth/login", () => {
       lockUntil: null,
       lastLoginIp: null,
       lastLoginUserAgent: null,
+      role: "USER",
     };
 
     server = createFetchRouteServer((req) => POST(req));
@@ -175,12 +182,58 @@ describe("Supertest integration: POST /api/auth/login", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ ok: true, requiresTwoFactor: true });
-    expect(issueEmailOtpMock).toHaveBeenCalledWith("user-1", "user@example.com");
+    expect(issueEmailOtpMock).toHaveBeenCalledWith(
+      "user-1",
+      "user@example.com",
+      expect.any(Number),
+      "LOGIN"
+    );
     expect(signInMock).not.toHaveBeenCalled();
     expect(prismaMock.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ failedLoginCount: 0, lockUntil: null }),
       })
+    );
+  });
+
+  it("IT-AUTH-006A Login global 2FA still requires OTP", async () => {
+    process.env.REQUIRE_2FA = "true";
+
+    const res = await request(baseUrl)
+      .post("/api/auth/login")
+      .set("content-type", "application/json")
+      .send({ email: "user@example.com", password: "Correct!123" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, requiresTwoFactor: true, methods: ["email"] });
+    expect(issueEmailOtpMock).toHaveBeenCalledWith(
+      "user-1",
+      "user@example.com",
+      expect.any(Number),
+      "LOGIN"
+    );
+    expect(signInMock).not.toHaveBeenCalled();
+  });
+
+  it("IT-AUTH-006B Login rate limits stay on the standard budget", async () => {
+
+    const res = await request(baseUrl)
+      .post("/api/auth/login")
+      .set("content-type", "application/json")
+      .send({ email: "user@example.com", password: "Correct!123" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, redirectUrl: "/dashboard" });
+    expect(issueNewSessionNonceMock).toHaveBeenCalledWith("user-1");
+    expect(rateLimitMock).toHaveBeenNthCalledWith(
+      1,
+      "login:10.0.0.1",
+      expect.objectContaining({ limit: 8, windowMs: 60_000 })
+    );
+    expect(rateLimitMock).toHaveBeenNthCalledWith(
+      2,
+      "login:email:user@example.com",
+      expect.objectContaining({ limit: 5, windowMs: 60_000 })
     );
   });
 
@@ -219,6 +272,25 @@ describe("Supertest integration: POST /api/auth/login", () => {
     expect(logAuditEventMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: "LOGIN_SUCCESS" })
     );
+  });
+
+  it("ST-AUTH-2FA-001 Super admin always requires 2FA", async () => {
+    currentUser = {
+      ...currentUser,
+      role: "SUPER_ADMIN",
+      twoFactorEmailEnabled: false,
+      twoFactorTotpEnabled: false,
+      totpSecretEnc: null,
+    };
+
+    const res = await request(baseUrl)
+      .post("/api/auth/login")
+      .set("content-type", "application/json")
+      .send({ email: "user@example.com", password: "Correct!123" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, requiresTwoFactor: true, methods: ["email"] });
+    expect(signInMock).not.toHaveBeenCalled();
   });
 
   // --- SECURITY TESTS (ST-AUTH-009, 010, 012) ---

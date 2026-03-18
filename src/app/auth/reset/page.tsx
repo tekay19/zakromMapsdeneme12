@@ -1,17 +1,23 @@
 "use client";
 
 import { Suspense } from "react";
-import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { Tilt3D } from "@/components/marketing/Tilt3D";
+import { useEffect, useState, type FormEvent } from "react";
+
+import { AuthShell } from "@/components/auth/AuthShell";
 
 function ResetPasswordForm() {
     const router = useRouter();
     const searchParams = useSearchParams();
-    const token = searchParams.get("token");
+    // Capture token once, then clear it from URL to prevent leakage via Referer/history
+    const [token] = useState(() => searchParams.get("token"));
+
+    useEffect(() => {
+        if (token) {
+            window.history.replaceState({}, "", "/auth/reset");
+        }
+    }, [token]);
 
     const [password, setPassword] = useState("");
     const [confirm, setConfirm] = useState("");
@@ -28,6 +34,7 @@ function ResetPasswordForm() {
             setError("Sifirlama tokeni bulunamadi.");
             return;
         }
+
         if (password !== confirm) {
             setError("Sifreler eslesmiyor.");
             return;
@@ -40,11 +47,13 @@ function ResetPasswordForm() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ token, password }),
             });
+
             const data = await response.json();
             if (!response.ok) {
                 setError(data?.message ?? "Islem basarisiz.");
                 return;
             }
+
             setStatus("Sifreniz guncellendi. Giris sayfasina yonlendiriliyorsunuz.");
             setPassword("");
             setConfirm("");
@@ -55,84 +64,74 @@ function ResetPasswordForm() {
     };
 
     return (
-        <div className="w-full max-w-md space-y-8 public-reveal">
-            <div className="flex flex-col items-center text-center space-y-4">
-                <div className="flex w-full items-center justify-between mb-8 px-4">
-                    <Link href="/auth/signin" className="flex items-center gap-2 text-foreground/40 hover:text-foreground transition-colors group">
-                        <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-                        Girise Don
-                    </Link>
-                </div>
-                <div className="relative w-20 h-20 mb-2">
-                    <Image src="/logo.png" alt="Zakrom Logo" fill className="object-contain" />
-                </div>
-                <h1 className="text-3xl font-black tracking-tighter">Yeni Sifre Belirle</h1>
-                <p className="text-foreground/50">Guclu bir sifre belirleyin ve hesabinizi koruyun.</p>
+        <div className="relative z-10 w-full space-y-6 rounded-[30px] p-6 sm:p-8 md:p-10">
+            <div className="space-y-2 text-center">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">Yeni şifre</p>
+                <h1 className="text-[2rem] font-semibold leading-tight tracking-[-0.02em] text-white">Yeni şifre belirle</h1>
+                <p className="form-helper">Güçlü bir şifre belirleyin ve hesabınızı koruyun.</p>
             </div>
 
-            <Tilt3D className="rounded-3xl">
-                <div className="glass-card p-8 rounded-3xl border border-border/5 space-y-4 public-3d-card">
-                    {!token ? (
-                        <div className="rounded-2xl border border-border/10 bg-white/5 px-4 py-3 text-sm text-foreground/70">
-                            Sifirlama tokeni bulunamadi. Lutfen{" "}
-                            <Link href="/auth/forgot" className="underline">
-                                yeni bir sifirlama istegi
-                            </Link>{" "}
-                            olusturun.
-                        </div>
-                    ) : null}
-
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                        <div className="space-y-2">
-                            <label className="text-xs uppercase tracking-widest text-foreground/40">Yeni Sifre</label>
-                            <input
-                                type="password"
-                                value={password}
-                                onChange={(event) => setPassword(event.target.value)}
-                                autoComplete="new-password"
-                                required
-                                className="w-full h-12 rounded-2xl bg-white/5 border border-border/10 px-4 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none focus:border-primary"
-                                placeholder="En az 10 karakter"
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <label className="text-xs uppercase tracking-widest text-foreground/40">Yeni Sifre (Tekrar)</label>
-                            <input
-                                type="password"
-                                value={confirm}
-                                onChange={(event) => setConfirm(event.target.value)}
-                                autoComplete="new-password"
-                                required
-                                className="w-full h-12 rounded-2xl bg-white/5 border border-border/10 px-4 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none focus:border-primary"
-                                placeholder="Tekrar yazin"
-                            />
-                        </div>
-
-                        {error ? <p className="text-sm text-red-400">{error}</p> : null}
-                        {status ? <p className="text-sm text-foreground/70">{status}</p> : null}
-
-                        <button
-                            type="submit"
-                            disabled={loading || !token}
-                            className="w-full bg-primary text-foreground h-12 rounded-2xl font-bold hover:bg-primary/90 transition-all disabled:opacity-60"
-                        >
-                            {loading ? "Guncelleniyor..." : "Sifreyi Guncelle"}
-                        </button>
-                    </form>
+            {!token ? (
+                <div className="status-notice border-amber-200 bg-amber-50 text-amber-700">
+                    Sıfırlama tokeni bulunamadı. Lütfen{" "}
+                    <Link href="/auth/forgot" className="font-semibold underline">
+                        yeni bir sıfırlama isteği
+                    </Link>{" "}
+                    oluşturun.
                 </div>
-            </Tilt3D>
+            ) : null}
+
+            <form onSubmit={handleSubmit} className="space-y-5">
+                <div className="space-y-2">
+                    <label className="form-label">Yeni şifre</label>
+                    <input
+                        type="password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        autoComplete="new-password"
+                        required
+                        className="input-field h-12"
+                        placeholder="En az 10 karakter"
+                    />
+                </div>
+
+                <div className="space-y-2">
+                    <label className="form-label">Yeni şifre (tekrar)</label>
+                    <input
+                        type="password"
+                        value={confirm}
+                        onChange={(event) => setConfirm(event.target.value)}
+                        autoComplete="new-password"
+                        required
+                        className="input-field h-12"
+                        placeholder="Tekrar yazın"
+                    />
+                </div>
+
+                {error ? <p className="text-sm font-medium text-rose-600">{error}</p> : null}
+                {status ? <div className="status-notice border-white/20 bg-white/5 text-white">{status}</div> : null}
+
+                <button type="submit" disabled={loading || !token} className="btn-primary h-12 w-full">
+                    {loading ? "Güncelleniyor..." : "Şifreyi güncelle"}
+                </button>
+            </form>
         </div>
     );
 }
 
 export default function ResetPasswordPage() {
     return (
-        <div className="min-h-screen bg-background flex items-center justify-center p-6 relative overflow-hidden">
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-primary/20 rounded-full blur-[120px] opacity-30 -z-10 public-orb-float" />
-
-            <Suspense fallback={<div className="text-foreground">Yukleniyor...</div>}>
+        <AuthShell
+            eyebrow="Reset password"
+            title="Yeni şifreyle güvenli şekilde geri dön."
+            description="Sıfırlama bağlantısını doğrula, yeni şifreni belirle ve ekibini kaldığı akışa tekrar bağla."
+            backHref="/auth/signin"
+            backLabel="Girişe dön"
+            highlights={["Güvenli token akışı", "Hızlı şifre yenileme", "Tekrar erişim"]}
+        >
+            <Suspense fallback={<div className="relative z-10 p-8 text-sm font-medium text-zinc-400">Yükleniyor...</div>}>
                 <ResetPasswordForm />
             </Suspense>
-        </div>
+        </AuthShell>
     );
 }

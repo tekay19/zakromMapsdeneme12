@@ -26,6 +26,8 @@ export type FaqItem = {
 export type IntegrationItem = {
     id: string;
     label: string;
+    brandColor: string;
+    abbr: string;
 };
 
 export type FooterLegalLink = {
@@ -43,35 +45,35 @@ export const FEATURE_MENU_ITEMS: FeatureMenuItem[] = [
         id: "google-maps-scraper",
         title: "Google Maps Scraper",
         description: "Şehir, semt ve kategori bazlı işletme verilerini hızlıca çekin.",
-        href: "#feature-google-maps-scraper",
+        href: "/#feature-google-maps-scraper",
         icon: "scraper",
     },
     {
         id: "email-finder",
         title: "Email Finder",
         description: "İşletmelere ait doğrulanabilir iletişim kanallarını tespit edin.",
-        href: "#feature-email-finder",
+        href: "/#feature-email-finder",
         icon: "email",
     },
     {
         id: "heatmap-analizi",
         title: "Heatmap Analizi",
         description: "Lokasyon yoğunluklarını harita üzerinde pazar fırsatına dönüştürün.",
-        href: "#feature-heatmap-analizi",
+        href: "/#feature-heatmap-analizi",
         icon: "heatmap",
     },
     {
         id: "export",
         title: "Export (CSV/XLSX/JSON)",
         description: "Filtrelenmiş veri setlerini CRM veya BI akışına doğrudan aktarın.",
-        href: "#feature-export",
+        href: "/#feature-export",
         icon: "export",
     },
     {
         id: "segmentasyon",
         title: "Akıllı Filtreleme ve Segmentasyon",
         description: "Sektör, puan, yorum hacmi ve iletişim verisine göre hedef oluşturun.",
-        href: "#feature-segmentasyon",
+        href: "/#feature-segmentasyon",
         icon: "segment",
     },
 ];
@@ -81,28 +83,28 @@ export const SOLUTION_MENU_ITEMS: SolutionMenuItem[] = [
         id: "realtor",
         title: "Emlakçılar için Lead Bulma",
         description: "Bölgesel işletme ağını çıkarıp portföy genişletme fırsatlarını tespit edin.",
-        href: "#solutions",
+        href: "/solutions/real-estate",
         icon: "realtor",
     },
     {
         id: "sales",
         title: "Satış Ekipleri için Veri Madenciliği",
         description: "Soğuk arama listelerini güncel ve temas edilebilir veriyle besleyin.",
-        href: "#solutions",
+        href: "/solutions/sales-teams",
         icon: "sales",
     },
     {
         id: "agency",
         title: "Ajanslar için Bölgesel Pazar Tarama",
         description: "Ajans müşterilerine şehir bazlı pazar raporu ve hedef liste üretin.",
-        href: "#solutions",
+        href: "/solutions/agencies",
         icon: "agency",
     },
     {
         id: "franchise",
         title: "Franchise Büyüme Ekipleri için Lokasyon Analizi",
         description: "Rekabet yoğunluğunu okuyup doğru lokasyona yatırım kararını hızlandırın.",
-        href: "#solutions",
+        href: "/solutions/ecommerce-suppliers",
         icon: "franchise",
     },
 ];
@@ -174,6 +176,11 @@ export const FAQ_ITEMS: FaqItem[] = [
         answer: "Ödemeler Stripe altyapısı üzerinden güvenli biçimde işlenir. İade/değişiklik talepleri plan, dönem ve destek politikasına göre değerlendirilir; ödeme tarafındaki teknik süreç Stripe standartlarına dayanır.",
     },
     {
+        id: "kvkk-gdpr",
+        question: "KVKK ve GDPR uyumu nasıl ele alınıyor?",
+        answer: "Zakrom, veri işleme süreçlerini KVKK ve GDPR ilkeleriyle uyumlu olacak şekilde dokümante eder. Erişim kontrolü, veri saklama politikası, ödeme güvenliği ve kullanıcı talepleri bu çerçevede yönetilir.",
+    },
+    {
         id: "business-guvenlik",
         question: "Business planında güvenlik ve veri koruma nasıl ele alınıyor?",
         answer: "Business planı yüksek hacimli ekipler için tasarlanır. Erişim güvenliği, işlem logları, ödeme güvenliği ve veri işleme süreçleri kurumsal kullanım beklentisine göre yapılandırılır; GDPR/KVKK çerçevesi açık şekilde dokümante edilir.",
@@ -196,12 +203,15 @@ export const FAQ_ITEMS: FaqItem[] = [
 ];
 
 export const INTEGRATION_ITEMS: IntegrationItem[] = [
-    { id: "hubspot", label: "HubSpot" },
-    { id: "salesforce", label: "Salesforce" },
-    { id: "pipedrive", label: "Pipedrive" },
-    { id: "zapier", label: "Zapier" },
-    { id: "make", label: "Make" },
-    { id: "gsheets", label: "Google Sheets" },
+    { id: "hubspot",    label: "HubSpot",       brandColor: "#FF7A59", abbr: "HS" },
+    { id: "salesforce", label: "Salesforce",    brandColor: "#00A1E0", abbr: "SF" },
+    { id: "pipedrive",  label: "Pipedrive",     brandColor: "#017737", abbr: "PD" },
+    { id: "zapier",     label: "Zapier",        brandColor: "#FF4A00", abbr: "ZP" },
+    { id: "make",       label: "Make",          brandColor: "#6D00CC", abbr: "MK" },
+    { id: "gsheets",    label: "Google Sheets", brandColor: "#34A853", abbr: "GS" },
+    { id: "slack",      label: "Slack",         brandColor: "#611F69", abbr: "SL" },
+    { id: "airtable",   label: "Airtable",      brandColor: "#FCB400", abbr: "AT" },
+    { id: "notion",     label: "Notion",        brandColor: "#111111", abbr: "NT" },
 ];
 
 export const FOOTER_LEGAL_LINKS: FooterLegalLink[] = [
@@ -222,5 +232,300 @@ export const FOOTER_LEGAL_BADGES: FooterLegalBadge[] = [
     {
         label: "Stripe ile Güvenli Ödeme",
         description: "Ödeme işlemleri PCI uyumlu Stripe altyapısı üzerinden gerçekleştirilir.",
+    },
+];
+
+export type SocialProofLogo = {
+    id: string;
+    label: string;
+    wordmarkFallback: string;
+    imageSrc?: string;
+};
+
+export type SocialMetric = {
+    id: string;
+    value: string;
+    label: string;
+    detail: string;
+};
+
+export type LandingFeatureIconKey = "live-data" | "enrichment" | "outreach" | "integrations";
+
+export type FeatureBenefit = {
+    id: string;
+    title: string;
+    description: string;
+    href: string;
+    icon: LandingFeatureIconKey;
+};
+
+export type HowItWorksStep = {
+    id: string;
+    step: string;
+    title: string;
+    description: string;
+};
+
+export type UseCaseIconKey = "sales" | "agency" | "founder" | "growth";
+
+export type UseCaseItem = {
+    id: string;
+    title: string;
+    description: string;
+    metricLabel: string;
+    metricValue: string;
+    href: string;
+    icon: UseCaseIconKey;
+};
+
+export type TestimonialItem = {
+    id: string;
+    role: string;
+    company: string;
+    quote: string;
+    metric: string;
+};
+
+export type ResourceMenuItem = {
+    id: string;
+    label: string;
+    href: string;
+    description: string;
+};
+
+export type LandingFooterGroup = {
+    title: string;
+    links: Array<{ label: string; href: string }>;
+};
+
+export const LANDING_PRODUCT_ITEMS: FeatureBenefit[] = [
+    {
+        id: "live-data",
+        title: "Canlı Veri Toplama",
+        description: "Web'den ve iş akışlarından güncel sinyalleri gerçek zamanlı yakalayın.",
+        href: "/#feature-live-data",
+        icon: "live-data",
+    },
+    {
+        id: "lead-enrichment",
+        title: "Lead Enrichment",
+        description: "Email, website, kategori ve sinyal verisini tek kayıtta birleştirin.",
+        href: "/#feature-lead-enrichment",
+        icon: "enrichment",
+    },
+    {
+        id: "automated-outreach",
+        title: "Otomatik Outreach",
+        description: "Hazır listeleri outreach ve follow-up akışlarına bağlayın.",
+        href: "/#feature-automated-outreach",
+        icon: "outreach",
+    },
+    {
+        id: "easy-integrations",
+        title: "Kolay Entegrasyon",
+        description: "HubSpot, Salesforce, Sheets ve webhook akışlarına hızlıca bağlanın.",
+        href: "/#feature-easy-integrations",
+        icon: "integrations",
+    },
+];
+
+export const SOCIAL_PROOF_LOGOS: SocialProofLogo[] = [
+    { id: "northstar", label: "Northstar Labs", wordmarkFallback: "Northstar" },
+    { id: "pipeline", label: "Pipeline IQ", wordmarkFallback: "Pipeline IQ" },
+    { id: "signal", label: "Signal Forge", wordmarkFallback: "Signal Forge" },
+    { id: "relay", label: "Relay Cloud", wordmarkFallback: "Relay Cloud" },
+    { id: "growthloop", label: "GrowthLoop", wordmarkFallback: "GrowthLoop" },
+    { id: "stack", label: "Stackline Ops", wordmarkFallback: "Stackline Ops" },
+];
+
+export const SOCIAL_METRICS: SocialMetric[] = [
+    {
+        id: "daily-events",
+        value: "3.2M+",
+        label: "günlük işlem",
+        detail: "Canlı tarama, enrichment ve workflow event'i",
+    },
+    {
+        id: "active-users",
+        value: "42k+",
+        label: "aktif kullanıcı",
+        detail: "Satış, growth ve operasyon ekipleri tarafından kullanılıyor",
+    },
+    {
+        id: "generated-leads",
+        value: "180M+",
+        label: "oluşturulan lead kaydı",
+        detail: "Segmentlenmiş ve aksiyona hazır veri akışlarında işlendi",
+    },
+];
+
+export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
+    {
+        id: "collect",
+        step: "01",
+        title: "Veriyi çek",
+        description: "Kaynakları tarayın, hedef segmentinizi ve canlı sinyalleri toplayın.",
+    },
+    {
+        id: "enrich",
+        step: "02",
+        title: "Filtrele ve zenginleştir",
+        description: "Gürültüyü temizleyin, lead kalitesini artırın ve doğru kayıtları öne çıkarın.",
+    },
+    {
+        id: "activate",
+        step: "03",
+        title: "Aksiyon başlat",
+        description: "CRM'e gönderin, outreach'i tetikleyin ve pipeline akışını başlatın.",
+    },
+];
+
+export const USE_CASE_ITEMS: UseCaseItem[] = [
+    {
+        id: "sales",
+        title: "Sales Teams",
+        description: "Daha hızlı prospect listesi, daha temiz pipeline ve daha az manuel araştırma.",
+        metricLabel: "Lead sourcing",
+        metricValue: "4x faster",
+        href: "/#solution-sales",
+        icon: "sales",
+    },
+    {
+        id: "agencies",
+        title: "Agencies",
+        description: "Müşteri bazlı lead sourcing'i ölçekleyin ve operasyonları tek akışta toplayın.",
+        metricLabel: "Teslim süresi",
+        metricValue: "72% daha kısa",
+        href: "/#solution-agencies",
+        icon: "agency",
+    },
+    {
+        id: "founders",
+        title: "Founders",
+        description: "İlk satış listesini manuel iş olmadan kurun ve pazara daha hızlı çıkın.",
+        metricLabel: "İlk liste",
+        metricValue: "Aynı gün",
+        href: "/#solution-founders",
+        icon: "founder",
+    },
+    {
+        id: "growth",
+        title: "Growth Marketers",
+        description: "Segment bazlı sinyal toplama, enrichment ve otomasyonu aynı operasyonda yönetin.",
+        metricLabel: "Segment deneyi",
+        metricValue: "Daha sık",
+        href: "/#solution-growth",
+        icon: "growth",
+    },
+];
+
+export const TESTIMONIAL_ITEMS: TestimonialItem[] = [
+    {
+        id: "growth-lead",
+        role: "Head of Growth",
+        company: "B2B SaaS",
+        quote: "Zakrom ile manuel araştırmayı bıraktık; ekip haftalık lead üretimini 4x artırdı.",
+        metric: "4x faster lead sourcing",
+    },
+    {
+        id: "agency-founder",
+        role: "Agency Founder",
+        company: "Lead Gen Agency",
+        quote: "Müşteri listelerini hazırlama süremiz saatlerden dakikalara indi.",
+        metric: "72% time saved",
+    },
+    {
+        id: "sales-ops",
+        role: "Sales Ops Manager",
+        company: "Automation Team",
+        quote: "Lead kalitesi yükseldi, tekrar eden veri temizliği ciddi şekilde azaldı.",
+        metric: "31% higher reply quality",
+    },
+];
+
+export const LANDING_FAQ_ITEMS: FaqItem[] = [
+    {
+        id: "landing-what-does-it-do",
+        question: "Zakrom ne yapar?",
+        answer: "Zakrom; scraping, enrichment ve otomasyonu tek akışta birleştirerek ekiplerin satışa hazır lead üretmesini sağlar.",
+    },
+    {
+        id: "landing-platforms",
+        question: "Hangi platformlarla çalışır?",
+        answer: "Google Maps odaklı veri toplama akışları kurar ve çıktıları CRM ile operasyon araçlarına hazırlar.",
+    },
+    {
+        id: "landing-data-processing",
+        question: "Veriler nasıl işlenir?",
+        answer: "Canlı kaynaklardan gelen sinyaller filtrelenir, zenginleştirilir ve aksiyona hazır kayıtlar halinde sunulur.",
+    },
+    {
+        id: "landing-integrations",
+        question: "Entegrasyon var mı?",
+        answer: "Evet. HubSpot, Salesforce, Sheets ve webhook tabanlı akışlara uygun çıktılar üretir.",
+    },
+    {
+        id: "landing-trial",
+        question: "Trial var mı?",
+        answer: "Evet. Ücretsiz başlayıp kullanım arttıkça daha yüksek hacimli planlara geçebilirsiniz.",
+    },
+];
+
+export const RESOURCE_MENU_ITEMS: ResourceMenuItem[] = [
+    {
+        id: "guides",
+        label: "Guides",
+        href: "/guides",
+        description: "Kurulum ve kullanım rehberleri",
+    },
+    {
+        id: "faq",
+        label: "FAQ",
+        href: "/sss",
+        description: "Sık sorulan sorular ve ürün yanıtları",
+    },
+];
+
+export const LANDING_FOOTER_GROUPS: LandingFooterGroup[] = [
+    {
+        title: "Product",
+        links: [
+            { label: "Live Data", href: "/#feature-live-data" },
+            { label: "Lead Enrichment", href: "/#feature-lead-enrichment" },
+            { label: "Automated Outreach", href: "/#feature-automated-outreach" },
+            { label: "Integrations", href: "/#feature-easy-integrations" },
+        ],
+    },
+    {
+        title: "Solutions",
+        links: [
+            { label: "Sales Teams", href: "/#solution-sales" },
+            { label: "Agencies", href: "/#solution-agencies" },
+            { label: "Founders", href: "/#solution-founders" },
+            { label: "Growth Marketers", href: "/#solution-growth" },
+        ],
+    },
+    {
+        title: "Pricing",
+        links: [
+            { label: "Plans", href: "/pricing" },
+            { label: "Credits", href: "/sss#kredi-nasil-isler" },
+            { label: "Free Trial", href: "/auth/signup" },
+        ],
+    },
+    {
+        title: "Resources",
+        links: [
+            { label: "Guides", href: "/guides" },
+            { label: "FAQ", href: "/sss" },
+        ],
+    },
+    {
+        title: "Legal",
+        links: [
+            { label: "Privacy Policy", href: "/gizlilik-politikasi" },
+            { label: "Terms", href: "/kullanim-kosullari" },
+            { label: "Cookie Policy", href: "/cerez-politikasi" },
+        ],
     },
 ];

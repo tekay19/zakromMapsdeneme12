@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/admin-guard";
-import { redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { UsersListClient } from "./UsersListClient";
 
 export default async function AdminUsersPage({
@@ -12,7 +12,7 @@ export default async function AdminUsersPage({
     try {
         admin = await requireAdmin();
     } catch {
-        redirect("/dashboard");
+        notFound();
     }
 
     const params = await searchParams;

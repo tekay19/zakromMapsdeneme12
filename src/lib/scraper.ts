@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import { redis } from "@/lib/redis";
 import { withInflightLimiter } from "@/lib/traffic-control";
 import { getScrapeProvider } from "@/lib/scraper/provider-factory";
-import type { EmailEvidenceMap, ScrapeProvider } from "@/lib/scraper/providers/types";
+import type { EmailEvidenceMap, ScrapeProvider, SearchFallbackResult } from "@/lib/scraper/providers/types";
 import { normalizeFailureCode, type ScrapeFailureCode, type ScrapeStatus } from "@/lib/scraper/status";
 import { logScraperTrace } from "@/lib/scraper/trace";
 import { isSsrfBlockedError, resolveSafeScrapeUrl } from "@/lib/security/ssrf";
@@ -314,6 +314,36 @@ export class Scraper {
         }
       })
     );
+  }
+
+  async searchFallback(query: string): Promise<SearchFallbackResult> {
+    const trimmed = (query || "").trim();
+    if (!trimmed || typeof this.provider.searchFallback !== "function") {
+      return { emails: [], socials: {}, emailEvidence: {}, providersUsed: [], durationMs: 0, pagesVisited: 0 };
+    }
+
+    try {
+      const result = await this.provider.searchFallback(trimmed, { timeoutMs: REQUEST_TIMEOUT_MS });
+      return {
+        emails: Array.isArray(result?.emails) ? result.emails : [],
+        socials: result?.socials || {},
+        emailEvidence: result?.emailEvidence || {},
+        diagnostics: result?.diagnostics,
+        providersUsed: Array.isArray(result?.providersUsed) ? result.providersUsed : [],
+        durationMs: Number.isFinite(Number(result?.durationMs)) ? Math.max(0, Number(result.durationMs)) : 0,
+        pagesVisited: Number.isFinite(Number(result?.pagesVisited)) ? Math.max(0, Number(result.pagesVisited)) : 0,
+      };
+    } catch (error) {
+      logScraperTrace({
+        type: "SCRAPER_EXCEPTION",
+        provider: this.provider.name,
+        endpoint: "searchFallback",
+        data: {
+          message: (error as any)?.message || String(error),
+        },
+      });
+      return { emails: [], socials: {}, emailEvidence: {}, providersUsed: [], durationMs: 0, pagesVisited: 0 };
+    }
   }
 }
 

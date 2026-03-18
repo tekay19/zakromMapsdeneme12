@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CreditCard, Zap, BarChart3, ArrowUpRight, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PLANS, SubscriptionTier } from "@/lib/plans";
@@ -8,7 +8,6 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { dashboardCheckoutRequest, dashboardCreditHistoryRequest, dashboardPortalRequest } from "@/app/dashboard/dashboard-api";
 
 import { UsageHistoryTable } from "./UsageHistoryTable";
-import { useEffect } from "react";
 
 interface BillingTabProps {
     userProfile: any;
@@ -64,9 +63,9 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
             {/* Current Plan & Usage Stats */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Plan Info Card */}
-                <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-gradient-to-br from-foreground/5 to-white/[0.02] relative overflow-hidden">
+                <div className="glass-card rounded-3xl p-8 border border-border/10 bg-gradient-to-br from-foreground/5 to-white/[0.02] relative overflow-hidden">
                     <div className="absolute top-0 right-0 p-3">
-                        <div className="px-3 py-1 bg-white dark:bg-white/10 rounded-full text-[10px] font-bold uppercase tracking-widest text-foreground/60 border border-border/30 dark:border-border/5">
+                        <div className="px-3 py-1 bg-muted/20 rounded-full text-[10px] font-bold uppercase tracking-widest text-foreground/60 border border-border/5">
                             {isFree ? "Ücretsiz" : "Aktif Plan"}
                         </div>
                     </div>
@@ -76,7 +75,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                             <Zap className="w-6 h-6" />
                         </div>
                         <h3 className="text-2xl font-bold text-foreground mb-1">{currentPlan.name} Plan</h3>
-                        <p className="text-sm text-foreground/70 dark:text-foreground/50">Yenilenme: {userProfile?.subscriptionEndDate ? new Date(userProfile.subscriptionEndDate).toLocaleDateString() : "Süresiz"}</p>
+                        <p className="text-sm text-foreground/70">Yenilenme: {userProfile?.subscriptionEndDate ? new Date(userProfile.subscriptionEndDate).toLocaleDateString() : "Süresiz"}</p>
                     </div>
 
                     <div className="space-y-4 mb-8">
@@ -85,7 +84,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                                 <span>KREDİ BAKİYESİ</span>
                                 <span>{userProfile?.credits} / {currentPlan.credits}</span>
                             </div>
-                            <div className="w-full h-2 bg-white dark:bg-white/5 rounded-full overflow-hidden">
+                            <div className="w-full h-2 bg-muted/40 rounded-full overflow-hidden">
                                 <div
                                     className="h-full bg-primary transition-all duration-1000 ease-out"
                                     style={{ width: `${Math.min((userProfile?.credits / currentPlan.credits) * 100, 100)}%` }}
@@ -98,7 +97,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                         <button
                             onClick={handlePortalRedirect}
                             disabled={loadingPortal}
-                            className="w-full py-3 bg-white dark:bg-white/10 hover:bg-foreground/20 border border-border/40 dark:border-border/10 rounded-xl text-foreground font-bold text-sm transition-all flex items-center justify-center gap-2"
+                            className="w-full py-3 bg-muted/30 hover:bg-muted/50 border border-border/10 rounded-xl text-foreground font-bold text-sm transition-all flex items-center justify-center gap-2"
                         >
                             {loadingPortal ? (
                                 <span>Yönlendiriliyor...</span>
@@ -116,18 +115,18 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                 </div>
 
                 {/* Usage Chart */}
-                <div className="lg:col-span-2 glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-white dark:bg-white/5">
+                <div className="lg:col-span-2 glass-card rounded-3xl p-8 border border-border/10">
                     <div className="flex items-center justify-between mb-6">
                         <div className="flex items-center gap-3">
                             <BarChart3 className="w-5 h-5 text-blue-400" />
                             <h3 className="text-lg font-bold text-foreground">Son 30 Günlük Aktivite</h3>
                         </div>
-                        <div className="text-xs text-foreground/60 dark:text-foreground/40">Kredi Tüketimi</div>
+                        <div className="text-xs text-foreground/65">Kredi Tüketimi</div>
                     </div>
 
                     <div className="h-[200px] w-full">
                         <ResponsiveContainer width="100%" height="100%">
-                            <AreaChart data={history.map(h => ({ date: new Date(h.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), credits: 1 })).reverse()}>
+                            <AreaChart data={history.map(h => ({ date: new Date(h.createdAt).toLocaleDateString("tr-TR", { day: 'numeric', month: 'short' }), credits: 1 })).reverse()}>
                                 <defs>
                                     <linearGradient id="colorCredits" x1="0" y1="0" x2="0" y2="1">
                                         <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
@@ -149,7 +148,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
             </div>
 
             {/* Upgrade Options */}
-            <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-white dark:bg-white/5">
+            <div className="glass-card rounded-3xl p-8 border border-border/10">
                 <div className="flex items-center gap-3 mb-8">
                     <ArrowUpRight className="w-5 h-5 text-emerald-400" />
                     <h3 className="text-xl font-bold text-foreground">Plan Yükselt</h3>
@@ -167,7 +166,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                                     "group relative p-6 rounded-2xl border text-left transition-all duration-300 hover:scale-[1.02]",
                                     isActive
                                         ? "bg-primary/10 border-primary ring-1 ring-primary/50 cursor-default"
-                                        : "bg-white dark:bg-white/5 border-border/40 dark:border-border/10 hover:bg-gray-50 dark:hover:bg-white/10 hover:border-border/60 dark:hover:border-border/20"
+                                        : "bg-muted/20 border-border/10 hover:bg-muted/40 hover:border-border/20"
                                 )}
                             >
                                 {isActive && (
@@ -177,8 +176,8 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                                         </div>
                                     </div>
                                 )}
-                                <div className="text-xs font-bold uppercase tracking-widest text-foreground/60 dark:text-foreground/40 mb-2">{plan.name}</div>
-                                <div className="text-2xl font-black text-foreground mb-4">{plan.credits} <span className="text-sm font-normal text-foreground/60 dark:text-foreground/40">kredi</span></div>
+                                <div className="text-xs font-bold uppercase tracking-widest text-foreground/65 mb-2">{plan.name}</div>
+                                <div className="text-2xl font-black text-foreground mb-4">{plan.credits} <span className="text-sm font-normal text-foreground/65">kredi</span></div>
 
                                 <div className="space-y-2 mb-6">
                                     <div className="flex items-center gap-2 text-xs text-foreground/60">
@@ -193,7 +192,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
 
                                 <div className={cn(
                                     "w-full py-2 rounded-lg text-xs font-bold text-center transition-colors",
-                                    isActive ? "text-primary bg-primary/10" : "text-foreground bg-white dark:bg-white/10 group-hover:bg-foreground/20"
+                                    isActive ? "text-primary bg-primary/10" : "text-foreground bg-muted/30 group-hover:group-hover:bg-muted/50"
                                 )}>
                                     {isActive ? "Mevcut Plan" : "Seç & Yükselt"}
                                 </div>
@@ -203,14 +202,14 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
                 </div>
             </div>
             {/* Transaction History */}
-            <div className="glass-card rounded-3xl p-8 border border-border/40 dark:border-border/10 bg-white dark:bg-white/5">
+            <div className="glass-card rounded-3xl p-8 border border-border/10">
                 <div className="flex items-center gap-3 mb-6">
                     <div className="w-10 h-10 rounded-xl bg-purple-500/10 flex items-center justify-center">
                         <BarChart3 className="w-5 h-5 text-purple-400" />
                     </div>
                     <div>
                         <h3 className="text-xl font-bold text-foreground">Kredi Hareketleri</h3>
-                        <p className="text-sm text-foreground/60 dark:text-foreground/40">Hesabınızdaki son işlemler</p>
+                        <p className="text-sm text-foreground/65">Hesabınızdaki son işlemler</p>
                     </div>
                 </div>
 

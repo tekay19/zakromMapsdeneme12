@@ -11,6 +11,7 @@ jest.mock("@/lib/prisma", () => ({
 
 jest.mock("@/lib/email-validator", () => ({
   validateEmails: jest.fn(),
+  matchesWebsiteDomain: jest.requireActual("@/lib/email-validator").matchesWebsiteDomain,
 }));
 
 jest.mock("@/lib/redis", () => ({
@@ -231,5 +232,86 @@ describe("scrapeAndPersistPlace", () => {
       { "dm@acme.co": ["visible_text"] },
     );
     expect(result.emails).toEqual(["dm@acme.co"]);
+  });
+
+  it("uses search fallback for website-backed places and keeps only website-matching emails", async () => {
+    process.env.SCRAPE_SEARCH_FALLBACK_ENABLED = "true";
+    process.env.SCRAPE_SEARCH_FALLBACK_TARGET_EMAILS = "1";
+    process.env.SCRAPE_SEARCH_FALLBACK_MAX_QUERIES = "2";
+
+    const scraper = {
+      scrapeWebsite: jest.fn(async () => ({
+        ok: true,
+        emails: [],
+        socials: {},
+        emailEvidence: {},
+        diagnostics: { proxyMode: "outbound_proxy_url" },
+        pagesVisited: 2,
+        durationMs: 180,
+        retryable: false,
+        failureCode: null,
+        failureMessage: null,
+        fromCache: false,
+        status: "COMPLETED" as const,
+        costEstimateUsd: 0.02,
+        provider: "python",
+      })),
+      searchFallback: jest
+        .fn()
+        .mockResolvedValueOnce({
+          emails: ["info@directory-listing.test", "gurselpasa@galaksicimnastik.com"],
+          socials: {},
+          emailEvidence: {
+            "info@directory-listing.test": ["search_result_snippet"],
+            "gurselpasa@galaksicimnastik.com": ["search_result_page"],
+          },
+          providersUsed: ["duckduckgo", "ddg_deep_scrape"],
+          durationMs: 95,
+          pagesVisited: 2,
+        })
+        .mockResolvedValueOnce({
+          emails: ["suleymandemirel@galaksicimnastik.com"],
+          socials: {},
+          emailEvidence: {
+            "suleymandemirel@galaksicimnastik.com": ["google_search_result"],
+          },
+          providersUsed: ["google_playwright"],
+          durationMs: 105,
+          pagesVisited: 1,
+        }),
+    };
+
+    (validateEmails as any).mockResolvedValue([
+      { email: "gurselpasa@galaksicimnastik.com", score: 90 },
+      { email: "suleymandemirel@galaksicimnastik.com", score: 88 },
+    ]);
+
+    const result = await scrapeAndPersistPlace({
+      placeId: "p-4",
+      placeName: "Galaksi Cimnastik Spor Akademi",
+      placeAddress: "Gürselpaşa, Seyhan/Adana, Türkiye",
+      website: "https://www.galaksicimnastik.com/",
+      scraper: scraper as any,
+      minEmailScore: 40,
+    });
+
+    expect(scraper.searchFallback).toHaveBeenCalledTimes(2);
+    expect(scraper.searchFallback).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("site:galaksicimnastik.com"),
+    );
+    expect(validateEmails).toHaveBeenCalledWith(
+      ["gurselpasa@galaksicimnastik.com", "suleymandemirel@galaksicimnastik.com"],
+      "https://www.galaksicimnastik.com/",
+      40,
+      {
+        "gurselpasa@galaksicimnastik.com": ["search_result_page"],
+        "suleymandemirel@galaksicimnastik.com": ["google_search_result"],
+      },
+    );
+    expect(result.emails).toEqual([
+      "gurselpasa@galaksicimnastik.com",
+      "suleymandemirel@galaksicimnastik.com",
+    ]);
   });
 });

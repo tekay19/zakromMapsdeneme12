@@ -1,5 +1,9 @@
 import { describe, expect, it } from "@jest/globals";
-import { normalizeApiMessage, resolveInitialSettingsTab } from "../account-api";
+import {
+  buildSettingsTabUrl,
+  normalizeApiMessage,
+  resolveInitialSettingsTab,
+} from "../account-api";
 
 function params(input: string) {
   const query = new URLSearchParams(input);
@@ -21,12 +25,28 @@ describe("settings helpers", () => {
 
   it("resolves explicit tab when no billing signal exists", () => {
     expect(resolveInitialSettingsTab(params("tab=security"))).toBe("security");
-    expect(resolveInitialSettingsTab(params("tab=api"))).toBe("api");
+    expect(resolveInitialSettingsTab(params("tab=api"))).toBe("billing");
   });
 
   it("falls back to general tab", () => {
     expect(resolveInitialSettingsTab(params(""))).toBe("general");
     expect(resolveInitialSettingsTab(params("tab=unknown"))).toBe("general");
+  });
+
+  it("builds settings tab urls while preserving other params", () => {
+    expect(
+      buildSettingsTabUrl(
+        "/dashboard/settings",
+        "tab=security&success=true",
+        "billing",
+      ),
+    ).toBe("/dashboard/settings?tab=billing&success=true");
+    expect(
+      buildSettingsTabUrl("/dashboard/settings", "?topup=success", "general"),
+    ).toBe("/dashboard/settings?topup=success");
+    expect(buildSettingsTabUrl("/dashboard/settings", "", "security")).toBe(
+      "/dashboard/settings?tab=security",
+    );
   });
 
   it("normalizes message from message or error fields", () => {

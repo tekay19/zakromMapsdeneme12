@@ -6,13 +6,19 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 
 const getLeadsMock = jest.fn(async () => []);
 const invalidateMock = jest.fn();
-const dashboardSearchHistoryRequestMock = jest.fn(async () => []);
+const dashboardSearchHistoryRequestMock = jest.fn(async () => ({
+  items: [],
+  total: 0,
+  hasMore: false,
+  nextOffset: null,
+}));
 
 jest.mock("next/dynamic", () => ({
   __esModule: true,
-  default: () => function DynamicStub() {
-    return null;
-  },
+  default: () =>
+    function DynamicStub() {
+      return null;
+    },
 }));
 
 jest.mock("@/components/dashboard/DashboardDataProvider", () => ({
@@ -28,11 +34,22 @@ jest.mock("@/components/dashboard/EnrichmentWaitBadge", () => ({
 
 jest.mock("@/app/dashboard/dashboard-api", () => ({
   dashboardEnrichedRequest: jest.fn(async () => []),
-  dashboardSearchHistoryRequest: (...args: unknown[]) => dashboardSearchHistoryRequestMock(...args),
-  dashboardSearchHistoryResultsRequest: jest.fn(async () => ({ success: false })),
+  dashboardSearchHistoryRequest: (...args: unknown[]) =>
+    dashboardSearchHistoryRequestMock(...args),
+  dashboardSearchHistoryResultsRequest: jest.fn(async () => ({
+    success: false,
+  })),
   dashboardSearchRequest: jest.fn(async () => ({ ok: false })),
   dashboardStartExportRequest: jest.fn(async () => ({ jobId: "export-test" })),
-  dashboardUnlockRequest: jest.fn(async () => ({ ok: false, error: "not-used" })),
+  dashboardStartVisualExportRequest: jest.fn(async () => ({
+    jobId: "visual-test",
+    used: 1,
+    limit: 3,
+  })),
+  dashboardUnlockRequest: jest.fn(async () => ({
+    ok: false,
+    error: "not-used",
+  })),
 }));
 
 jest.mock("@/app/dashboard/use-enrichment-sse", () => ({
@@ -40,7 +57,10 @@ jest.mock("@/app/dashboard/use-enrichment-sse", () => ({
 }));
 
 import LeadsPage from "@/app/dashboard/leads/page";
-import { clearUnlockJobSession, saveUnlockJobSession } from "@/app/dashboard/unlock-job-session";
+import {
+  clearUnlockJobSession,
+  saveUnlockJobSession,
+} from "@/app/dashboard/unlock-job-session";
 
 describe("LeadsPage unlock restore UI", () => {
   beforeEach(() => {
@@ -82,7 +102,9 @@ describe("LeadsPage unlock restore UI", () => {
 
     render(<LeadsPage />);
 
-    expect(await screen.findByText("Arka plan e-posta kazıma işlemi geri yüklendi.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Arka plan e-posta kazıma işlemi geri yüklendi."),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Durum: running/)).toBeInTheDocument();
     expect(screen.getByText(/%40/)).toBeInTheDocument();
     expect(screen.queryByText(/^%0$/)).not.toBeInTheDocument();
@@ -112,7 +134,9 @@ describe("LeadsPage unlock restore UI", () => {
 
     render(<LeadsPage />);
 
-    expect(await screen.findByText("Arka plan e-posta kazıma işlemi geri yüklendi.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Arka plan e-posta kazıma işlemi geri yüklendi."),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Durum: running/)).toBeInTheDocument();
     expect(screen.getByText(/Son güncelleme 0 sn önce/)).toBeInTheDocument();
 

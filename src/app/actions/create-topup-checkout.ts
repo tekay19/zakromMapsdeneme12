@@ -13,8 +13,8 @@ const CREDIT_PACKS: Record<CreditPackId, { credits: number; priceIdEnv: string }
 };
 
 export async function createTopupCheckoutSession(packId: CreditPackId) {
-  // Mock mode — skip Stripe entirely
-  if (process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK === "true") {
+  // Mock mode — skip Stripe entirely (never in production)
+  if (process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK === "true") {
     const pack = CREDIT_PACKS[packId];
     if (!pack) throw new Error("Geçersiz kredi paketi.");
     return { url: `/checkout/mock?packId=${packId}&credits=${pack.credits}` };

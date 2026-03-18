@@ -1,15 +1,25 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { Loader2, Eye, EyeOff } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Tilt3D } from "@/components/marketing/Tilt3D";
+
+import { AuthShell } from "@/components/auth/AuthShell";
+
+const PASSWORD_RULES = [
+    { label: "En az 10 karakter", test: (v: string) => v.length >= 10 },
+    { label: "Buyuk harf (A-Z)", test: (v: string) => /[A-Z]/.test(v) },
+    { label: "Kucuk harf (a-z)", test: (v: string) => /[a-z]/.test(v) },
+    { label: "Rakam (0-9)", test: (v: string) => /[0-9]/.test(v) },
+    { label: "Ozel karakter (!@#$%^&*-_)", test: (v: string) => /[!@#$%^&*\-_]/.test(v) },
+];
 
 export default function SignUpPage() {
     const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
+    const [showPasswordHints, setShowPasswordHints] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
@@ -19,6 +29,7 @@ export default function SignUpPage() {
         setError(null);
         setSuccess(null);
         setLoading(true);
+
         try {
             const response = await fetch("/api/auth/signup", {
                 method: "POST",
@@ -32,11 +43,10 @@ export default function SignUpPage() {
             if (contentType && contentType.includes("application/json")) {
                 try {
                     data = await response.json();
-                } catch (e) {
-                    console.error("JSON parse error:", e);
+                } catch (parseError) {
+                    console.error("JSON parse error:", parseError);
                 }
             } else {
-                // Try to get text if not JSON, to log or show
                 const text = await response.text();
                 console.warn("Non-JSON response:", text);
                 data = { message: "Sunucu yanit vermedi. Lutfen tekrar deneyin." };
@@ -46,6 +56,7 @@ export default function SignUpPage() {
                 setError(data?.message ?? "Kayit basarisiz. Bir hata olustu.");
                 return;
             }
+
             setSuccess(data?.message ?? "Kayit basarili. Lutfen e-postanizi kontrol edin.");
             setName("");
             setEmail("");
@@ -56,92 +67,113 @@ export default function SignUpPage() {
     };
 
     return (
-        <div className="min-h-screen bg-background flex items-center justify-center p-6 relative overflow-hidden">
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-primary/20 rounded-full blur-[120px] opacity-30 -z-10 public-orb-float" />
-
-            <div className="w-full max-w-md space-y-8 public-reveal">
-                <div className="flex flex-col items-center text-center space-y-4">
-                    <div className="flex w-full items-center justify-between mb-8 px-4">
-                        <Link href="/" className="flex items-center gap-2 text-foreground/40 hover:text-foreground transition-colors group">
-                            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-                            Geri Dön
-                        </Link>
-                    </div>
-                    <div className="relative w-20 h-20 mb-2">
-                        <Image src="/logo.png" alt="Zakrom Logo" fill className="object-contain" />
-                    </div>
-                    <h1 className="text-3xl font-black tracking-tighter">Hesap Olustur</h1>
-                    <p className="text-foreground/50">Hemen kaydolun ve platformu kesfetmeye baslayin.</p>
+        <AuthShell
+            eyebrow="New account"
+            title="Takımını kur ve ilk workflow'unu başlat."
+            description="Hesabını aç, canlı veri toplama ve lead enrichment akışını dakikalar içinde kullanmaya başla."
+            backHref="/"
+            backLabel="Ana sayfa"
+            highlights={["Ücretsiz başlangıç", "Hızlı onboarding", "Aksiyon odaklı pipeline"]}
+        >
+            <div className="relative z-10 flex w-full flex-col gap-6 rounded-[30px] p-6 sm:p-8 md:p-10">
+                <div className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">Yeni hesap</p>
+                    <h1 className="text-[2rem] font-semibold leading-tight tracking-[-0.02em] text-white">Takımını kur ve başla</h1>
+                    <p className="form-helper">Google Maps verisini daha hızlı hedef listeye ve CRM akışına dönüştür.</p>
                 </div>
 
-                <Tilt3D className="rounded-3xl">
-                    <div className="glass-card p-8 rounded-3xl border border-border/5 space-y-4 public-3d-card">
-                        {success ? (
-                            <div className="rounded-2xl border border-border/10 bg-white/5 px-4 py-3 text-sm text-foreground/70">
-                                {success}
-                            </div>
-                        ) : null}
+                {success ? <div className="status-notice border-white/20 bg-white/5 text-white">{success}</div> : null}
 
-                        <form onSubmit={handleSubmit} className="space-y-4">
-                            <div className="space-y-2">
-                                <label className="text-xs uppercase tracking-widest text-foreground/40">Isim</label>
-                                <input
-                                    type="text"
-                                    value={name}
-                                    onChange={(event) => setName(event.target.value)}
-                                    autoComplete="name"
-                                    className="w-full h-12 rounded-2xl bg-white/5 border border-border/10 px-4 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none focus:border-primary"
-                                    placeholder="Ad Soyad"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-xs uppercase tracking-widest text-foreground/40">E-posta</label>
-                                <input
-                                    type="email"
-                                    value={email}
-                                    onChange={(event) => setEmail(event.target.value)}
-                                    autoComplete="email"
-                                    required
-                                    className="w-full h-12 rounded-2xl bg-white/5 border border-border/10 px-4 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none focus:border-primary"
-                                    placeholder="ornek@firma.com"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-xs uppercase tracking-widest text-foreground/40">Sifre</label>
-                                <input
-                                    type="password"
-                                    value={password}
-                                    onChange={(event) => setPassword(event.target.value)}
-                                    autoComplete="new-password"
-                                    required
-                                    className="w-full h-12 rounded-2xl bg-white/5 border border-border/10 px-4 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none focus:border-primary"
-                                    placeholder="En az 10 karakter"
-                                />
-                                <p className="text-xs text-foreground/30">
-                                    En az 10 karakter, buyuk/kucuk harf, rakam ve sembol icermeli.
-                                </p>
-                            </div>
-
-                            {error ? <p className="text-sm text-red-400">{error}</p> : null}
-
-                            <button
-                                type="submit"
-                                disabled={loading}
-                                className="w-full bg-primary text-foreground h-12 rounded-2xl font-bold hover:bg-primary/90 transition-all disabled:opacity-60"
-                            >
-                                {loading ? "Kayit olusturuluyor..." : "Kaydol"}
-                            </button>
-                        </form>
-
-                        <div className="text-xs text-foreground/40 text-center">
-                            Zaten hesabiniz var mi?{" "}
-                            <Link href="/auth/signin" className="hover:text-foreground">
-                                Giris yap
-                            </Link>
-                        </div>
+                <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+                    <div className="flex flex-col gap-2">
+                        <label className="form-label">İsim</label>
+                        <input
+                            type="text"
+                            value={name}
+                            onChange={(event) => setName(event.target.value)}
+                            autoComplete="name"
+                            required
+                            placeholder="Adın soyadın"
+                            className="input-field h-12"
+                        />
                     </div>
-                </Tilt3D>
+
+                    <div className="flex flex-col gap-2">
+                        <label className="form-label">E-posta</label>
+                        <input
+                            type="email"
+                            value={email}
+                            onChange={(event) => setEmail(event.target.value)}
+                            autoComplete="email"
+                            required
+                            placeholder="ornek@firma.com"
+                            className="input-field h-12"
+                        />
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                        <label className="form-label">Şifre</label>
+                        <div className="relative">
+                            <input
+                                type={showPassword ? "text" : "password"}
+                                value={password}
+                                onChange={(event) => {
+                                    setPassword(event.target.value);
+                                    if (!showPasswordHints && event.target.value.length > 0) {
+                                        setShowPasswordHints(true);
+                                    }
+                                }}
+                                autoComplete="new-password"
+                                required
+                                placeholder="Güçlü bir şifre belirle"
+                                className="input-field h-12 pr-11"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setShowPassword((prev) => !prev)}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 transition-colors hover:text-white"
+                                tabIndex={-1}
+                                aria-label={showPassword ? "Sifreyi gizle" : "Sifreyi goster"}
+                            >
+                                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                        </div>
+                        {showPasswordHints ? (
+                            <ul className="mt-1 space-y-1">
+                                {PASSWORD_RULES.map((rule) => {
+                                    const passed = rule.test(password);
+                                    return (
+                                        <li key={rule.label} className={`flex items-center gap-1.5 text-xs transition-colors ${passed ? "text-emerald-400" : "text-zinc-500"}`}>
+                                            <span className={`inline-block h-1 w-1 rounded-full ${passed ? "bg-emerald-400" : "bg-zinc-600"}`} />
+                                            {rule.label}
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        ) : (
+                            <p className="form-helper">En az 10 karakter, büyük-küçük harf, rakam ve sembol kullan.</p>
+                        )}
+                    </div>
+
+                    {error ? <p className="text-sm font-medium text-rose-600">{error}</p> : null}
+
+                    <button type="submit" disabled={loading} className="btn-primary h-12 w-full">
+                        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                        Kaydol
+                    </button>
+                </form>
+
+                <div className="flex items-center justify-center gap-2 text-sm">
+                    <span className="text-zinc-400">Zaten hesabın var mı?</span>
+                    <Link href="/auth/signin" className="font-semibold text-primary transition-colors hover:text-primary/80">
+                        Giriş yap
+                    </Link>
+                </div>
+
+                <p className="mx-auto max-w-[320px] text-center text-xs leading-6 text-zinc-400">
+                    Hesap oluşturarak kullanım koşulları ve gizlilik politikasını kabul etmiş olursun.
+                </p>
             </div>
-        </div>
+        </AuthShell>
     );
 }

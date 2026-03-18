@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback, type SVGProps } from "react";
+import { useCallback, useEffect, useState, type SVGProps } from "react";
 import Link from "next/link";
 import {
   Activity,
+  DatabaseBackup,
   Download,
   Layers,
   Loader2,
@@ -11,8 +12,12 @@ import {
   Server,
   ToggleRight,
   Trash2,
-  DatabaseBackup,
 } from "lucide-react";
+
+import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
+import { formatUserRoleLabel, hasAdminCapability } from "@/lib/admin/access";
+import { adminMutationFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
+import { type AdminStepUpPayload } from "@/lib/admin/mutation-security";
 
 type HealthStatus = {
   database: { status: "healthy" | "error" | "unknown"; latencyMs: number };
@@ -31,7 +36,47 @@ type BackupItem = {
   tableCounts: Record<string, number>;
 };
 
-export function InfrastructureClient({ adminRole }: { adminRole: string }) {
+type BackupConfig = {
+  enabled: boolean;
+  directory: string;
+  retentionCount: number | null;
+};
+
+type StepUpChallenge = {
+  title: string;
+  description: string;
+  execute: (stepUp: AdminStepUpPayload) => Promise<void>;
+};
+
+function isStepUpErrorCode(code: unknown) {
+  return code === "STEP_UP_REQUIRED" || code === "STEP_UP_FAILED" || code === "STEP_UP_UNAVAILABLE";
+}
+
+function extractDownloadFileName(contentDisposition: string | null, fallback: string) {
+  if (!contentDisposition) {
+    return fallback;
+  }
+
+  const encodedMatch = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (encodedMatch?.[1]) {
+    try {
+      return decodeURIComponent(encodedMatch[1]);
+    } catch {
+      return fallback;
+    }
+  }
+
+  const plainMatch = contentDisposition.match(/filename="([^"]+)"/i);
+  return plainMatch?.[1] || fallback;
+}
+
+export function InfrastructureClient({
+  adminRole,
+  backupConfig,
+}: {
+  adminRole: string;
+  backupConfig: BackupConfig;
+}) {
   const [health, setHealth] = useState<HealthStatus>({
     database: { status: "unknown", latencyMs: 0 },
     redis: { status: "unknown", latencyMs: 0 },
@@ -42,39 +87,89 @@ export function InfrastructureClient({ adminRole }: { adminRole: string }) {
   const [isBackupBusy, setIsBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [activeBackupDelete, setActiveBackupDelete] = useState<string | null>(null);
+  const [activeBackupDownload, setActiveBackupDownload] = useState<string | null>(null);
+  const [stepUpChallenge, setStepUpChallenge] = useState<StepUpChallenge | null>(null);
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
+
+  const canManageBackups = hasAdminCapability(adminRole, "manage_database_backups");
 
   const fetchHealth = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const res = await fetch("/api/admin/health");
+      const res = await fetch("/api/admin/health", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setHealth(data);
       }
     } catch {
-      // ignore client polling failures
+      // Ignore client polling failures.
     } finally {
       setIsRefreshing(false);
     }
   }, []);
 
   const fetchBackups = useCallback(async () => {
+    if (!backupConfig.enabled || !canManageBackups) {
+      setBackups([]);
+      return;
+    }
+
     try {
-      const res = await fetch("/api/admin/backups");
-      if (!res.ok) return;
-      const data = await res.json();
+      const res = await fetch("/api/admin/backups", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        setBackups([]);
+        setBackupMessage({
+          type: "error",
+          text: data.error || "Backup listesi yuklenemedi.",
+        });
+        return;
+      }
+
       setBackups(Array.isArray(data.backups) ? data.backups : []);
     } catch {
-      // ignore manual refresh failures
+      setBackupMessage({
+        type: "error",
+        text: "Backup listesi getirilemedi.",
+      });
     }
-  }, []);
+  }, [backupConfig.enabled, canManageBackups]);
 
   useEffect(() => {
-    fetchHealth();
-    fetchBackups();
-    const interval = setInterval(fetchHealth, 30_000);
+    void fetchHealth();
+    void fetchBackups();
+    const interval = setInterval(() => {
+      void fetchHealth();
+    }, 30_000);
+
     return () => clearInterval(interval);
   }, [fetchBackups, fetchHealth]);
+
+  const openStepUp = useCallback((challenge: StepUpChallenge) => {
+    setStepUpError(null);
+    setStepUpChallenge(challenge);
+  }, []);
+
+  const closeStepUp = useCallback(() => {
+    setStepUpBusy(false);
+    setStepUpError(null);
+    setStepUpChallenge(null);
+  }, []);
+
+  const submitStepUp = useCallback(
+    async (stepUp: AdminStepUpPayload) => {
+      if (!stepUpChallenge) {
+        return;
+      }
+
+      setStepUpBusy(true);
+      await stepUpChallenge.execute(stepUp);
+      setStepUpBusy(false);
+    },
+    [stepUpChallenge]
+  );
 
   const cards = [
     {
@@ -115,54 +210,146 @@ export function InfrastructureClient({ adminRole }: { adminRole: string }) {
   const getBackupRowCount = (backup: BackupItem) =>
     Object.values(backup.tableCounts || {}).reduce((sum, count) => sum + Number(count || 0), 0);
 
-  const handleCreateBackup = useCallback(async () => {
-    setIsBackupBusy(true);
-    setBackupMessage(null);
-    try {
-      const res = await fetch("/api/admin/backups", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        setBackupMessage({ type: "error", text: data.error || "Backup olusturulamadi." });
+  const handleCreateBackup = useCallback(() => {
+    openStepUp({
+      title: "Veritabani Yedegi Al",
+      description:
+        "Yeni veritabani yedegi olusturmak kritik bir islemdir. Devam etmeden once sifreniz veya TOTP kodunuz ile yeniden dogrulama yapin.",
+      execute: async (stepUp) => {
+        setIsBackupBusy(true);
+        setBackupMessage(null);
+
+        try {
+          const res = await adminMutationFetch("/api/admin/backups", {
+            method: "POST",
+            json: withAdminStepUp(undefined, stepUp),
+          });
+          const data = await res.json().catch(() => ({}));
+
+          if (!res.ok) {
+            if (isStepUpErrorCode(data.code)) {
+              setStepUpError(data.error || "Step-up dogrulamasi basarisiz.");
+              return;
+            }
+
+            closeStepUp();
+            setBackupMessage({ type: "error", text: data.error || "Backup olusturulamadi." });
+            return;
+          }
+
+          closeStepUp();
+          setBackupMessage({ type: "success", text: `${data.backup.fileName} olusturuldu.` });
+          await fetchBackups();
+        } catch {
+          closeStepUp();
+          setBackupMessage({ type: "error", text: "Backup istegi basarisiz oldu." });
+        } finally {
+          setIsBackupBusy(false);
+        }
+      },
+    });
+  }, [closeStepUp, fetchBackups, openStepUp]);
+
+  const handleDeleteBackup = useCallback(
+    (fileName: string) => {
+      if (!window.confirm(`${fileName} silinsin mi?`)) {
         return;
       }
 
-      setBackupMessage({ type: "success", text: `${data.backup.fileName} olusturuldu.` });
-      await fetchBackups();
-    } catch {
-      setBackupMessage({ type: "error", text: "Backup istegi basarisiz oldu." });
-    } finally {
-      setIsBackupBusy(false);
-    }
-  }, [fetchBackups]);
+      openStepUp({
+        title: "Veritabani Yedegini Sil",
+        description:
+          "Yedek silme islemi kritik bir mutasyondur. Devam etmeden once sifreniz veya TOTP kodunuz ile yeniden dogrulama yapin.",
+        execute: async (stepUp) => {
+          setActiveBackupDelete(fileName);
+          setBackupMessage(null);
 
-  const handleDeleteBackup = useCallback(
-    async (fileName: string) => {
-      if (!confirm(`${fileName} silinsin mi?`)) return;
-      setActiveBackupDelete(fileName);
-      setBackupMessage(null);
+          try {
+            const res = await adminMutationFetch(`/api/admin/backups/${encodeURIComponent(fileName)}`, {
+              method: "DELETE",
+              json: withAdminStepUp(undefined, stepUp),
+            });
+            const data = await res.json().catch(() => ({}));
 
-      try {
-        const res = await fetch(`/api/admin/backups/${encodeURIComponent(fileName)}`, { method: "DELETE" });
-        const data = await res.json();
-        if (!res.ok) {
-          setBackupMessage({ type: "error", text: data.error || "Backup silinemedi." });
-          return;
-        }
+            if (!res.ok) {
+              if (isStepUpErrorCode(data.code)) {
+                setStepUpError(data.error || "Step-up dogrulamasi basarisiz.");
+                return;
+              }
 
-        setBackupMessage({ type: "success", text: `${fileName} silindi.` });
-        await fetchBackups();
-      } catch {
-        setBackupMessage({ type: "error", text: "Backup silme istegi basarisiz oldu." });
-      } finally {
-        setActiveBackupDelete(null);
-      }
+              closeStepUp();
+              setBackupMessage({ type: "error", text: data.error || "Backup silinemedi." });
+              return;
+            }
+
+            closeStepUp();
+            setBackupMessage({ type: "success", text: `${fileName} silindi.` });
+            await fetchBackups();
+          } catch {
+            closeStepUp();
+            setBackupMessage({ type: "error", text: "Backup silme istegi basarisiz oldu." });
+          } finally {
+            setActiveBackupDelete(null);
+          }
+        },
+      });
     },
-    [fetchBackups]
+    [closeStepUp, fetchBackups, openStepUp]
   );
 
-  const handleDownloadBackup = useCallback((fileName: string) => {
-    window.location.href = `/api/admin/backups/${encodeURIComponent(fileName)}`;
-  }, []);
+  const handleDownloadBackup = useCallback(
+    (fileName: string) => {
+      openStepUp({
+        title: "Veritabani Yedegini Indir",
+        description:
+          "Yedek indirme islemi hassas veri icerir. Devam etmeden once sifreniz veya TOTP kodunuz ile yeniden dogrulama yapin.",
+        execute: async (stepUp) => {
+          setActiveBackupDownload(fileName);
+          setBackupMessage(null);
+
+          try {
+            const res = await adminMutationFetch(`/api/admin/backups/${encodeURIComponent(fileName)}/download`, {
+              method: "POST",
+              json: withAdminStepUp(undefined, stepUp),
+            });
+
+            if (!res.ok) {
+              const data = await res.json().catch(() => ({}));
+
+              if (isStepUpErrorCode(data.code)) {
+                setStepUpError(data.error || "Step-up dogrulamasi basarisiz.");
+                return;
+              }
+
+              closeStepUp();
+              setBackupMessage({ type: "error", text: data.error || "Backup indirilemedi." });
+              return;
+            }
+
+            const blob = await res.blob();
+            const downloadName = extractDownloadFileName(res.headers.get("content-disposition"), fileName);
+            const objectUrl = window.URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = objectUrl;
+            anchor.download = downloadName;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.URL.revokeObjectURL(objectUrl);
+
+            closeStepUp();
+            setBackupMessage({ type: "success", text: `${downloadName} indirildi.` });
+          } catch {
+            closeStepUp();
+            setBackupMessage({ type: "error", text: "Backup indirme istegi basarisiz oldu." });
+          } finally {
+            setActiveBackupDownload(null);
+          }
+        },
+      });
+    },
+    [closeStepUp, openStepUp]
+  );
 
   return (
     <div className="space-y-8">
@@ -279,13 +466,20 @@ export function InfrastructureClient({ adminRole }: { adminRole: string }) {
           <button
             type="button"
             onClick={handleCreateBackup}
-            disabled={isBackupBusy}
+            disabled={!backupConfig.enabled || !canManageBackups || isBackupBusy}
             className="inline-flex items-center justify-center gap-2 rounded-2xl bg-red-500 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-red-600 disabled:opacity-60"
           >
             {isBackupBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseBackup className="h-4 w-4" />}
             Yeni Yedek Al
           </button>
         </div>
+
+        {!backupConfig.enabled && (
+          <div className="rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm font-semibold text-amber-700 dark:text-amber-300">
+            Admin backup ozelligi ortam degiskeni ile kapali. Aktif etmek icin <code>ADMIN_DATABASE_BACKUPS_ENABLED=true</code>
+            tanimlanmali.
+          </div>
+        )}
 
         {backupMessage && (
           <div
@@ -323,15 +517,20 @@ export function InfrastructureClient({ adminRole }: { adminRole: string }) {
                   <button
                     type="button"
                     onClick={() => handleDownloadBackup(backup.fileName)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-border/30 bg-transparent px-3 py-2 text-xs font-bold transition-colors hover:bg-foreground/5"
+                    disabled={activeBackupDownload === backup.fileName || !backupConfig.enabled}
+                    className="inline-flex items-center gap-1 rounded-xl border border-border/30 bg-transparent px-3 py-2 text-xs font-bold transition-colors hover:bg-foreground/5 disabled:opacity-50"
                   >
-                    <Download className="h-3.5 w-3.5" />
+                    {activeBackupDownload === backup.fileName ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
                     Indir
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDeleteBackup(backup.fileName)}
-                    disabled={activeBackupDelete === backup.fileName}
+                    disabled={activeBackupDelete === backup.fileName || !backupConfig.enabled}
                     className="inline-flex items-center gap-1 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-500 transition-colors hover:bg-red-500/20 disabled:opacity-50"
                   >
                     {activeBackupDelete === backup.fileName ? (
@@ -347,17 +546,32 @@ export function InfrastructureClient({ adminRole }: { adminRole: string }) {
 
             {backups.length === 0 && (
               <div className="px-4 py-10 text-center text-sm text-foreground/45">
-                Henuz olusturulmus bir veritabani yedegi yok.
+                {backupConfig.enabled
+                  ? "Henuz olusturulmus bir veritabani yedegi yok."
+                  : "Backup ozelligi devre disi oldugu icin liste gosterilmiyor."}
               </div>
             )}
           </div>
         </div>
 
         <p className="text-xs text-foreground/40">
-          Aktif rol: <span className="font-semibold text-foreground/70">{adminRole}</span>. Yedekler varsayilan olarak
-          <code className="ml-1 rounded bg-foreground/5 px-1 py-0.5">backups/database</code> altina yazilir.
+          Aktif rol: <span className="font-semibold text-foreground/70">{formatUserRoleLabel(adminRole)}</span>. Yedekler
+          <code className="ml-1 rounded bg-foreground/5 px-1 py-0.5">{backupConfig.directory}</code> altina yazilir.
+          {backupConfig.retentionCount === null
+            ? " Retention kapali; tum backup dosyalari saklanir."
+            : ` Son ${backupConfig.retentionCount} backup korunur, daha eskiler otomatik temizlenir.`}
         </p>
       </section>
+
+      <AdminStepUpDialog
+        open={stepUpChallenge !== null}
+        busy={stepUpBusy}
+        error={stepUpError}
+        title={stepUpChallenge?.title || "Step-Up Auth"}
+        description={stepUpChallenge?.description || "Kritik islem icin dogrulama gerekiyor."}
+        onCancel={closeStepUp}
+        onSubmit={submitStepUp}
+      />
     </div>
   );
 }

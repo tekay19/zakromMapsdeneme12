@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import LandingPageClient from "@/components/marketing/LandingPageClient";
-import { FAQ_ITEMS } from "@/lib/marketing/landing-content";
+import { LANDING_FAQ_ITEMS } from "@/lib/marketing/landing-content";
 import { toAbsoluteUrl } from "@/lib/seo/site-url";
 
-const title = "Google Maps Lead Bulma ve Pazar Analizi";
+const title = "Canlı Veriden Satışa Hazır Lead Üret";
 const description =
-  "Zakrom ile Google Maps verisini hedef lead listesine dönüştürün, heatmap analizi yapın ve CRM'e hazır export alın.";
+  "Zakrom ile scraping, enrichment ve otomasyonu tek akışta birleştirin; satışa hazır lead listelerini daha hızlı üretin.";
 const canonicalUrl = toAbsoluteUrl("/");
 const ogImageUrl = toAbsoluteUrl("/dashboard-preview.png");
 
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
         url: ogImageUrl,
         width: 1200,
         height: 630,
-        alt: "Zakrom Google Maps lead analizi dashboard ekranı",
+        alt: "Zakrom workflow ve lead generation dashboard görünümü",
       },
     ],
   },
@@ -69,7 +69,7 @@ const webSiteSchema = {
 const faqSchema = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  mainEntity: FAQ_ITEMS.map((item) => ({
+  mainEntity: LANDING_FAQ_ITEMS.map((item) => ({
     "@type": "Question",
     name: item.question,
     acceptedAnswer: {
@@ -82,6 +82,21 @@ const faqSchema = {
 export default function LandingPage() {
   return (
     <>
+      <script
+        id="ld-organization"
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
+      />
+      <script
+        id="ld-website"
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(webSiteSchema) }}
+      />
+      <script
+        id="ld-faq"
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+      />
       <LandingPageClient />
     </>
   );

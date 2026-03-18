@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { redis } from "@/lib/redis";
-import { validateEmails } from "@/lib/email-validator";
+import { matchesWebsiteDomain, validateEmails } from "@/lib/email-validator";
 import type { Scraper, ScrapeOutcome } from "@/lib/scraper";
-import type { EmailEvidenceMap, EmailEvidenceSource } from "@/lib/scraper/providers/types";
+import type { EmailEvidenceMap, EmailEvidenceSource, SearchFallbackResult } from "@/lib/scraper/providers/types";
 import { recordScraperKpiEvent } from "@/lib/scraper/metrics";
 import { normalizeFailureCode } from "@/lib/scraper/status";
 import { createHash } from "crypto";
@@ -26,6 +26,8 @@ const DEFAULT_WARM_REUSE_TTL_SECONDS = 60 * 60 * 6;
 const DEFAULT_MIN_EMAIL_SCORE = 35;
 const DEFAULT_SOCIAL_FALLBACK_MAX_URLS = 2;
 const DEFAULT_SOCIAL_FALLBACK_TARGET_EMAILS = 2;
+const DEFAULT_SEARCH_FALLBACK_TARGET_EMAILS = 1;
+const DEFAULT_SEARCH_FALLBACK_MAX_QUERIES = 2;
 const LOGIN_WALLED_PLATFORMS = new Set(["instagram", "facebook", "twitter", "x", "tiktok"]);
 const SOCIAL_PLATFORM_PRIORITY = ["linkedin", "youtube", "pinterest", "github"];
 
@@ -58,6 +60,102 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
     const parsed = Number(value);
     if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
     return Math.floor(parsed);
+}
+
+function sanitizeSearchQueryToken(value: string | null | undefined, maxLength = 120): string {
+    return String(value || "")
+        .replace(/["“”]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, maxLength);
+}
+
+function extractWebsiteHost(input: string | null | undefined): string | null {
+    const normalized = normalizeHttpUrl(input || "");
+    if (!normalized) return null;
+    try {
+        return new URL(normalized).hostname.toLowerCase().replace(/^www\./, "");
+    } catch {
+        return null;
+    }
+}
+
+function buildSearchFallbackQueries(args: {
+    website: string;
+    placeName?: string | null;
+    placeAddress?: string | null;
+    maxQueries: number;
+}): string[] {
+    if (args.maxQueries <= 0) return [];
+
+    const host = extractWebsiteHost(args.website);
+    const name = sanitizeSearchQueryToken(args.placeName, 90);
+    const address = sanitizeSearchQueryToken(args.placeAddress, 120);
+    const addressParts = address
+        .split(",")
+        .map((value) => sanitizeSearchQueryToken(value, 48))
+        .filter(Boolean);
+    const location = addressParts.length > 0 ? addressParts.slice(-2).join(" ") : "";
+    const businessHint = [name ? `"${name}"` : "", location ? `"${location}"` : ""].filter(Boolean).join(" ");
+
+    const queries = [
+        host ? `site:${host} email e-posta iletisim contact` : "",
+        [businessHint, host ? host : "", "email e-posta iletisim contact"].filter(Boolean).join(" ").trim(),
+    ];
+
+    return Array.from(new Set(queries.filter((value) => value.trim().length > 0))).slice(0, args.maxQueries);
+}
+
+function mergeDiagnostics(
+    base: Record<string, unknown> | undefined,
+    incoming: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+    if (!base && !incoming) return undefined;
+    return { ...(base || {}), ...(incoming || {}) };
+}
+
+function filterEmailEvidenceMap(
+    emailEvidence: EmailEvidenceMap | undefined,
+    acceptedEmails: Set<string>
+): EmailEvidenceMap {
+    const filtered: EmailEvidenceMap = {};
+    if (!emailEvidence || typeof emailEvidence !== "object") return filtered;
+    for (const [email, sources] of Object.entries(emailEvidence)) {
+        const normalized = email.toLowerCase();
+        if (!acceptedEmails.has(normalized) || !Array.isArray(sources)) continue;
+        filtered[normalized] = Array.from(new Set(sources.filter((source): source is EmailEvidenceSource => typeof source === "string")));
+    }
+    return filtered;
+}
+
+function mergeSearchFallbackEvidence(base: EmailEvidenceMap, incoming: EmailEvidenceMap | undefined): EmailEvidenceMap {
+    const merged: EmailEvidenceMap = { ...base };
+    if (!incoming || typeof incoming !== "object") return merged;
+    for (const [email, sources] of Object.entries(incoming)) {
+        if (!Array.isArray(sources) || sources.length === 0) continue;
+        const normalized = email.toLowerCase();
+        const next = new Set<EmailEvidenceSource>(merged[normalized] || []);
+        for (const source of sources) {
+            if (typeof source === "string" && source.trim().length > 0) next.add(source);
+        }
+        merged[normalized] = Array.from(next);
+    }
+    return merged;
+}
+
+function normalizeSearchFallbackEmails(
+    emails: string[] | undefined,
+    website: string
+): string[] {
+    const accepted = new Set<string>();
+    for (const email of Array.isArray(emails) ? emails : []) {
+        if (typeof email !== "string") continue;
+        const normalized = email.trim().toLowerCase();
+        if (!normalized) continue;
+        if (!matchesWebsiteDomain(normalized, website)) continue;
+        accepted.add(normalized);
+    }
+    return Array.from(accepted);
 }
 
 function normalizeHttpUrl(input: string): string | null {
@@ -191,6 +289,8 @@ async function writeWarmWebsitePayload(normalizedWebsite: string, payload: WarmW
 export async function scrapeAndPersistPlace(args: {
     placeId: string;
     website: string | null | undefined;
+    placeName?: string | null | undefined;
+    placeAddress?: string | null | undefined;
     scraper: Scraper;
     minEmailScore?: number;
 }): Promise<ScrapePersistResult> {
@@ -386,6 +486,110 @@ export async function scrapeAndPersistPlace(args: {
                     durationMs: mergedDurationMs,
                     pagesVisited: mergedPagesVisited,
                     costEstimateUsd: mergedCostEstimateUsd,
+                };
+            }
+        }
+    }
+
+    const searchFallbackEnabled = process.env.SCRAPE_SEARCH_FALLBACK_ENABLED !== "false";
+    const searchFallbackTargetEmails = parsePositiveInt(
+        process.env.SCRAPE_SEARCH_FALLBACK_TARGET_EMAILS,
+        DEFAULT_SEARCH_FALLBACK_TARGET_EMAILS
+    );
+    const searchFallbackMaxQueries = parsePositiveInt(
+        process.env.SCRAPE_SEARCH_FALLBACK_MAX_QUERIES,
+        DEFAULT_SEARCH_FALLBACK_MAX_QUERIES
+    );
+
+    if (searchFallbackEnabled && searchFallbackTargetEmails > 0 && typeof (args.scraper as any).searchFallback === "function") {
+        const baseEmails = Array.isArray(finalOutcome.emails) ? finalOutcome.emails : [];
+        if (baseEmails.length < searchFallbackTargetEmails) {
+            const fallbackQueries = buildSearchFallbackQueries({
+                website,
+                placeName: args.placeName,
+                placeAddress: args.placeAddress,
+                maxQueries: searchFallbackMaxQueries,
+            });
+
+            if (fallbackQueries.length > 0) {
+                const mergedEmails = new Set<string>(baseEmails.filter((value) => typeof value === "string").map((value) => value.trim().toLowerCase()).filter(Boolean));
+                let mergedSocials = mergeSocialMaps(finalOutcome.socials || {}, undefined);
+                let mergedEvidence = mergeEmailEvidenceMaps(finalOutcome.emailEvidence, undefined);
+                let mergedDiagnostics = mergeDiagnostics(finalOutcome.diagnostics, undefined);
+                const mergedStages = new Set<string>(
+                    Array.isArray(finalOutcome.stagesUsed)
+                        ? finalOutcome.stagesUsed.filter((value): value is string => typeof value === "string")
+                        : []
+                );
+                let mergedDurationMs = Math.max(0, Math.floor(Number(finalOutcome.durationMs || 0)));
+                let mergedPagesVisited = Math.max(0, Math.floor(Number(finalOutcome.pagesVisited || 0)));
+
+                const fallbackResults = await Promise.all(
+                    fallbackQueries.map(async (query) => {
+                        try {
+                            return {
+                                query,
+                                result: await args.scraper.searchFallback(query),
+                            };
+                        } catch {
+                            return {
+                                query,
+                                result: {
+                                    emails: [],
+                                    socials: {},
+                                    emailEvidence: {},
+                                    diagnostics: undefined,
+                                    providersUsed: [],
+                                    durationMs: 0,
+                                    pagesVisited: 0,
+                                } as SearchFallbackResult,
+                            };
+                        }
+                    })
+                );
+
+                const queryDiagnostics: Array<Record<string, unknown>> = [];
+
+                for (const entry of fallbackResults) {
+                    const fallbackResult = entry.result;
+                    const acceptedEmails = normalizeSearchFallbackEmails(fallbackResult.emails, website);
+                    const acceptedEmailSet = new Set<string>(acceptedEmails);
+                    const acceptedEvidence = filterEmailEvidenceMap(fallbackResult.emailEvidence, acceptedEmailSet);
+
+                    for (const email of acceptedEmails) {
+                        mergedEmails.add(email);
+                    }
+                    mergedSocials = mergeSocialMaps(mergedSocials, fallbackResult.socials || {});
+                    mergedEvidence = mergeSearchFallbackEvidence(mergedEvidence, acceptedEvidence);
+                    mergedDurationMs += Math.max(0, Math.floor(Number(fallbackResult.durationMs || 0)));
+                    mergedPagesVisited += Math.max(0, Math.floor(Number(fallbackResult.pagesVisited || 0)));
+                    queryDiagnostics.push({
+                        query: entry.query,
+                        acceptedEmails: acceptedEmails.length,
+                        rawEmails: Array.isArray(fallbackResult.emails) ? fallbackResult.emails.length : 0,
+                        providersUsed: Array.isArray(fallbackResult.providersUsed) ? fallbackResult.providersUsed : [],
+                    });
+                }
+
+                if (queryDiagnostics.some((item) => Number(item.acceptedEmails || 0) > 0)) {
+                    mergedStages.add("search_fallback");
+                }
+
+                mergedDiagnostics = mergeDiagnostics(mergedDiagnostics, {
+                    searchFallback: {
+                        queries: queryDiagnostics,
+                    },
+                });
+
+                finalOutcome = {
+                    ...finalOutcome,
+                    emails: Array.from(mergedEmails),
+                    socials: mergedSocials,
+                    emailEvidence: mergedEvidence,
+                    diagnostics: mergedDiagnostics,
+                    stagesUsed: Array.from(mergedStages),
+                    durationMs: mergedDurationMs,
+                    pagesVisited: mergedPagesVisited,
                 };
             }
         }

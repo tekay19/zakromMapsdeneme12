@@ -1,6 +1,5 @@
 import {
   estimateDeepSearchCredits,
-  estimateDeepSearchUsageCharge,
   resolveDeepDiscoveryProfile,
 } from "@/lib/search/deep-discovery-config";
 
@@ -22,9 +21,9 @@ describe("deep-discovery-config", () => {
     const pro = resolveDeepDiscoveryProfile("PRO");
     const business = resolveDeepDiscoveryProfile("BUSINESS");
 
-    expect(pro.gridSize).toBeGreaterThanOrEqual(6);
+    expect(pro.gridSize).toBeGreaterThanOrEqual(4);
     expect(pro.maxDepth).toBeGreaterThanOrEqual(2);
-    expect(business.gridSize).toBeGreaterThanOrEqual(8);
+    expect(business.gridSize).toBeGreaterThanOrEqual(5);
     expect(business.maxDepth).toBeGreaterThanOrEqual(4);
   });
 
@@ -38,7 +37,7 @@ describe("deep-discovery-config", () => {
     expect(profile.maxDepth).toBe(3);
   });
 
-  it("adds credit surcharge when deep profile is more intensive than baseline", () => {
+  it("keeps deep search init cost fixed even when profile is more intensive", () => {
     const profile = resolveDeepDiscoveryProfile("PRO");
     const quote = estimateDeepSearchCredits({
       tier: "PRO",
@@ -50,36 +49,8 @@ describe("deep-discovery-config", () => {
       },
     });
 
-    expect(quote.requiredCredits).toBeGreaterThanOrEqual(10);
-    expect(quote.complexityCredits + quote.budgetCredits).toBeGreaterThanOrEqual(0);
-  });
-
-  it("reduces deep charge based on actual api usage", () => {
-    const charge = estimateDeepSearchUsageCharge({
-      plannedCredits: 20,
-      apiCallsUsed: 4,
-      resultCount: 120,
-      pageSize: 60,
-    });
-
-    expect(charge).toBeGreaterThanOrEqual(6);
-    expect(charge).toBeLessThan(20);
-  });
-
-  it("applies extra discount for low-yield scans", () => {
-    const lowYield = estimateDeepSearchUsageCharge({
-      plannedCredits: 20,
-      apiCallsUsed: 4,
-      resultCount: 8,
-      pageSize: 60,
-    });
-    const highYield = estimateDeepSearchUsageCharge({
-      plannedCredits: 20,
-      apiCallsUsed: 4,
-      resultCount: 200,
-      pageSize: 60,
-    });
-
-    expect(lowYield).toBeLessThanOrEqual(highYield);
+    expect(quote.requiredCredits).toBe(25);
+    expect(quote.complexityCredits).toBe(0);
+    expect(quote.budgetCredits).toBe(0);
   });
 });

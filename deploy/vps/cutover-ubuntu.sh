@@ -9,6 +9,22 @@ DB_USER="${DB_USER:-zakrom}"
 DB_PASSWORD="${DB_PASSWORD:?DB_PASSWORD is required}"
 REPO_ARCHIVE="${REPO_ARCHIVE:-/tmp/zakrom-release.tar.gz}"
 
+wait_for_http() {
+  local url="${1:?url is required}"
+  local attempts="${2:-30}"
+  local sleep_seconds="${3:-2}"
+
+  for ((i = 1; i <= attempts; i++)); do
+    if curl --fail --silent --show-error "${url}" >/dev/null; then
+      return 0
+    fi
+    sleep "${sleep_seconds}"
+  done
+
+  echo "Timed out waiting for ${url}" >&2
+  return 1
+}
+
 if [[ ! -f "${REPO_ARCHIVE}" ]]; then
   echo "Missing release archive: ${REPO_ARCHIVE}" >&2
   exit 1
@@ -68,6 +84,9 @@ nginx -t
 systemctl reload nginx
 
 sudo -u "${DEPLOY_USER}" bash -lc "
+  set -a && \
+  source '${ENV_FILE}' && \
+  set +a && \
   cd '${APP_DIR}' && \
   APP_DIR='${APP_DIR}' pm2 start ecosystem.config.js && \
   pm2 save
@@ -76,5 +95,5 @@ sudo -u "${DEPLOY_USER}" bash -lc "
 pm2 startup systemd -u "${DEPLOY_USER}" --hp "/home/${DEPLOY_USER}" >/tmp/pm2-startup.txt
 systemctl restart nginx
 
-curl --fail http://127.0.0.1:8000/
-curl --fail http://127.0.0.1:3001/
+wait_for_http "http://127.0.0.1:8000/"
+wait_for_http "http://127.0.0.1:3001/"

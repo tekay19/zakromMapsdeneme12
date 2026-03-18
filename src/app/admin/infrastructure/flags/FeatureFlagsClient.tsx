@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import { ToggleRight, AlertTriangle } from "lucide-react";
+
+import { adminMutationFetch } from "@/lib/admin/client-fetch";
 
 type Flag = {
     key: string;
@@ -17,7 +18,6 @@ type Props = {
 };
 
 export function FeatureFlagsClient({ flags: initialFlags }: Props) {
-    const router = useRouter();
     const [flags, setFlags] = useState(initialFlags);
     const [loading, setLoading] = useState<string | null>(null);
     const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -34,10 +34,9 @@ export function FeatureFlagsClient({ flags: initialFlags }: Props) {
             setMessage(null);
 
             try {
-                const res = await fetch("/api/admin/flags", {
+                const res = await adminMutationFetch("/api/admin/infrastructure/flags", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ name: key, enabled: newValue }),
+                    json: { key, enabled: newValue },
                 });
                 const data = await res.json();
 

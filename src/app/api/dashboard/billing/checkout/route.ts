@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+
 import { auth } from "@/auth";
 import { createCheckoutSession } from "@/app/actions/create-checkout";
+import { jsonBadRequest, jsonErrorFromUnknown, jsonUnauthorized } from "@/lib/api/responses";
 import type { SubscriptionTier } from "@/lib/plans";
 
 export const runtime = "nodejs";
@@ -13,27 +15,27 @@ function isSubscriptionTier(value: unknown): value is SubscriptionTier {
 export async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ ok: false, code: "UNAUTHORIZED", error: "Unauthorized" }, { status: 401 });
+    return jsonUnauthorized();
   }
 
   let body: any = null;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ ok: false, code: "INVALID_BODY", error: "Geçersiz istek gövdesi." }, { status: 400 });
+    return jsonBadRequest("Gecersiz istek govdesi.", "INVALID_BODY");
   }
 
   if (!isSubscriptionTier(body?.tier)) {
-    return NextResponse.json({ ok: false, code: "INVALID_TIER", error: "Geçersiz plan." }, { status: 400 });
+    return jsonBadRequest("Gecersiz plan.", "INVALID_TIER");
   }
 
   try {
     const data = await createCheckoutSession(body.tier);
     return NextResponse.json({ ok: true, data });
-  } catch (error: any) {
-    return NextResponse.json(
-      { ok: false, code: "CHECKOUT_FAILED", error: error?.message || "Ödeme oturumu başlatılamadı." },
-      { status: 500 }
-    );
+  } catch (error) {
+    return jsonErrorFromUnknown(error, {
+      code: "CHECKOUT_FAILED",
+      fallbackMessage: "Odeme oturumu baslatilamadi.",
+    });
   }
 }

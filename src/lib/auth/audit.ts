@@ -1,12 +1,17 @@
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
+import { Prisma, type UserRole } from "@prisma/client";
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { withTenantTransaction } from "@/lib/db/tenant-context";
 
 type AuditInput = {
-    userId?: string | null;
+    actorUserId?: string | null;
+    actorRole?: UserRole | null;
     action: string;
+    targetType?: string | null;
+    targetId?: string | null;
+    diff?: Prisma.InputJsonValue;
+    result?: string | null;
     ip?: string | null;
     userAgent?: string | null;
     requestId?: string | null;
@@ -14,11 +19,17 @@ type AuditInput = {
     riskScore?: number | null;
     route?: string | null;
     metadata?: Prisma.InputJsonValue;
+    userId?: string | null;
 };
 
 export async function logAuditEvent({
-    userId,
+    actorUserId,
+    actorRole,
     action,
+    targetType,
+    targetId,
+    diff,
+    result,
     ip,
     userAgent,
     requestId,
@@ -26,12 +37,31 @@ export async function logAuditEvent({
     riskScore,
     route,
     metadata,
+    userId,
 }: AuditInput) {
     try {
+        const resolvedActorUserId = actorUserId ?? userId ?? null;
+        let resolvedActorRole = actorRole ?? null;
+
+        if (!resolvedActorRole && resolvedActorUserId) {
+            resolvedActorRole =
+                (
+                    await prisma.user.findUnique({
+                        where: { id: resolvedActorUserId },
+                        select: { role: true },
+                    })
+                )?.role ?? null;
+        }
+
         const payload = {
             ts: new Date().toISOString(),
             action,
-            userId: userId ?? null,
+            actorUserId: resolvedActorUserId,
+            actorRole: resolvedActorRole,
+            targetType: targetType ?? null,
+            targetId: targetId ?? null,
+            diff: diff ?? null,
+            result: result ?? "success",
             ip: ip ?? null,
             userAgent: userAgent ?? null,
             requestId: requestId ?? null,
@@ -58,8 +88,13 @@ export async function logAuditEvent({
         }
 
         const createData = {
-            userId: userId ?? null,
+            actorUserId: resolvedActorUserId,
+            actorRole: resolvedActorRole,
             action,
+            targetType: targetType ?? null,
+            targetId: targetId ?? null,
+            diff: diff ?? undefined,
+            result: result ?? "success",
             ip: ip ?? null,
             userAgent: userAgent ?? null,
             requestId: requestId ?? null,
@@ -69,14 +104,18 @@ export async function logAuditEvent({
             metadata: metadata ?? undefined,
         };
 
-        if (userId) {
-            await withTenantTransaction(userId, async (tx: any) => {
+        if (resolvedActorUserId) {
+            await withTenantTransaction(resolvedActorUserId, async (tx: any) => {
                 await tx.auditLog.create({ data: createData });
             });
         } else {
             await prisma.auditLog.create({ data: createData });
         }
-    } catch {
-        // Avoid blocking auth flows if audit log fails.
+    } catch (auditError) {
+        console.error("[AUDIT] Failed to persist audit event:", {
+            action,
+            actorUserId: actorUserId ?? userId ?? null,
+            error: auditError instanceof Error ? auditError.message : String(auditError),
+        });
     }
 }

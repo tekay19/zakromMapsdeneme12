@@ -32,19 +32,6 @@ export interface DashboardCreditSummary {
   };
 }
 
-export interface DashboardApiKeyStatus {
-  hasKey: boolean;
-  activeKey?: {
-    id: string;
-    fingerprint: string;
-    scopes: string[];
-    rateLimitPerMin: number;
-    expiresAt: string | Date;
-    lastUsedAt?: string | Date | null;
-    createdAt: string | Date;
-  } | null;
-}
-
 export interface DashboardSearchHistoryItem {
   id: string;
   userId: string;
@@ -52,6 +39,13 @@ export interface DashboardSearchHistoryItem {
   keyword: string;
   resultCount: number;
   createdAt: string | Date;
+}
+
+export interface DashboardSearchHistoryPage {
+  items: DashboardSearchHistoryItem[];
+  total: number;
+  hasMore: boolean;
+  nextOffset: number | null;
 }
 
 export type DashboardHistoryResultsSource =

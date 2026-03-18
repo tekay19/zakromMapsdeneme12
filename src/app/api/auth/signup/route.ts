@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
+
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth/password";
 import { generateToken } from "@/lib/auth/tokens";
@@ -7,7 +9,7 @@ import { rateLimit } from "@/lib/auth/rate-limit";
 import { sendVerificationEmail } from "@/lib/auth/email";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { PLANS } from "@/lib/plans";
-import { z } from "zod";
+import { jsonBadRequest, jsonConflict, jsonError, jsonRateLimited } from "@/lib/api/responses";
 
 const signupSchema = z.object({
     name: z.string().optional(),
@@ -26,47 +28,34 @@ export async function POST(req: Request) {
         const clientId = getClientId(req);
         const userAgent = getUserAgent(req);
 
-        // Global Error Handler wrapper to ensure JSON response
         try {
             const { allowed, retryAfter } = await rateLimit(`signup:${clientId}`, { limit: 5, windowMs: 60_000 });
             if (!allowed) {
-                return NextResponse.json(
-                    { ok: false, message: "Cok fazla deneme. Lutfen biraz sonra tekrar deneyin." },
-                    { status: 429, headers: { "Retry-After": `${retryAfter}` } }
-                );
+                return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
             }
 
             let body;
             try {
                 body = await req.json();
             } catch {
-                return NextResponse.json({ ok: false, message: "Gecersiz JSON verisi." }, { status: 400 });
+                return jsonBadRequest("Gecersiz JSON verisi.", "INVALID_BODY");
             }
 
             const result = signupSchema.safeParse(body);
             if (!result.success) {
                 const errorMessage = result.error.issues?.[0]?.message || "Gecersiz veri.";
-                return NextResponse.json(
-                    { ok: false, message: errorMessage },
-                    { status: 400 }
-                );
+                return jsonBadRequest(errorMessage, "INVALID_SIGNUP_PAYLOAD");
             }
 
             const { email, password, name } = result.data;
 
             const existing = await prisma.user.findUnique({ where: { email } });
             if (existing) {
-                // Return generic response to prevent email enumeration
-                return NextResponse.json({
-                    ok: true,
-                    message: "Kayıt işlemi alındı. Lütfen e-postanızı kontrol edin.",
-                });
+                return jsonConflict("Bu e-posta zaten kayitli.", "EMAIL_ALREADY_EXISTS");
             }
 
             const passwordHash = await hashPassword(password);
             const requireVerification = process.env.REQUIRE_EMAIL_VERIFICATION === "true";
-
-            // Default to FREE plan
             const defaultPlan = PLANS.FREE;
 
             const user = await prisma.user.create({
@@ -82,7 +71,6 @@ export async function POST(req: Request) {
                     credits: defaultPlan.credits,
                 },
             });
-
 
             await logAuditEvent({
                 userId: user.id,
@@ -117,18 +105,10 @@ export async function POST(req: Request) {
             });
         } catch (innerError) {
             console.error("[SIGNUP_LOGIC_ERROR]", innerError);
-            return NextResponse.json(
-                { ok: false, message: "Islem hatasi." },
-                { status: 500 }
-            );
+            return jsonError({ status: 500, code: "SIGNUP_FAILED", message: "Islem hatasi." });
         }
-
-
     } catch (error) {
         console.error("[SIGNUP_FATAL_ERROR]", error);
-        return NextResponse.json(
-            { ok: false, message: "Sunucu hatasi." },
-            { status: 500 }
-        );
+        return jsonError({ status: 500, code: "INTERNAL_SERVER_ERROR", message: "Sunucu hatasi." });
     }
 }

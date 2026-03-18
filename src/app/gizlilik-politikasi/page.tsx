@@ -35,22 +35,19 @@ export const metadata: Metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <LegalPageLayout title="Gizlilik Politikası">
+    <LegalPageLayout title="Gizlilik Politikası" description={description} lastUpdated={lastUpdated}>
       <section>
-        <h2 className="type-h2">1. Veri Sorumlusu ve Kapsam</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">1. Veri Sorumlusu ve Kapsam</h2>
+        <p className="mt-2">
           Bu politika, Zakrom platformu kapsamında işlenen kişisel verilere ilişkindir. Politika; 6698 sayılı
           Kişisel Verilerin Korunması Kanunu (KVKK), ikincil düzenlemeler ve ilgili Kurul kararları dikkate alınarak
           hazırlanmıştır.
         </p>
-        <p className="type-body text-foreground/65 mt-2">
-          Son güncelleme: <strong>{lastUpdated}</strong>
-        </p>
       </section>
 
       <section>
-        <h2 className="type-h2">2. İşlenen Veri Kategorileri</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">2. İşlenen Veri Kategorileri</h2>
+        <p className="mt-2">
           Hizmetin sunulması için şu veri kategorileri işlenebilir: kimlik ve hesap verileri (ad, e-posta), güvenlik
           ve işlem kayıtları (IP, oturum, cihaz bilgisi), ödeme ve abonelik verileri (fatura ve işlem referansları),
           kullanım verileri (arama, filtre, export, rapor ve kuyruk işlemleri), iletişim verileri (destek talepleri).
@@ -58,12 +55,12 @@ export default function PrivacyPolicyPage() {
       </section>
 
       <section>
-        <h2 className="type-h2">3. Kişisel Verileri Toplama Yöntemi ve Hukuki Sebepler</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">3. Kişisel Verileri Toplama Yöntemi ve Hukuki Sebepler</h2>
+        <p className="mt-2">
           Veriler; web arayüzü, API çağrıları, log sistemleri, ödeme altyapısı ve destek kanalları üzerinden
           otomatik ya da kısmen otomatik yollarla toplanır.
         </p>
-        <p className="type-body text-foreground/75 mt-2">
+        <p className="mt-2">
           KVKK m.5 ve m.6 kapsamındaki hukuki sebepler doğrultusunda veri işlenir: sözleşmenin kurulması/ifası,
           hukuki yükümlülüklerin yerine getirilmesi, bir hakkın tesisi-kullanılması-korunması, meşru menfaat ve
           gerekli hallerde açık rıza.
@@ -71,8 +68,8 @@ export default function PrivacyPolicyPage() {
       </section>
 
       <section>
-        <h2 className="type-h2">4. Veri İşleme Amaçları</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">4. Veri İşleme Amaçları</h2>
+        <p className="mt-2">
           Veriler; üyelik ve kimlik doğrulama süreçlerini yürütmek, arama/analiz/export hizmetlerini sunmak,
           kuyruk-işleyici süreçlerini işletmek, dolandırıcılık ve kötüye kullanım tespiti yapmak, faturalama ve ödeme
           işlemlerini yürütmek, mevzuattan doğan yükümlülükleri yerine getirmek ve kullanıcı desteği sağlamak
@@ -81,21 +78,21 @@ export default function PrivacyPolicyPage() {
       </section>
 
       <section>
-        <h2 className="type-h2">5. Kişisel Verilerin Aktarımı</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">5. Kişisel Verilerin Aktarımı</h2>
+        <p className="mt-2">
           Kişisel veriler, hizmetin teknik olarak yürütülmesi için sınırlı ölçüde iş ortakları ve tedarikçilere
           aktarılabilir (ör. ödeme altyapısı, barındırma, e-posta altyapısı, güvenlik/log servisleri). Aktarımlar,
           veri minimizasyonu ve amaçla sınırlılık ilkeleriyle gerçekleştirilir.
         </p>
-        <p className="type-body text-foreground/75 mt-2">
+        <p className="mt-2">
           Yurt dışı aktarım gereken durumlarda KVKK m.9 kapsamındaki güncel aktarım mekanizmaları esas alınır ve
           uygun teknik-idari tedbirler uygulanır.
         </p>
       </section>
 
       <section>
-        <h2 className="type-h2">6. Saklama Süreleri ve İmha</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">6. Saklama Süreleri ve İmha</h2>
+        <p className="mt-2">
           Veriler, ilgili işleme amacının gerektirdiği süre kadar ve mevzuattaki zorunlu saklama süreleri boyunca
           tutulur. Süre sonunda veriler silinir, yok edilir veya anonim hale getirilir. Log, güvenlik ve muhasebe
           kayıtları için farklı saklama süreleri uygulanabilir.
@@ -103,8 +100,8 @@ export default function PrivacyPolicyPage() {
       </section>
 
       <section>
-        <h2 className="type-h2">7. KVKK Kapsamındaki Haklarınız</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">7. KVKK Kapsamındaki Haklarınız</h2>
+        <p className="mt-2">
           KVKK m.11 uyarınca; kişisel verinizin işlenip işlenmediğini öğrenme, işlenmişse bilgi talep etme,
           amaca uygun kullanılıp kullanılmadığını öğrenme, düzeltilmesini veya silinmesini isteme, aktarıldığı
           üçüncü kişileri öğrenme, otomatik sistem analizlerine itiraz etme ve zararın giderilmesini talep etme
@@ -113,10 +110,10 @@ export default function PrivacyPolicyPage() {
       </section>
 
       <section>
-        <h2 className="type-h2">8. Başvuru ve İletişim</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">8. Başvuru ve İletişim</h2>
+        <p className="mt-2">
           KVKK kapsamındaki taleplerinizi kimliğinizi doğrulanabilir şekilde ileterek{" "}
-          <a className="text-primary hover:underline" href="mailto:sales@zakrom.io">
+          <a className="text-indigo-400 hover:text-indigo-300 hover:underline" href="mailto:sales@zakrom.io">
             sales@zakrom.io
           </a>{" "}
           adresine gönderebilirsiniz. Başvurular, mevzuatta öngörülen sürelerde sonuçlandırılır.
@@ -124,8 +121,8 @@ export default function PrivacyPolicyPage() {
       </section>
 
       <section>
-        <h2 className="type-h2">9. Değişiklikler</h2>
-        <p className="type-body text-foreground/75 mt-2">
+        <h2 className="text-xl font-semibold tracking-tight">9. Değişiklikler</h2>
+        <p className="mt-2">
           Mevzuat, ürün veya iş süreçlerindeki değişikliklere göre bu politika güncellenebilir. Güncel versiyon
           bu sayfada yayımlanır ve yayım tarihi esas alınır.
         </p>

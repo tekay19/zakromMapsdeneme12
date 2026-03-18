@@ -48,29 +48,6 @@ function debugHistoryResultsLog(...args: unknown[]) {
     console.log(...args);
 }
 
-async function ensureLeadsForUser(userId: string, places: PlaceResult[]) {
-    if (!userId) return;
-    if (!Array.isArray(places) || places.length === 0) return;
-
-    const placeIds = places.map((p) => p?.place_id).filter(Boolean).slice(0, 500);
-    if (placeIds.length === 0) return;
-
-    const dbPlaces = await withTenantTransaction(userId, async (tx) =>
-        tx.place.findMany({
-            where: { googleId: { in: placeIds } },
-            select: { id: true },
-        })
-    );
-    if (dbPlaces.length === 0) return;
-
-    await withTenantTransaction(userId, async (tx) =>
-        tx.lead.createMany({
-            data: dbPlaces.map((p) => ({ userId, placeId: p.id, status: "NEW" })),
-            skipDuplicates: true,
-        })
-    );
-}
-
 /**
  * Cache'den önceki arama sonuçlarını getirir.
  * Kredi DÜŞMEZ - sadece mevcut cache okunur.
@@ -78,8 +55,6 @@ async function ensureLeadsForUser(userId: string, places: PlaceResult[]) {
 async function hydratePlacesForUser(userId: string, places: PlaceResult[]) {
     if (!userId) return places;
     if (!Array.isArray(places) || places.length === 0) return places;
-
-    await ensureLeadsForUser(userId, places).catch(() => { });
 
     const placeIds = places.map((p) => p?.place_id).filter(Boolean).slice(0, 300);
     if (placeIds.length === 0) return places;

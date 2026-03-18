@@ -17,6 +17,7 @@ async function main() {
         update: {
             subscriptionTier: 'BUSINESS',
             credits: 999999,
+            role: 'USER',
             twoFactorEnabled: false,
             twoFactorEmailEnabled: false,
             twoFactorTotpEnabled: false,
@@ -28,6 +29,7 @@ async function main() {
             passwordHash,
             subscriptionTier: 'BUSINESS',
             credits: 999999,
+            role: 'USER',
             twoFactorEnabled: false,
             twoFactorEmailEnabled: false,
             twoFactorTotpEnabled: false,

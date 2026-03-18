@@ -1,8 +1,10 @@
 import type { MetadataRoute } from "next";
+import { SOLUTION_PAGES } from "@/lib/marketing/site-structure";
 import { toAbsoluteUrl } from "@/lib/seo/site-url";
 
 const INDEXABLE_PATHS = [
   "/",
+  "/solutions",
   "/pricing",
   "/gizlilik-politikasi",
   "/kullanim-kosullari",
@@ -11,11 +13,13 @@ const INDEXABLE_PATHS = [
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
+  const solutionPaths = SOLUTION_PAGES.map((solution) => `/solutions/${solution.slug}` as const);
+  const allPaths = [...INDEXABLE_PATHS, ...solutionPaths];
 
-  return INDEXABLE_PATHS.map((path) => ({
+  return allPaths.map((path) => ({
     url: toAbsoluteUrl(path),
     lastModified,
-    changeFrequency: path === "/" ? "weekly" : "monthly",
-    priority: path === "/" ? 1 : 0.7,
+    changeFrequency: path === "/" || path === "/solutions" ? "weekly" : "monthly",
+    priority: path === "/" ? 1 : path === "/solutions" ? 0.85 : 0.7,
   }));
 }
