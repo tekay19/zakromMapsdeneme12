@@ -164,6 +164,8 @@ python -m pytest python-service/test_main_parsers.py -q
 - `docs/07_OPERATION_RUNBOOK_DOC_TR.md`
 - `docs/08_AUTH_USER_DOC_TR.md`
 - `docs/09_FRONTEND_ENTEGRASYON_DOKUMANI_TR.md`
+- `docs/10_YAYIN_SONRASI_HAFTA_HAFTA_GUNCELLEME_PLANI_TR.md`
+- `docs/11_ADMIN_USER_DASHBOARD_6_HAFTALIK_BAKIM_PLANI_TR.md`
 - `deploy/vps/GO_LIVE_TR.md`
 
 ## Lisans
