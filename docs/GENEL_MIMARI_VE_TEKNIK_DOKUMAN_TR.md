@@ -1,93 +1,104 @@
 # Genel Mimari ve Teknik Ozet
 
-Bu belge Zakrom'un bugunku calisan mimarisini anlatir. Eski crawl tabanli yaklasimlar veya Google OAuth akisi bu dokumanin kapsaminda degildir.
+Bu belge uygulamanin bugunku calisan yapisini kod tabanina gore ozetler.
 
 ## 1. Sistem Katmanlari
 
-### Web katmani
+### Web uygulamasi
 
-- Next.js App Router tabanlidir.
-- UI, dashboard, auth sayfalari, Super Admin Paneli ve internal/public API route'lari ayni uygulama icindedir.
-- Web prosesi production'da `127.0.0.1:3001` uzerinde calisir ve sadece Nginx tarafindan disariya acilir.
+- Next.js App Router kullanir.
+- Public sayfalar, auth ekranlari, dashboard, admin paneli ve tum API route'lari ayni uygulama icindedir.
+- Production'da `next start -p 3001` ile calisir ve Nginx arkasinda yayinlanir.
 
-### Worker katmani
+### Worker uygulamasi
 
-- BullMQ worker ayri process olarak calisir.
-- Search, enrichment, export ve visual export islerini arka planda yurutur.
-- Redis heartbeat yazar; worker sagligi oradan izlenebilir.
+- `scripts/start-worker.ts` giris noktasi ile ayaga kalkar.
+- Search, enrichment, export ve visual export worker'larini ayni proses icinde baslatir.
+- Redis heartbeat yazar ve health kontrolleri bunu kullanir.
 
-### Python scraper katmani
+### Python scraper servisi
 
-- FastAPI uygulamasidir.
-- E-posta extraction icin aktif endpoint `/extract` tir.
-- Ayni servis `/scan`, `/place-details` ve `/fallback-search` endpoint'lerini de saglar.
-- Production'da sadece `127.0.0.1:8000` uzerinde dinler.
+- `python-service/main.py` icinde FastAPI olarak calisir.
+- Email/social extraction, place details fallback ve fallback search endpoint'lerini saglar.
+- Normalde sadece `127.0.0.1:8000` uzerinde dinlenir.
 
 ### Veri katmani
 
-- PostgreSQL birincil veri kaynagidir.
+- PostgreSQL kalici veri kaynagidir.
 - Prisma ORM kullanilir.
-- Redis cache, queue, lock, progress ve pub-sub icin kullanilir.
+- Redis queue, pub-sub, cache, idempotency, lock, progress ve transient export sonuclari icin kullanilir.
 
-## 2. Ana Veri Akislari
+## 2. Baslica Is Akislari
 
-### Arama akisi
+### Search
 
-1. Kullanici dashboard veya API uzerinden arama baslatir.
-2. Arama once cache katmanlarinda kontrol edilir.
-3. Cache miss ise Google Places tabanli toplama yapilir.
-4. Sonuclar `Place`, `Lead`, `SearchHistory`, `SearchReport` gibi tablolara yansir.
-5. Uzun sureli aramalarda job / progress mekanizmasi kullanilir.
+1. Kullanici dashboard veya public API uzerinden arama baslatir.
+2. Girdi normalize edilir, cache ve deep index katmanlari kontrol edilir.
+3. Gerekiyorsa Google Places gateway ile yeni veri cekilir.
+4. Sonuclar `Place`, `Lead`, `SearchHistory` ve `SearchReport` tablolarina yansitilir.
+5. Uzun sureli akislar job tabanli izleme ve polling ile devam eder.
 
-### Enrichment akisi
+### Unlock ve enrichment
 
-1. Kullanici lead'leri secip unlock ister.
-2. Kredi dusumu yapilir.
-3. `enrichment-jobs` kuyruguna is atilir.
-4. Worker, website veya fallback verileri uzerinden scraper cagirir.
-5. E-posta / sosyal veriler `Place` kaydina yazilir.
-6. Basarisiz hedeflerde refund mantigi devreye girebilir.
+1. Kullanici secili lead'ler icin unlock ister.
+2. Kredi dusulur, lock/yaris kosullari engellenir.
+3. `enrichment-jobs` kuyruguna is yazilir.
+4. Worker website, maps detail fallback veya fallback search ile veri toplamaya calisir.
+5. Redis pub-sub ile UI tarafina anlik progress ve place update event'i gonderilir.
+6. Basarisiz hedeflerde refund kurallari devreye girebilir.
 
-### Export akisi
+### Export
 
-1. Kullanici CSV / XLSX / JSON export baslatir.
-2. Worker, secili lead'leri toplar.
-3. Gerekirse unlocked kayitlarda best-effort enrichment dener.
-4. Dosya ciktisi Redis / job status uzerinden takip edilir.
+1. Kullanici structured export veya visual export baslatir.
+2. Plan ve kredi haklari kontrol edilir.
+3. Worker ilgili kuyruga job ekler.
+4. Sonuc Redis uzerinden gecici olarak tutulur ve `/api/exports/*` veya `/api/visual-exports/*` ile indirilir.
 
-## 3. Production Kararlari
+### Billing
 
-- Auth modeli credentials-only.
-- Google OAuth devre disi.
-- Stripe mock mode aktif.
-- Python provider tek aktif scraper provider.
-- Web, DB, Redis ve Python servisleri ayni VPS uzerinde ama localhost'a baglidir.
-- Sadece Nginx `:80` dis dunyaya aciktir.
+1. Checkout/topup route'lari Stripe session olusturabilir.
+2. Stripe webhook route'u event'i dogrular, persist eder ve isler.
+3. `PaymentRecord`, `RefundRequest`, `RefundRecord` ve `StripeWebhookEvent` tablolarinda finansal iz birakilir.
 
-## 4. Kritik Dosyalar
+## 3. Uygulama Alanlari
 
-- `src/app` : sayfalar ve route'lar
-- `src/auth.ts` : NextAuth ana kurulumu
-- `src/auth.config.ts` : provider ve trust host ayarlari
-- `src/lib/prisma.ts` : Prisma client giris noktasi
-- `src/lib/scraper/provider-factory.ts` : aktif scraper provider secimi
-- `src/lib/scraper/providers/python-scraper.ts` : Node -> Python bridge
-- `src/lib/worker/*` : worker implementasyonlari
-- `prisma/schema.prisma` : veri modeli
-- `python-service/main.py` : Python servis
-- `ecosystem.config.js` : PM2 runtime tanimi
+- `src/app/page.tsx`: landing
+- `src/app/auth/*`: signin, signup, forgot, reset, verify email
+- `src/app/dashboard/*`: arama, lead yonetimi, analytics, settings
+- `src/app/admin/*`: super admin paneli
+- `src/app/api/*`: internal API
+- `src/app/api/v1/*`: public API
+- `src/app/api/webhooks/*`: Stripe webhook
+- `src/app/api/jobs/*` ve `src/app/api/stream-search/*`: async job izleme
 
-## 5. Dikkat Edilmesi Gerekenler
+## 4. Teknoloji ve Runtime Kararlari
 
-- `User` tablosuna yeni kolon eklendiginde migration atlamamak gerekir.
-- Signup ve auth akislari schema ile cok siki baglidir.
-- Python extraction tarafinda `crawl` yerine `extract` endpoint'i referans alinmalidir.
-- Public API tarafinda idempotency ve API scope politikasi korunmalidir.
+- Next.js 16.1.x
+- React 19.2.x
+- Prisma 6.2.x
+- NextAuth v5 beta
+- BullMQ 5.x
+- Redis 7+
+- FastAPI + aiohttp + BeautifulSoup
+- Gerektiginde Playwright ve OCR destekli scraper asamalari
 
-## 6. Onerilen Okuma Sirasi
+## 5. Kritik Kod Dosyalari
 
-1. `01_WEB_API_DOC_TR.md`
-2. `02_DATABASE_SCHEMA_DOC_TR.md`
-3. `03_WORKER_QUEUE_DOC_TR.md`
-4. `05_SCRAPER_DOC_TR.md`
-5. `07_OPERATION_RUNBOOK_DOC_TR.md`
+- `src/auth.ts`
+- `src/auth.config.ts`
+- `src/app/actions/search-places.ts`
+- `src/lib/gateway/google-places.ts`
+- `src/lib/queue/*`
+- `src/lib/worker/*`
+- `src/lib/scraper/providers/python-scraper.ts`
+- `prisma/schema.prisma`
+- `python-service/main.py`
+- `ecosystem.config.js`
+
+## 6. Guncel Mimari Notlari
+
+- Sosyal login aktif degil; `providers: []`.
+- Worker tek proses olsa da icinde birden fazla queue consumer barindirir.
+- Search tarafi sadece "liste dondur" degil; cache, credit metering, audit, async job ve report snapshot akisini birlikte yurutur.
+- Stripe mock modu UI seviyesinde desteklenir; backend tarafinda canli Stripe webhook isleyicisi de mevcuttur.
+- Admin paneli sadece kullanici yonetimi degil; queues, cache, refunds, backups, flags ve webhook replay gibi operasyonel alanlari da kapsar.

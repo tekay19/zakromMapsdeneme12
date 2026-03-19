@@ -1,83 +1,122 @@
 # Security ve Billing Dokumani
 
-Bu belge guvenlik ve billing katmaninin bugunku davranisini ozetler.
+Bu belge auth, API, admin ve odeme katmanlarinin guncel davranisini ozetler.
 
 ## 1. Auth ve Session Guvenligi
 
 - NextAuth credentials-only modda calisir.
-- `trustHost: true` aktiftir.
-- Session strategy: JWT
-- `jwtValidFrom` ile aktif session'lar gecersiz kilinabilir.
-- Email verification production'da acik tutulabilir.
-- 2FA email veya TOTP tabanli olabilir, ancak kullanici / admin bazinda kapatilabilir.
+- Session strategy JWT'dir.
+- `jwtValidFrom` ile tum aktif token'lar topluca gecersiz kilinabilir.
+- `sessionNonce` ile session rotation / invalidation guclendirilir.
+- Super admin oturumlari 2FA aktif degilse acilmaz.
 
-## 2. Signup / Login Koruma Katmanlari
+## 2. Giris ve Hesap Koruma Katmanlari
 
-- Signup rate limit
-- Login tarafinda email verification kontrolu
-- OTP gereksinimi
-- Audit log
-- Banned user engeli
+- email normalize etme
+- password hash verification
+- email verification gate
+- email OTP veya TOTP 2FA
+- recovery code fallback
+- banned user engeli
+- rate limit
+- audit log
 
 ## 3. Public API Guvenligi
 
 - Bearer API key
-- scope kontrolu
-- expiration / revocation kontrolu
-- user + IP rate limit
-- idempotency key
+- scope enforcement
+- expiry/revocation kontrolu
+- per-user ve per-IP rate limit
+- idempotency key zorunlulugu
 - audit log
+- Business plan kosulu
 
-Legacy `apiKeyHash` fallback yolu halen migration uyumlulugu icin vardir.
+Legacy not:
 
-## 4. Scraper Guvenligi
+- `User.apiKeyHash` alani halen gecis uyumlulugu icin okunabilir.
+
+## 4. Admin Guvenligi
+
+- `requireAdmin` capability tabanli yetkilendirme kullanir.
+- Hassas aksiyonlarda step-up dogrulama istenebilir.
+- Backup, refund, webhook replay ve kullanici mutasyonlari audit log yazar.
+- Impersonation destegi vardir ve session dogrulamasi ile korunur.
+
+## 5. Scraper Guvenligi
 
 - SSRF guard
-- localhost-only Python servis
-- hata kodu normalize etme
-- public acik port kullanmama
+- localhost-only Python servis kullanimi
+- normalize edilmis hata kodlari
+- proxy ve rendering ayarlarinin kontrollu okunmasi
 
-## 5. Altyapi Sertlestirme
+## 6. Anti-Bot ve Edge Guvenligi
 
-VPS tarafinda:
+Ilgili env alanlari:
 
-- UFW
-- fail2ban
-- Redis localhost bind
-- PostgreSQL localhost bind
-- Python localhost bind
-- root SSH login kapali
-- password SSH login kapali
-- deploy user + SSH key ile erisim
+- `SECURITY_ANTIBOT_ENABLED`
+- `SECURITY_ANTIBOT_PROXYCHECK_KEY`
+- `SECURITY_ANTIBOT_ALLOWLIST_IPS`
+- `SECURITY_ANTIBOT_TRUST_CDN_HEADERS`
+- `SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR`
+- `SECURITY_ANTIBOT_EXCLUDED_PATH_PREFIXES`
+- `SECURITY_ANTIBOT_PROTECTED_API_PREFIXES`
 
-## 6. Credit Modeli
+Varsayilan yaklasim:
 
-Credit hareketleri `CreditTransaction` tablosunda tutulur.
+- origin dogrudan internete aciksa forwarded header'lara guvenme
+- CDN arkasinda degilsen `TRUST_CDN_HEADERS=false`
+
+## 7. Plan ve Kredi Modeli
+
+Planlar:
+
+- `FREE`
+- `STARTER`
+- `PRO` (UI adi Growth)
+- `BUSINESS`
+
+Plan farklari:
+
+- search sonucu limitleri
+- export formatlari
+- email enrichment hakki
+- visual export aylik limiti
+- API erisimi
+- history saklama suresi
+
+## 8. Finansal Kayit Modeli
+
+Temel tablolar:
+
+- `CreditTransaction`
+- `PaymentRecord`
+- `RefundRequest`
+- `RefundRecord`
+- `StripeWebhookEvent`
 
 Tipik hareketler:
 
-- arama maliyeti
-- cache hit maliyeti
-- email unlock
-- refund
-- topup / billing olaylari
+- search charge
+- export charge
+- unlock charge
+- visual export charge
+- topup / subscription checkout
+- refund / iade
 
-## 7. Stripe Durumu
+## 9. Stripe Durumu
 
-Su anki urun karari:
+Uygulama iki modu da destekler:
 
-- `NEXT_PUBLIC_ENABLE_STRIPE_MOCK=true`
-- mock billing akisi aktif
-- gercek public beta icin canli Stripe zorunlu degil
+- canli Stripe checkout + webhook
+- `NEXT_PUBLIC_ENABLE_STRIPE_MOCK` ile mock checkout UX
 
-Bu nedenle dokumanlarda billing mantigi anlatilirken canli webhook bagimliligi varsayilmamalidir.
+Yani sistem "sadece mock" degildir; production icin webhook isleyicisi ve payment kayitlari mevcuttur.
 
-## 8. Refund Mantigi
+## 10. Refund Mantigi
 
-Enrichment tarafinda hedef site basarisizsa veya anlamli sonuc cikmazsa refund mantigi devreye girebilir. Worker tarafinda place bazli refund islenir ve `CreditTransaction` kaydi olusturulur.
+Refund iki ana kaynaktan gelebilir:
 
-## 9. Operasyonel Tavsiye
+- enrichment tarafinda basarisiz hedefler
+- admin / Stripe odakli manuel veya yari-otomatik iade akisleri
 
-- Secret'lari sadece `/etc/zakrom/production.env` icinde tutun.
-- `.env` symlink ile app dizinine baglanmali.
-- Auth veya User schema degisikliklerinde migration kontrolu yapin.
+Refund kayitlari hem kredi ledger'ina hem finansal tablo katmanina iz birakir.

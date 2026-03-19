@@ -1,95 +1,110 @@
 # Search ve Discovery Dokumani
 
-Bu belge arama, cache, deep search ve wide discovery mantigini ozetler.
+Bu belge arama mantigini, cache katmanlarini, deep search davranisini ve async izleme modelini aciklar.
 
 ## 1. Arama Giris Noktalari
 
-- Dashboard aramasi
-- Internal action tabanli arama
-- Public API `POST /api/v1/search`
-- Batch / wide search job akisi
+- Dashboard route: `POST /api/dashboard/search`
+- Public API: `POST /api/v1/search`
+- Batch/wide search: `POST /api/dashboard/search/batch`
+- Test route: `POST /api/test-search`
+- Cekirdek mantik: `src/app/actions/search-places.ts`
 
-## 2. Cache Katmanlari
+## 2. Search Pipeline
 
-Arama maliyetini dusurmek icin iki katmanli cache kullanilir:
+Yuksek seviye akis:
 
-- Redis
-- PostgreSQL `SearchCache`
+1. Girdi Zod ile dogrulanir.
+2. City ve keyword normalize edilir.
+3. Rate limit ve credit guard'lari kontrol edilir.
+4. Global cache, negative cache ve deep index bakilir.
+5. Gerekirse Google Places gateway cagrilir.
+6. Sonuclar filtrelenir, persist edilir ve credit metering uygulanir.
+7. Search history ve report snapshot guncellenir.
 
-Cache hit davranisi:
+## 3. Cache Katmanlari
 
-- Internal web akisinda kullanici deneyimi hizlanir.
-- Public API tarafinda cache hit olsa bile abuse engellemek icin metering uygulanabilir.
+Aktif cache yapilari:
 
-## 3. Search Input Normalize Etme
+- Redis search cache
+- `SearchCache` tablosu
+- negative cache
+- city viewport cache
+- `DeepQueryIndex`
 
-Arama anahtarlari normalize edilerek cache key uretilir.
+Temel amaclar:
 
-Tipik parametreler:
-
-- city
-- keyword
-- deepSearch
-- pageToken
-
-Bu key uzerinden global cache lookup yapilir.
+- ayni sorgularda API maliyetini dusurmek
+- gereksiz deep fetch tekrarlarini azaltmak
+- bos sonuc veren sorgulari kisa sureli negatif cache ile korumak
 
 ## 4. Deep Search
 
-`deepSearch=true` kullanildiginda sistem daha genis ve maliyetli bir arama davranisi kullanabilir.
+`deepSearch=true` oldugunda sistem daha genis kapsama icin ek fetch mantigi calistirabilir.
 
-Kontrol edilen alanlar:
+Kullanilan yaklasimlar:
 
-- API budget cap
-- prefill sayfa limiti
-- concurrency
-- negative cache davranisi
-
-Ilgili env ornekleri:
-
-- `DEEP_SEARCH_API_BUDGET_CAP`
-- `DEEP_SEARCH_PREFILL_PAGES_CAP`
-- `MAX_API_CALLS_PER_SEARCH`
-
-## 5. Wide Discovery
-
-Worker batch modu ile ilce / district yayilimli daha genis arama yapabilir.
-
-Wide discovery daha cok su hedefler icin vardir:
-
-- yuksek kapsama
-- daha fazla unique place bulma
-- daha buyuk tier kullanicilarina genis tarama sunma
+- viewport/grid tabanli tarama
+- prefill butce adaptasyonu
+- lock ile duplicate derin tarama engelleme
+- query heat ve ekonomi guardrail'lari
 
 Ilgili env ornekleri:
 
-- `WIDE_DISCOVERY_ENABLED`
-- `WIDE_DISCOVERY_CANARY_PERCENT`
-- `WIDE_DISCOVERY_ALLOWED_TIERS`
-- `WIDE_DISCOVERY_TARGET_UNIQUE`
+- `DEEP_SEARCH_TTL_SECONDS`
+- `SEARCH_LOCK_TTL_MS`
+- `DEEP_INDEX_READ_ENABLED`
+- `DEEP_PREFILL_ADAPTIVE_ENABLED`
 
-## 6. Public API Search Kurallari
+## 5. Source ve Geo Context
 
-`/api/v1/search` icin:
+Search request su alanlari destekler:
 
-- Bearer API key zorunlu
-- Business plan zorunlu
-- scope kontrolu var
-- rate limit var
-- idempotency zorunlu
-- audit log yazilir
+- `source`: `default` veya `explore`
+- `geoContext.countryCode`
+- `geoContext.stateCode`
+- `geoContext.cityName`
+- `flags.useMapScraper`
 
-## 7. Search Sonrasi Veri Akisi
+Bu alanlar lokasyon filtreleme, locale secimi ve bazi fallback davranislarini etkiler.
 
-Arama sonucu tipik olarak:
+## 6. Async Search ve Wide Discovery
 
-- `Place`
-- `Lead`
-- `SearchHistory`
-- `SearchReport`
+Her arama aninda sync donmez. Ozellikle daha buyuk veya batch akislar job modeline gecebilir.
 
-katmanlarina yansir veya cache'de tutulur.
+Job modeli:
 
-## 8. Uygulama Icinde Guncel Varsayim
+- polling: `/api/jobs/[jobId]`
+- SSE: `/api/stream-search?jobId=...`
 
-Scraper provider secimi search sonucu bulunan website kayitlarinin zenginlestirilmesinde Python provider uzerindendir. Legacy crawl mimarisi bu discovery dokumaninin disindadir.
+Wide discovery tarafinda:
+
+- district/variant bazli daha genis kapsama denenebilir
+- progress Redis'te ayrica tutulur
+- batch config ile target unique, max variant ve credit cap sinirlanabilir
+
+## 7. Metering ve Kredi Mantigi
+
+Search tarafi yalnizca "yeni veri gelirse ucret yaz" modeliyle calismaz.
+
+Sistemde:
+
+- standart search maliyeti
+- sayfa bazli ek maliyet
+- cache hit ucreti
+- batch/external billing modu
+- plan bazli spend ceiling ve guardrail mantigi
+
+mevcuttur.
+
+## 8. Public API Ozeli
+
+Public API tarafinda ek korumalar vardir:
+
+- API key scope zorunlulugu
+- rate limit
+- idempotency key
+- Business plan kosulu
+- audit log
+
+Bu nedenle dashboard ve public API ayni search cekirdegi uzerinden calissa da giris guvenligi farklidir.

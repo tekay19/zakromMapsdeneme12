@@ -1,23 +1,22 @@
 # ZAKROM
 
-Zakrom; sehir + anahtar kelime bazli isletme arayan, bulunan kayitlari lead listesine donusturen, e-posta ve sosyal profil gibi bilgileri Python tabanli bir enrichment servisi ile zenginlestiren bir B2B lead toplama uygulamasidir.
+Zakrom, sehir + anahtar kelime bazli isletme aramasi yapan, bulunan kayitlari kullanici bazli lead listesine yazan, unlock edilen kayitlari Python tabanli enrichment servisi ile zenginlestiren ve sonucu export/API olarak sunan bir B2B veri toplama uygulamasidir.
 
-## Guncel Mimari
+## Uygulama Ozeti
 
-- Web uygulamasi: Next.js 16 + React 19 + TypeScript
-- Arka plan isleri: BullMQ worker process
+- Web ve API katmani: Next.js 16 + React 19 + TypeScript
+- Kimlik dogrulama: NextAuth v5 beta, credentials-only, JWT session
+- Veri katmani: PostgreSQL + Prisma
+- Cache / lock / queue / pub-sub: Redis
+- Arka plan isleri: BullMQ worker prosesi
 - Scraper servisi: FastAPI + aiohttp + BeautifulSoup
-- Veritabani: PostgreSQL + Prisma
-- Cache / queue / pub-sub: Redis
-- Public giris: Nginx
-- Kimlik dogrulama: NextAuth v5, credentials-only
-- Odeme modu: Stripe mock mode aktif, canli checkout zorunlu degil
+- Odeme ve abonelik: Stripe checkout + webhook destegi, istenirse mock checkout UX
 
 Canli topoloji:
 
 ```text
 Internet
-  -> Nginx :80
+  -> Nginx :80 / :443
   -> Next.js web :3001 (localhost)
   -> BullMQ worker
   -> Python scraper :8000 (localhost)
@@ -25,35 +24,25 @@ Internet
   -> Redis :6379 (localhost)
 ```
 
-## Su Anki Urun Kararlari
+## Ana Moduller
 
-- Google OAuth kapali. Faz-1 giris modeli credentials + email tabanli akislar.
-- `trustHost: true` aktif, cunku uygulama su an IP tabanli HTTP ortaminda calisiyor.
-- Python provider tek aktif scraper provider. Legacy crawl akisi kullanilmiyor.
-- Stripe mock mod aktif. Gercek webhook/checkout olmadan urun akisi test edilebilir.
-- Public API acik, ancak Business plan ve API key gerektirir.
+- Dashboard search, search history, cached result reuse ve report snapshot
+- Lead listesi, email unlock ve enrichment progress takibi
+- CSV / XLSX / JSON export ve PNG / PDF visual export
+- Public API `POST /api/v1/search`
+- Super admin paneli: users, credits, queues, cache, flags, metrics, refunds, backups, webhook replay
+- Auth akisleri: signup, login, email verify, reset password, email OTP, TOTP, recovery code
 
-## Ana Ozellikler
+## Hizli Baslangic
 
-- Dashboard uzerinden arama
-- Search cache ve arama gecmisi
-- Lead listesi ve unlock akisi
-- Email enrichment
-- Export ve visual export
-- Admin paneli
-- API key yonetimi
-- Audit log ve temel guvenlik katmanlari
-
-## Hizli Gelistirme Kurulumu
-
-### Gereksinimler
+Gereksinimler:
 
 - Node.js 20+
 - PostgreSQL 15+
 - Redis 7+
 - Python 3.10+
 
-### Kurulum
+Kurulum:
 
 ```bash
 npm install
@@ -64,64 +53,28 @@ cd python-service
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cd ..
-
-npm run dev
-npm run dev:worker
 ```
 
-Windows'ta tek komutla tum yerel stack'i ayağa kaldirmak icin:
+Calistirma:
+
+```bash
+npm run dev
+npm run dev:worker
+cd python-service && .venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Windows tarafinda yardimci local stack scriptleri:
 
 ```bash
 npm run dev:stack
-```
-
-Yardimci komutlar:
-
-```bash
 npm run dev:stack:status
 npm run dev:stack:restart
 npm run dev:stack:stop
 ```
 
-Local `3proxy` ile proxy testi icin:
+## Kritik Ortam Degiskenleri
 
-```bash
-LOCAL_PROXY_ENABLED=true
-THREEPROXY_BIN=C:\path\to\3proxy.exe
-OUTBOUND_PROXY_URL=http://127.0.0.1:3128
-PLAYWRIGHT_PROXY_ENABLED=true
-EXTRACT_HTTP_RESOLVER=threaded
-EXTRACT_HTTP_FORCE_IPV4=true
-EXTRACT_MAX_CONCURRENT_REQUESTS=24
-EXTRACT_PER_HOST_MAX_CONCURRENT_REQUESTS=3
-EXTRACT_QUEUE_WAIT_TIMEOUT_MS=4000
-EXTRACT_LOCAL_RESULT_CACHE_TTL_SEC=300
-CRAWL_STAGE2_ENABLED=true
-CRAWL_STAGE2_MAX_CONCURRENCY=2
-CRAWL_STAGE2_RENDER_WAIT_MS=1200
-CRAWL_OCR_ENABLED=true
-CRAWL_OCR_MAX_PAGES=2
-TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
-```
-
-Ardindan:
-
-```bash
-npm run dev:stack
-npm run verify:proxy:python
-npm run verify:proxy:playwright
-```
-
-Python servis ayaga kaldirmak icin:
-
-```bash
-cd python-service
-.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
-```
-
-## Temel Ortam Degiskenleri
-
-Asagidaki degiskenler uygulamanin cekirdek calismasi icin onemlidir:
+Uygulamayi ayaga kaldirmak icin en az su alanlar doldurulmalidir:
 
 - `DATABASE_URL`
 - `DATABASE_URL_WEB`
@@ -129,125 +82,89 @@ Asagidaki degiskenler uygulamanin cekirdek calismasi icin onemlidir:
 - `DATABASE_URL_PUBLIC_API`
 - `REDIS_URL`
 - `NEXTAUTH_URL`
-- `AUTH_TRUST_HOST`
 - `APP_URL`
 - `AUTH_SECRET`
 - `TOTP_ENC_KEY`
 - `PYTHON_SERVICE_URL`
 - `SCRAPER_PROVIDER=python`
-- `LOCAL_PROXY_ENABLED`
-- `THREEPROXY_BIN`
-- `THREEPROXY_LISTEN_HOST`
-- `OUTBOUND_PROXY_URL`
-- `PLAYWRIGHT_PROXY_ENABLED`
-- `PLAYWRIGHT_PROXY_URL`
-- `PLAYWRIGHT_PROXY_BYPASS`
-- `EXTRACT_HTTP_RESOLVER`
-- `EXTRACT_HTTP_FORCE_IPV4`
-- `EXTRACT_MAX_CONCURRENT_REQUESTS`
-- `EXTRACT_PER_HOST_MAX_CONCURRENT_REQUESTS`
-- `EXTRACT_QUEUE_WAIT_TIMEOUT_MS`
-- `EXTRACT_LOCAL_RESULT_CACHE_TTL_SEC`
-- `CRAWL_STAGE2_ENABLED`
-- `CRAWL_STAGE2_TIMEOUT_SECONDS`
-- `CRAWL_STAGE2_MAX_CONCURRENCY`
-- `CRAWL_STAGE2_SKIP_CONFIDENCE`
-- `CRAWL_STAGE2_RENDER_WAIT_MS`
-- `CRAWL_OCR_ENABLED`
-- `CRAWL_OCR_MAX_PAGES`
-- `CRAWL_OCR_RENDER_WAIT_MS`
-- `CRAWL_OCR_LANG`
-- `TESSERACT_CMD`
-- `THREEPROXY_PORT`
-- `OUTBOUND_PROXY_URL`
-- `PLAYWRIGHT_PROXY_ENABLED`
-- `EXTRACT_HTTP_RESOLVER`
-- `EXTRACT_HTTP_FORCE_IPV4`
-- `PLAYWRIGHT_PROXY_URL`
-- `PLAYWRIGHT_PROXY_BYPASS`
 - `GOOGLE_PLACES_API_KEY`
 - `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
+
+Auth / mail:
+
 - `SMTP_USER`
 - `SMTP_PASS`
 - `SMTP_FROM`
 - `REQUIRE_EMAIL_VERIFICATION`
 - `REQUIRE_2FA`
+
+Billing / Stripe:
+
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
+- `STRIPE_STARTER_PRICE_ID`
+- `STRIPE_PRO_PRICE_ID`
+- `STRIPE_BUSINESS_PRICE_ID`
 - `NEXT_PUBLIC_ENABLE_STRIPE_MOCK`
+
+Security / anti-bot:
+
 - `SECURITY_ANTIBOT_ENABLED`
 - `SECURITY_ANTIBOT_PROXYCHECK_KEY`
 - `SECURITY_ANTIBOT_ALLOWLIST_IPS`
-- `SECURITY_ANTIBOT_CACHE_TTL_SEC`
-- `SECURITY_ANTIBOT_TIMEOUT_MS`
 - `SECURITY_ANTIBOT_TRUST_CDN_HEADERS`
 - `SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR`
-- `SECURITY_ANTIBOT_EXCLUDED_PATH_PREFIXES`
-- `SECURITY_ANTIBOT_PROTECTED_API_PREFIXES`
 
-Referans dosya: [deploy/env/production.env.example](deploy/env/production.env.example)
+Scraper / proxy / OCR:
 
-## Uretim Deploy Ozeti
+- `OUTBOUND_PROXY_URL`
+- `PROXY_LIST`
+- `PLAYWRIGHT_PROXY_ENABLED`
+- `PLAYWRIGHT_PROXY_URL`
+- `EXTRACT_MAX_CONCURRENT_REQUESTS`
+- `CRAWL_STAGE2_ENABLED`
+- `CRAWL_OCR_ENABLED`
+- `TESSERACT_CMD`
 
-Sunucuda kullanilan yol ve servis yapisi:
+Referans: `deploy/env/production.env.example`
 
-- App dizini: `/opt/zakrom`
-- Production env: `/etc/zakrom/production.env`
-- PM2 prosesleri:
-  - `zakrom-web`
-  - `zakrom-worker`
-  - `zakrom-python`
-- Nginx site dosyasi: `deploy/nginx/zakrom-ip.conf`
-- Bootstrap script: `deploy/vps/bootstrap-ubuntu.sh`
-- Cutover script: `deploy/vps/cutover-ubuntu.sh`
-- SSH hardening script: `deploy/vps/harden-ssh.sh`
+## Onemli Davranislar
 
-### Production Anti-Bot
+- Auth modeli credentials-only; sosyal login aktif degil.
+- Search hem sync cevap hem de job tabanli async akis dondurebilir.
+- Public API tarafinda Business plan, API key, scope, rate limit ve idempotency korumasi vardir.
+- Worker ayri proses olarak calismalidir; export, enrichment ve bazi search akisleri worker gerektirir.
+- SSE kanali `stream-search` uzerinden enrichment progress ve place update event'leri yayinlar.
+- Stripe entegrasyonu canli webhook isleyebilir; mock mod yalnizca checkout UX kolaylastirmasi icindir.
 
-Production icin anti-bot korumasi acik gelmelidir:
-
-```bash
-SECURITY_ANTIBOT_ENABLED=true
-SECURITY_ANTIBOT_PROXYCHECK_KEY=your_proxycheck_key
-SECURITY_ANTIBOT_ALLOWLIST_IPS=127.0.0.1,::1,YOUR_OFFICE_IP
-SECURITY_ANTIBOT_TRUST_CDN_HEADERS=false
-SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR=false
-```
-
-Notlar:
-
-- Varsayilan olarak sadece Nginx'in yazdigi `X-Real-IP` guvenilir kabul edilir.
-- Cloudflare benzeri bir CDN eklenirse ancak o zaman `SECURITY_ANTIBOT_TRUST_CDN_HEADERS=true` acilmalidir.
-- Dogrudan internete acik origin'de `X-Forwarded-For` guvenilmez; bu nedenle varsayilan `false` kalmalidir.
-- `deploy/env/production.env.example` dosyasi production icin uygun anti-bot varsayimlariyla guncellenmistir.
-
-## Veritabani Notu
-
-Bu repoda `User` tablosuna sonradan eklenen `apiKeyHash` ve `jwtValidFrom` alanlari icin migration eklendi. Yeni deploylarda `npx prisma migrate deploy` sonrasi gerekirse `npx prisma db push --accept-data-loss --skip-generate` ile schema esitlemesi yapilabilir. Temiz kurulumda once migration, sonra build alinmasi tavsiye edilir.
-
-## Test ve Dogrulama
-
-Kullanisli komutlar:
+## Yararlı Komutlar
 
 ```bash
-npx tsc -p tsconfig.json --noEmit
 npm run build
+npm run lint
 npm run test:unit
 npm run test:integration
+npm run test:concurrency
+npm run verify:python-scraper:mock
+npm run verify:proxy:python
+npm run verify:proxy:playwright
 python -m py_compile python-service/main.py
 python -m pytest python-service/test_main_parsers.py -q
 ```
 
-## Dokumantasyon
+## Dokumantasyon Haritasi
 
-- [docs/GENEL_MIMARI_VE_TEKNIK_DOKUMAN_TR.md](docs/GENEL_MIMARI_VE_TEKNIK_DOKUMAN_TR.md)
-- [docs/01_WEB_API_DOC_TR.md](docs/01_WEB_API_DOC_TR.md)
-- [docs/09_FRONTEND_ENTEGRASYON_DOKUMANI_TR.md](docs/09_FRONTEND_ENTEGRASYON_DOKUMANI_TR.md)
-- [docs/02_DATABASE_SCHEMA_DOC_TR.md](docs/02_DATABASE_SCHEMA_DOC_TR.md)
-- [docs/03_WORKER_QUEUE_DOC_TR.md](docs/03_WORKER_QUEUE_DOC_TR.md)
-- [docs/04_SEARCH_DISCOVERY_DOC_TR.md](docs/04_SEARCH_DISCOVERY_DOC_TR.md)
-- [docs/05_SCRAPER_DOC_TR.md](docs/05_SCRAPER_DOC_TR.md)
-- [docs/06_SECURITY_BILLING_DOC_TR.md](docs/06_SECURITY_BILLING_DOC_TR.md)
-- [docs/07_OPERATION_RUNBOOK_DOC_TR.md](docs/07_OPERATION_RUNBOOK_DOC_TR.md)
-- [docs/08_AUTH_USER_DOC_TR.md](docs/08_AUTH_USER_DOC_TR.md)
+- `docs/GENEL_MIMARI_VE_TEKNIK_DOKUMAN_TR.md`
+- `docs/01_WEB_API_DOC_TR.md`
+- `docs/02_DATABASE_SCHEMA_DOC_TR.md`
+- `docs/03_WORKER_QUEUE_DOC_TR.md`
+- `docs/04_SEARCH_DISCOVERY_DOC_TR.md`
+- `docs/05_SCRAPER_DOC_TR.md`
+- `docs/06_SECURITY_BILLING_DOC_TR.md`
+- `docs/07_OPERATION_RUNBOOK_DOC_TR.md`
+- `docs/08_AUTH_USER_DOC_TR.md`
+- `docs/09_FRONTEND_ENTEGRASYON_DOKUMANI_TR.md`
+- `deploy/vps/GO_LIVE_TR.md`
 
 ## Lisans
 

@@ -1,13 +1,13 @@
 # Operasyon ve Runbook
 
-Bu belge VPS uzerinde Zakrom'u kurmak, guncellemek ve toparlamak icin pratik rehberdir.
+Bu belge VPS uzerinde uygulamayi kurmak, guncellemek ve toparlamak icin pratik operasyon notlarini toplar.
 
-## 1. Uretim Dizini ve Dosyalar
+## 1. Uretim Dosya ve Dizinleri
 
 - app dizini: `/opt/zakrom`
 - env dosyasi: `/etc/zakrom/production.env`
 - nginx config: `/etc/nginx/sites-available/zakrom-ip.conf`
-- PM2 dump: `/home/deploy/.pm2/dump.pm2`
+- backup dizini: `/var/backups/zakrom/database`
 
 Repo icindeki ilgili dosyalar:
 
@@ -15,122 +15,132 @@ Repo icindeki ilgili dosyalar:
 - `deploy/vps/cutover-ubuntu.sh`
 - `deploy/vps/harden-ssh.sh`
 - `deploy/nginx/zakrom-ip.conf`
+- `deploy/env/production.env.example`
+- `ecosystem.config.js`
 
-## 2. Bootstrap Akisi
+## 2. PM2 Prosesleri
 
-`bootstrap-ubuntu.sh` su isleri yapar:
+Beklenen prosesler:
 
-- temel paketleri kurar
-- `deploy` kullanicisi acar
-- sudo yetkisi verir
-- Node.js 20+ kurar
-- PM2 kurar
-- Redis ve PostgreSQL'i localhost bind yapar
-- UFW ve fail2ban aktif eder
+- `zakrom-web`
+- `zakrom-worker`
+- `zakrom-python`
 
-## 3. Cutover Akisi
+## 3. Bootstrap
 
-`cutover-ubuntu.sh` su isleri yapar:
+Ilk makine hazirligi icin:
 
-- eski PM2 proseslerini siler
-- eski docker redis kalintilarini temizler
-- app dizinini sifirdan acar
-- release archive'i cikarir
-- DB role + DB olusturur
-- env symlink ayarlar
-- `npm ci`, `prisma generate`, `prisma migrate deploy`, `npm run build` calistirir
+```bash
+bash /root/bootstrap-ubuntu.sh
+```
+
+Tipik gorevler:
+
+- temel paketlerin kurulumu
+- deploy kullanicisi ve SSH hazirligi
+- Node/PM2 kurulumu
+- Redis ve PostgreSQL localhost bind
+- UFW ve fail2ban devreye alma
+
+## 4. Cutover / Release
+
+Sunucuda release acmak icin:
+
+```bash
+bash /root/cutover-ubuntu.sh
+```
+
+Script tipik olarak:
+
+- release arsivini acar
+- env baglar
+- `npm ci`
+- `prisma generate`
+- `prisma migrate deploy`
+- `npm run build`
 - Python venv kurar
-- Nginx config install eder
 - PM2 proseslerini baslatir
+- Nginx config'i yukler
 
-## 4. Guncelleme Akisi
-
-Kod deploy sonrasi tipik adimlar:
+## 5. Manual Update Akisi
 
 ```bash
 cd /opt/zakrom
-git pull   # veya yeni archive ac
 npm ci
 npx prisma migrate deploy
-npx prisma db push --accept-data-loss --skip-generate
 npx prisma generate
 npm run build
 APP_DIR=/opt/zakrom pm2 restart ecosystem.config.js
 pm2 save
 ```
 
-## 5. Temiz DB Yeniden Kurulum
-
-Veritabani bozulur veya schema drift olursa:
+Sadece gerekli oldugunda:
 
 ```bash
-pm2 stop zakrom-web zakrom-worker
-sudo -u postgres dropdb --if-exists --force zakrom
-sudo -u postgres createdb -O zakrom zakrom
-cd /opt/zakrom
-npx prisma migrate deploy
 npx prisma db push --accept-data-loss --skip-generate
-npx prisma generate
-npm run build
-APP_DIR=/opt/zakrom pm2 restart ecosystem.config.js
-pm2 save
 ```
 
 ## 6. Saglik Kontrolleri
 
 ```bash
-curl http://127.0.0.1:8000/
-curl http://127.0.0.1:3001/
-curl http://89.167.7.159/
 pm2 status
-systemctl is-active nginx postgresql redis-server fail2ban
-ss -tulpn | egrep ':80|:3001|:5432|:6379|:8000'
+pm2 logs zakrom-web --lines 100
+pm2 logs zakrom-worker --lines 100
+pm2 logs zakrom-python --lines 100
+curl -I http://127.0.0.1:3001
+curl http://127.0.0.1:8000
+redis-cli ping
 ```
 
-Beklenen durum:
+Uygulama seviyesinde:
 
-- `:80` public
-- `:3001` localhost
-- `:5432` localhost
-- `:6379` localhost
-- `:8000` localhost
+- `/api/admin/health`
+- `/api/admin/queues`
+- `/api/admin/metrics`
 
-## 7. Sik Sorunlar
+## 7. Ariza Tespiti
 
-### Signup 500 veriyor
+### Worker calismiyorsa
 
-Muhtemel neden:
+- `worker:heartbeat:main` Redis key'ini kontrol et
+- PM2 worker log'una bak
+- `DATABASE_URL_WORKER` ve `REDIS_URL` degerlerini dogrula
 
-- Prisma schema ile DB schema drift
+### Search/API hata veriyorsa
 
-Cozum:
+- Google Places key ve quota kontrol et
+- Redis erisimi ve rate limit key yazimini dogrula
+- `PYTHON_SERVICE_URL` ve scraper health kontrol et
 
-- migration deploy
-- gerekirse `db push`
-- build ve PM2 restart
+### Export inmiyorsa
 
-### Auth `UntrustedHost`
+- job status endpoint'ini kontrol et
+- worker online mi bak
+- Redis TTL nedeniyle sonuc dusmus olabilir
 
-Muhtemel neden:
+### Stripe webhook hata veriyorsa
 
-- `AUTH_TRUST_HOST=true` eksik
+- `STRIPE_WEBHOOK_SECRET`
+- webhook imza dogrulamasi
+- `StripeWebhookEvent` kayitlari
+- admin webhook listesi ve replay aksiyonlari
 
-### Web aciliyor ama scraper calismiyor
+## 8. Backup Operasyonlari
 
-Muhtemel neden:
+Admin API:
 
-- `zakrom-python` down
-- `PYTHON_SERVICE_URL` yanlis
-- localhost bind sorunu
+- `GET /api/admin/backups`
+- `POST /api/admin/backups`
 
-## 8. SSH Hardening
+Beklenen env:
 
-`harden-ssh.sh` su ayarlari uygular:
+- `ADMIN_DATABASE_BACKUPS_ENABLED=true`
+- `DATABASE_BACKUP_DIR`
+- `DATABASE_BACKUP_RETENTION_COUNT`
 
-- `PermitRootLogin no`
-- `PasswordAuthentication no`
-- `KbdInteractiveAuthentication no`
-- `ChallengeResponseAuthentication no`
-- `PubkeyAuthentication yes`
+## 9. Guvenlik Kontrol Listesi
 
-Bu script ancak deploy key ile girisin dogrulandigi noktada calistirilmalidir.
+- Redis, Postgres, Python servislerini public internete acma
+- SSH password login kapali tut
+- `AUTH_SECRET`, `TOTP_ENC_KEY`, Stripe secret ve SMTP sifrelerini rotate et
+- anti-bot allowlist ve forwarded header ayarlarini dogru kullan

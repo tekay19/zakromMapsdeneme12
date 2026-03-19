@@ -1,89 +1,117 @@
 # Worker ve Queue Dokumani
 
-Bu belge BullMQ worker topolojisini anlatir.
+Bu belge worker bootstrap yapisini, aktif kuyruklari ve job izleme modelini anlatir.
 
 ## 1. Worker Bootstrap
 
-Girisi:
+Giris noktasi:
 
 - `scripts/start-worker.ts`
 
-Startup davranisi:
+Startup sirasinda:
 
-- environment yukler
-- scraper provider config dogrular
-- database role config dogrular
-- search, export, enrichment ve visual export worker'larini import eder
-- Redis heartbeat yazar
+1. `.env` yuklenir.
+2. Worker DB role config dogrulanir.
+3. Scraper provider config dogrulanir.
+4. Search, export, enrichment ve visual export worker'lari import edilir.
+5. Redis heartbeat yazilmaya baslanir.
 
-Heartbeat anahtari:
+Heartbeat:
 
-- varsayilan key: `worker:heartbeat:main`
+- key: `worker:heartbeat:main` varsayilani
+- interval ve TTL env ile ayarlanabilir
 
 ## 2. Aktif Kuyruklar
 
 ### Search queue
 
-- queue: `search-queue`
-- dosya: `src/lib/worker/search-worker.ts`
-- normal arama ve batch wide discovery islerini yurutur
+- queue name: `search-queue`
+- producer: `src/lib/queue/search-queue.ts`
+- consumer: `src/lib/worker/search-worker.ts`
+- kullanim: single search ve batch/wide search
 
 ### Enrichment queue
 
-- queue: `enrichment-jobs`
-- dosya: `src/lib/worker/enrichment-worker.ts`
-- website scrape, maps detail fallback, search fallback ve refund akisini yonetir
+- queue name: `enrichment-jobs`
+- consumer: `src/lib/worker/enrichment-worker.ts`
+- kullanim: email/social enrichment, maps detail fallback, refund tetikleme
 
 ### Export queue
 
-- queue: `export-jobs`
-- dosya: `src/lib/worker/export-worker.ts`
-- CSV / XLSX / JSON disa aktarimlarini yapar
+- queue name: `export-jobs`
+- consumer: `src/lib/worker/export-worker.ts`
+- kullanim: CSV / XLSX / JSON export
 
 ### Visual export queue
 
-- queue: `visual-export-jobs`
-- dosya: `src/lib/worker/visual-export-worker.ts`
-- headless map heatmap export uretir
+- queue name: `visual-export-jobs`
+- consumer: `src/lib/worker/visual-export-worker.ts`
+- kullanim: PNG / PDF harita export
 
-## 3. Enrichment Worker Ozeti
+## 3. Search Job Modeli
+
+`search-queue` iki ana payload tipi tasir:
+
+- `single`
+- `batch`
+
+Batch modunda ilce/genisletilmis varyantlar ve credit cap gibi alanlar bulunabilir.
+
+Job sonuc izleri tipik olarak Redis'te tutulur:
+
+- `job:<jobId>:userId`
+- `job:<jobId>:status`
+- `job:<jobId>:result`
+- `job:<jobId>:error`
+
+## 4. Enrichment Worker Davranisi
 
 Akis:
 
 1. `Place` kaydini yukler.
-2. Website eksikse `scrapePlaceDetails` ile ek veri denemesi yapar.
-3. Hala website yoksa `searchFallback` deneyebilir.
-4. Website varsa Python `/extract` zinciri uzerinden scrape eder.
-5. Sonuclari `Place` kaydina persist eder.
-6. Redis pub-sub ile UI gunceller.
-7. Retry ve refund kurallarini uygular.
+2. Website eksik veya yetersizse `scrapePlaceDetails` fallback'ini dener.
+3. Hala eksikse `searchFallback` ile temas verisi arayabilir.
+4. Website varsa Python extraction zinciri cagrilir.
+5. Sonuclar `Place` kaydina yazilir.
+6. `search:updates:<jobId>` kanalina place-level event yayinlanir.
+7. `enrich:progress:<jobId>` kanalina aggregate progress yayinlanir.
+8. Retryable hata varsa BullMQ retry kullanilir.
+9. Son deneme de basarisizsa refund mantigi devreye girebilir.
 
-Refund notu:
+## 5. Export Worker Davranisi
 
-- Basarisiz hedef ve retry hakki tukenmisse place bazli refund verilebilir.
-- Varsayilan refund maliyeti su an 5 credit mantigi ile islenmektedir.
+- En fazla 2000 kayit export eder.
+- Kullanici planina gore export format izni kontrol edilmis olarak gelir.
+- `includeEmails=true` ise unlocked kayitlarda best-effort enrichment denenebilir.
+- Sonuc Redis'te gecici olarak saklanir.
 
-## 4. Search Worker Ozeti
+## 6. Visual Export Worker Davranisi
 
-- Search job durumunu Redis key'lerinde tutar.
-- Search sonucu tamamlaninca `job:<jobId>:result` yazilir.
-- Wide discovery batch akislarini da ayni worker ele alir.
+- Harita tabanli PNG/PDF export uretir.
+- Credit ve aylik limit kontrolleri request tarafinda yapilir.
+- Sonuc ayri indirme endpoint'i ile alinur.
 
-## 5. Export Worker Ozeti
+## 7. Job Izleme
 
-- En fazla belirli sayida kaydi export eder.
-- `includeEmails` aktifse unlocked lead'lerde best-effort enrichment deneyebilir.
-- XLSX icin `ExcelJS` kullanir.
+Polling endpoint:
 
-## 6. Visual Export Worker Ozeti
+- `GET /api/jobs/[jobId]`
 
-- `puppeteer` kullanir.
-- Google Maps heatmap ekranini headless render eder.
-- Bu kisim scraper mimarisinden ayridir; burada browser kullanimina halen ihtiyac vardir.
+Donen temel alanlar:
 
-## 7. Operasyon Notlari
+- `status`
+- `result`
+- `error`
+- `progress`
 
-- PM2 altinda worker iki instance ile calisabilir.
-- Redis ayakta degilse worker baslamaz.
-- Build basarili olmadan worker restart edilmemelidir.
-- Long-running islerde job status ve pub-sub birlikte izlenmelidir.
+Iptal endpoint:
+
+- `POST /api/jobs/[jobId]/cancel`
+
+Bu endpoint enrichment islerinde kalan hedeflere gore refund hesaplayabilir.
+
+## 8. Operasyonel Notlar
+
+- Worker offline iken export/unlock/visual export gibi akislar bilincli sekilde engellenir.
+- Queue metrikleri admin API uzerinden okunabilir.
+- Worker prosesi PM2 veya benzeri process manager altinda ayri process olarak kosmalidir.

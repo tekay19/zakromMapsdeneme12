@@ -1,48 +1,62 @@
 # Web ve API Dokumani
 
-Bu belge web uygulamasi, internal route'lar ve public API tasarimini guncel haliyle ozetler.
+Bu belge UI alanlarini, internal API gruplarini ve public API davranisini guncel haliyle toplar.
 
-Frontend gelistirici gozunden request/response, session, polling ve SSE detaylari icin ayri rehbere bak:
+## 1. Web Uygulamasi Alanlari
 
-- `docs/09_FRONTEND_ENTEGRASYON_DOKUMANI_TR.md`
-
-## 1. Web Uygulamasi
-
-Web katmani Next.js App Router ile yazilmistir.
-
-Ana alanlar:
-
-- `src/app/page.tsx` : public landing
-- `src/app/auth/*` : signin, signup, forgot, reset
-- `src/app/dashboard/*` : ana urun paneli
-- `src/app/admin/*` : yonetim ekranlari
-- `src/app/pricing/*` ve `src/app/checkout/*` : billing ve mock checkout akislar
-
-Production'da uygulama `next start -H 127.0.0.1 -p 3001` ile calisir.
+- Public marketing: `/`, `/pricing`, `/solutions`, `/guides`, `/faq`, `/sss`
+- Auth: `/auth/signin`, `/auth/signup`, `/auth/forgot`, `/auth/reset`, `/auth/verify-email`
+- Dashboard: `/dashboard`, `/dashboard/leads`, `/dashboard/analytics`, `/dashboard/settings`
+- Admin: `/admin` ve alt moduller
+- Yasal sayfalar: gizlilik, cerez, kullanim kosullari
 
 ## 2. Internal API Gruplari
 
-### Auth API
+### Auth
 
 - `/api/auth/signup`
 - `/api/auth/login`
-- `/api/auth/reset`
 - `/api/auth/forgot`
+- `/api/auth/reset`
 - `/api/auth/verify`
 - `/api/auth/2fa/verify`
 - `/api/auth/[...nextauth]`
 
-### Dashboard API
+### Account
+
+- `/api/account/profile`
+- `/api/account/password`
+- `/api/account/delete`
+- `/api/account/email/change`
+- `/api/account/email/verify`
+- `/api/account/2fa/email`
+- `/api/account/2fa/totp/setup`
+- `/api/account/2fa/totp/verify`
+- `/api/account/2fa/totp/disable`
+- `/api/account/2fa/recovery-codes`
+
+### Dashboard
 
 - `/api/dashboard/search`
-- `/api/dashboard/unlock`
-- `/api/dashboard/leads`
+- `/api/dashboard/search/batch`
 - `/api/dashboard/search-history`
-- `/api/dashboard/reports/*`
-- `/api/dashboard/billing/*`
-- `/api/dashboard/api-key`
+- `/api/dashboard/search-history/[historyId]/results`
+- `/api/dashboard/reports/history`
+- `/api/dashboard/reports/[reportId]`
+- `/api/dashboard/leads`
+- `/api/dashboard/unlock`
+- `/api/dashboard/enriched`
+- `/api/dashboard/analytics/summary`
+- `/api/dashboard/credit-summary`
+- `/api/dashboard/credit-history`
+- `/api/dashboard/billing/checkout`
+- `/api/dashboard/billing/topup`
+- `/api/dashboard/billing/portal`
+- `/api/dashboard/refunds`
+- `/api/dashboard/export/start`
+- `/api/dashboard/visual-export/start`
 
-### Job ve stream endpoint'leri
+### Async izleme
 
 - `/api/jobs/[jobId]`
 - `/api/jobs/[jobId]/cancel`
@@ -51,77 +65,111 @@ Production'da uygulama `next start -H 127.0.0.1 -p 3001` ile calisir.
 - `/api/exports/[jobId]`
 - `/api/visual-exports/[jobId]`
 
-### Admin API
+### Admin
 
 - `/api/admin/users`
 - `/api/admin/credits`
 - `/api/admin/cache`
+- `/api/admin/flags`
+- `/api/admin/infrastructure/flags`
 - `/api/admin/metrics`
 - `/api/admin/queues`
 - `/api/admin/health`
+- `/api/admin/stats`
+- `/api/admin/backups`
+- `/api/admin/audit-log/export`
+- `/api/admin/refunds/*`
 - `/api/admin/webhooks`
+- `/api/admin/webhooks/[id]/replay`
 
-## 3. Public API v1
+### Sistem
 
-Ana endpoint:
+- `/api/security/csp-report`
+- `/api/webhooks/stripe`
+- `/api/test-search`
 
-- `POST /api/v1/search`
+## 3. Dashboard Search Davranisi
 
-Davranis:
-
-- `Authorization: Bearer <apiKey>` bekler.
-- `Idempotency-Key` header'i varsayilan olarak zorunludur.
-- API key scope kontrolu vardir.
-- Business plan gerekir.
-- Cache hit durumunda da kucuk credit metering uygulanabilir.
-- Sonuc icinde search payload'i doner.
+`POST /api/dashboard/search`
 
 Body ozeti:
 
 ```json
 {
   "city": "Istanbul",
-  "keyword": "dis klinigi",
+  "keyword": "spor salonu",
+  "pageToken": "optional",
+  "deepSearch": false,
+  "source": "default",
+  "geoContext": {
+    "countryCode": "TR",
+    "stateCode": "34",
+    "cityName": "Istanbul"
+  },
+  "flags": {
+    "useMapScraper": false
+  }
+}
+```
+
+Muhtemel cevap modlari:
+
+- `mode: "data"`: sonuc hemen doner
+- `mode: "job"`: uzun sureli is worker'a yazilir, `jobId` doner
+
+## 4. Public API v1
+
+Ana endpoint:
+
+- `POST /api/v1/search`
+
+Kurallar:
+
+- `Authorization: Bearer <apiKey>` zorunlu
+- `Idempotency-Key` varsayilan olarak zorunlu
+- API key scope kontrolu var
+- API key expiry/revocation kontrolu var
+- User ve IP rate limit var
+- Business plan gerekir
+- Audit log yazilir
+
+Body:
+
+```json
+{
+  "city": "Istanbul",
+  "keyword": "dentist",
   "deepSearch": false,
   "pageToken": "optional"
 }
 ```
 
-## 4. Auth Kararlari
+Notlar:
 
-- Provider listesi bos, yani Google OAuth yok.
-- `trustHost: true` aktif.
-- Session stratejisi JWT.
-- Protected path mantigi `authorized` callback ile yonetilir.
+- Legacy `User.apiKeyHash` fallback yolu halen migration gecisi icin desteklenir.
+- API sonucunda sync cevap alinabilir; ana mantik `searchPlacesInternal` uzerinden yurur.
 
-## 5. Signup ve Login Akisi
+## 5. Job ve SSE Modeli
 
-### Signup
+Polling:
 
-- JSON body alir.
-- Rate limit uygular.
-- Email duplicate durumda email enumeration yapmamak icin generic basari donebilir.
-- Kullaniciyi varsayilan olarak `FREE` tier ile olusturur.
-- `REQUIRE_EMAIL_VERIFICATION=true` ise verification token olusturur ve mail gonderir.
+- `GET /api/jobs/[jobId]`
+- status, result, error ve progress bilgisi dondurur
 
-### Login
+Cancel:
 
-- Credentials provider kullanir.
-- Email verification gerekiyorsa verify edilmemis hesaplari reject eder.
-- 2FA aktifse OTP bekler.
+- `POST /api/jobs/[jobId]/cancel`
+- enrichment isini iptal eder, uygun durumlarda refund hesaplar
 
-## 6. Real-time ve Progress
+SSE:
 
-Arama ve enrichment sonuclari gercek zamanli guncellenebilir:
+- `GET /api/stream-search?jobId=...`
+- `place_update` ve `enrichment_progress` event'leri yayinlanir
+- kullanici basina baglanti limiti ve idle timeout korumasi vardir
 
-- Redis job status key'leri
-- Redis pub-sub kanallari
-- SSE tabanli istemci guncellemeleri
+## 6. Admin API Davranisi
 
-Bu katman özellikle unlock ve arka plan arama akislari icin onemlidir.
-
-## 7. Web Dokumani Icinde Bilinmesi Gereken Production Notlari
-
-- Nginx public trafigi `127.0.0.1:3001`'e proxy eder.
-- Python servisine web dogrudan acik degildir; Node tarafindan `PYTHON_SERVICE_URL=http://127.0.0.1:8000` ile erisilir.
-- Middleware dosyasi halen kullaniliyor; Next 16 bunu ileride `proxy` konvansiyonuna tasimayi oneriyor.
+- Tum admin route'lari capability tabanli `requireAdmin` korumasi kullanir.
+- Hassas aksiyonlarda step-up dogrulama istenebilir.
+- Backups, webhook replay ve refund onay/red gibi islemler audit log yazar.
+- Queue ve health endpoint'leri operasyon paneli icin anlik durum verisi saglar.

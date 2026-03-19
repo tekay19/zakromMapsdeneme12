@@ -1,25 +1,27 @@
 # Veritabani ve Prisma Dokumani
 
-Bu belge PostgreSQL + Prisma veri modelinin guncel halini ozetler.
+Bu belge `prisma/schema.prisma` uzerinden guncel veri modelini ozetler.
 
-## 1. Ana Tablolar
+## 1. Ana Domain Tablolari
 
 ### User
 
-Temel alanlar:
+Kullanici, auth ve abonelik omurgasidir.
 
-- kimlik: `id`, `email`, `name`
+Onemli alanlar:
+
+- kimlik: `id`, `email`, `name`, `image`
 - auth: `passwordHash`, `emailVerified`
 - 2FA: `twoFactorEnabled`, `twoFactorEmailEnabled`, `twoFactorTotpEnabled`, `totpSecretEnc`
-- account state: `failedLoginCount`, `lockUntil`, `lastLoginAt`, `lastLoginIp`, `lastLoginUserAgent`
-- billing: `credits`, `subscriptionTier`
-- admin: `role`, `banned`, `bannedAt`, `bannedBy`, `bannedReason`
-- session invalidation: `jwtValidFrom`
-- legacy/public api uyumlulugu: `apiKeyHash`
+- session kontrolu: `jwtValidFrom`, `sessionNonce`
+- hesap durumu: `failedLoginCount`, `lockUntil`, `banned`, `bannedReason`
+- plan ve bakiye: `credits`, `subscriptionTier`
+- billing baglantilari: `stripeCustomerId`, `stripeSubscriptionId`, `stripePriceId`
+- rol: `role`
 
 ### ApiKey
 
-Modern public API key tablosudur.
+Public API key tablosudur.
 
 - `keyHash`
 - `fingerprint`
@@ -30,93 +32,148 @@ Modern public API key tablosudur.
 
 ### Place
 
-Arama sonucu bulunan isletme kaydidir.
+Global isletme kaydidir.
 
-- temel isletme alanlari
-- `emails`, `phones`, `socials`
-- enrichment durum alanlari
-- scrape hata / sure alanlari
+- Google Places kimligi: `googleId`
+- temel alanlar: `name`, `address`, `phone`, `website`, `rating`
+- konum: `latitude`, `longitude`
+- siniflandirma: `types`
+- enrichment sonucu: `emails`, `phones`, `socials`, `emailScores`
+- scrape telemetry: `scrapeStatus`, `scrapeAttemptCount`, `scrapeFailureCode`, `scrapeDurationMs`
 
 ### Lead
 
-Kullaniciya bagli place secimidir.
+Kullaniciya bagli place kaydidir.
 
 - `userId`
 - `placeId`
+- `status`
 - `emailUnlocked`
 - `emailUnlockedAt`
 
-### SearchHistory ve SearchReport
+Her kullanici-place cifti benzersizdir: `@@unique([userId, placeId])`
 
-- arama gecmisi
-- rapor snapshot
-- rapor durumu
+### SearchHistory
+
+Kullanici aramalarinin temel kaydidir.
+
+- `city`
+- `keyword`
+- `resultCount`
+- `createdAt`
+
+### SearchReport
+
+Arama snapshot ve rapor tablosudur.
+
+- `searchHistoryId`
+- `status`
+- `reportVersion`
+- `snapshot`
+- `errorReason`
+
+### SearchCache ve DeepQueryIndex
+
+Search performansi icin iki yardimci tablo:
+
+- `SearchCache`: query bazli JSON sonuc cache'i
+- `DeepQueryIndex`: normalized city/keyword bazli deep discovery indeks kaydi
+
+## 2. Billing ve Finans Tablolari
 
 ### CreditTransaction
 
-Tum credit hareketlerinin ledger tablosudur.
+Tum bakiye hareketleri ledger mantigi ile burada tutulur.
 
-### AuditLog
+- `amount`
+- `type`
+- `description`
+- `metadata`
 
-Auth, admin ve API aksiyonlari icin audit katmanidir.
+### PaymentRecord
 
-### Diger auth tablolari
+Stripe checkout/subscription/topup omurgasidir.
+
+- `kind`
+- `status`
+- `amountCaptured`
+- `amountRefunded`
+- `stripeCheckoutSessionId`
+- `stripePaymentIntentId`
+- `stripeInvoiceId`
+- `stripeSubscriptionId`
+
+### RefundRequest
+
+Kullanici veya sistem kaynakli refund talebidir.
+
+- `processingMode`
+- `status`
+- `requestedAmount`
+- `reason`
+- `adminDecisionNote`
+
+### RefundRecord
+
+Gercek refund islem kaydidir.
+
+- `status`
+- `providerStatus`
+- `amount`
+- `idempotencyKey`
+- `stripeRefundId`
+- `lastError`
+
+### StripeWebhookEvent ve WebhookReplayAttempt
+
+- Gelen Stripe event'leri kalici olarak saklanir.
+- Replay denemeleri ayri tabloda izlenir.
+
+## 3. Auth ve Guvenlik Tablolari
 
 - `Session`
 - `Account`
+- `VerificationToken`
 - `PasswordResetToken`
 - `EmailVerificationToken`
 - `EmailChangeToken`
 - `TwoFactorToken`
-- `VerificationToken`
+- `TwoFactorRecoveryCode`
+- `UserStepUpSession`
+- `AuditLog`
 
-## 2. Prisma Yonetimi
+## 4. Enum'lar
 
-Onemli komutlar:
+Baslica enum'lar:
+
+- `UserRole`: `USER`, `SUPER_ADMIN`
+- `SearchReportStatus`: `READY`, `SOURCE_EXPIRED`, `FAILED`
+- `TwoFactorTokenPurpose`: `LOGIN`, `STEP_UP`
+- `PaymentRecordKind`
+- `PaymentRecordStatus`
+- `RefundProcessingMode`
+- `RefundRequestStatus`
+- `WebhookReplayAttemptStatus`
+
+## 5. Iliski Ozetleri
+
+- Bir `User` birden cok `Lead`, `ApiKey`, `CreditTransaction`, `PaymentRecord`, `RefundRequest` ve `AuditLog` kaydina sahiptir.
+- Bir `Place` birden cok kullaniciya ait `Lead` ile iliskilidir.
+- Bir `SearchHistory` sifir veya bir adet `SearchReport` ile iliskilidir.
+- Bir `PaymentRecord` sifir veya daha fazla `RefundRequest` ve `RefundRecord` ile iliskilidir.
+
+## 6. Prisma Komutlari
 
 ```bash
 npx prisma generate
 npx prisma migrate dev
 npx prisma migrate deploy
-npx prisma db push --accept-data-loss --skip-generate
+npx prisma studio
 ```
 
-## 3. Son Ogrenim: Migration Disiplini
+## 7. Operasyonel Notlar
 
-Canli deploy sirasinda `User.apiKeyHash` ve `User.jwtValidFrom` alanlarinin schema'da olup migration zincirinde eksik kalmasi signup hatasina neden oldu. Bu nedenle su kural artik zorunludur:
-
-- `schema.prisma` icin eklenen her yeni kolon migration ile gelmelidir.
-- Ozellikle `User` modeli degistiginde temiz database kurulumunda `migrate deploy` tek basina yetiyor mu kontrol edilmelidir.
-- Supheli durumlarda production build oncesi `prisma db push` ile schema esitlemesi yapilabilir.
-
-## 4. Yeni Eklenen Migration'lar
-
-Bu repo icinde asagidaki migration'lar eklendi:
-
-- `20260311104500_add_legacy_api_key_hash_column`
-- `20260311105000_add_user_jwt_valid_from`
-
-Amaclari:
-
-- eski `apiKeyHash` kullanimlarini kirilmadan calistirmak
-- JWT invalidation alanini tum ortamlarda garanti etmek
-
-## 5. Role ve Tenant Notlari
-
-- `UserRole`: `USER`, `SUPER_ADMIN`
-- Public API icin role-separated prisma kullanimi desteklenir.
-- Ortam degiskenleriyle role separation gevsek veya strict modda calisabilir.
-
-## 6. Temiz Veritabani Kurulumu
-
-Sunucuda sifirdan kurulum gerekiyorsa tipik sira:
-
-```bash
-dropdb --if-exists zakrom
-createdb -O zakrom zakrom
-npx prisma migrate deploy
-npx prisma db push --accept-data-loss --skip-generate
-npx prisma generate
-```
-
-Bu akis production'da son sorunlari cozen en guvenli yoldur.
+- Uretimde role-separated connection string'ler kullanilabilir: web, worker, public_api.
+- `apiKeyHash` alani halen legacy public API uyumlulugu icin bulunur; yeni model `ApiKey` tablosudur.
+- `jwtValidFrom` ve `sessionNonce` birlikte session invalidation mekanigini destekler.
+- Finansal kayitlar yalniz bakiye gostergesi degil, audit izi olarak da tutulur.

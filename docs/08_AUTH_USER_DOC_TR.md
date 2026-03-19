@@ -1,123 +1,130 @@
 # Auth ve Kullanici Yonetimi Dokumani
 
-Bu belge guncel auth akislarini ve kullanici yonetimi davranislarini aciklar.
+Bu belge auth stratejisini, 2FA modelini ve kullanici yonetimi davranislarini aciklar.
 
 ## 1. Auth Stratejisi
 
-- Provider listesi bos
-- Yani sosyal login yok
-- Giris modeli credentials-only
-- Session JWT uzerinden yurur
+- NextAuth v5 beta kullanilir.
+- `providers: []`, yani sosyal login aktif degildir.
+- Giris modeli credentials-only'dir.
+- Session stratejisi JWT'dir.
+- Ozel refresh token endpoint'i yoktur.
 
 ## 2. Signup
 
 Endpoint:
 
-- `/api/auth/signup`
+- `POST /api/auth/signup`
 
-Kurallar:
+Temel davranis:
 
-- JSON body bekler
-- email validasyonu vardir
-- sifre en az 10 karakter olmali
-- kucuk harf, buyuk harf, rakam ve sembol icermeli
-- IP / client bazli rate limit vardir
-
-Varsayilan create davranisi:
-
-- `subscriptionTier = FREE`
-- varsayilan kredi: `PLANS.FREE`
-- email verification gerekiyorsa `emailVerified = null`
-- email tabanli 2FA varsayilan olarak acik create edilebilir
+- email normalize edilir
+- sifre politikasi uygulanir
+- duplicate durumlari bilgi sizdirmayacak sekilde ele alinabilir
+- varsayilan tier `FREE`
+- varsayilan kredi plan konfigune gore atanir
+- email verification aciksa kullanici dogrulama bekler
 
 ## 3. Login
 
-Credentials authorize akisi:
+Endpoint:
 
-- email normalize edilir
-- user bulunur
-- email verification gerekiyorsa kontrol edilir
-- sifre dogrulanir
-- 2FA gerekiyorsa OTP beklenir
-- basariliysa JWT session olusur
+- `POST /api/auth/login`
 
-## 4. 2FA Katmanlari
+Akis:
 
-Desteklenen modlar:
+1. email normalize edilir
+2. kullanici bulunur
+3. email verification gerekiyorsa kontrol edilir
+4. password verify edilir
+5. 2FA gerekiyorsa direkt oturum verilmez
+6. OTP dogrulaninca session olusur
+
+## 4. 2FA Modeli
+
+Desteklenen yontemler:
 
 - email OTP
 - TOTP
+- recovery code
 
-Kullanici bazli alanlar:
+Kullanici alanlari:
 
 - `twoFactorEnabled`
 - `twoFactorEmailEnabled`
 - `twoFactorTotpEnabled`
 - `totpSecretEnc`
 
-Production env:
+Account API endpoint'leri:
 
-- `REQUIRE_EMAIL_VERIFICATION=true`
-- `REQUIRE_2FA=true`
+- `/api/account/2fa/email`
+- `/api/account/2fa/totp/setup`
+- `/api/account/2fa/totp/verify`
+- `/api/account/2fa/totp/disable`
+- `/api/account/2fa/recovery-codes`
 
-Not: Seed veya admin scriptleri ile belli hesaplarda 2FA manuel olarak kapatilabilir.
+## 5. Email ve Sifre Akislari
 
-## 5. Rol Modeli
+- `POST /api/auth/forgot`
+- `POST /api/auth/reset`
+- `POST /api/auth/verify`
+- `POST /api/account/email/change`
+- `POST /api/account/email/verify`
 
-Rol enum'u:
+Token tablolari:
+
+- `PasswordResetToken`
+- `EmailVerificationToken`
+- `EmailChangeToken`
+- `TwoFactorToken`
+
+## 6. Session ve Invalidasyon
+
+Session tarafinda iki kritik koruma vardir:
+
+- `jwtValidFrom`
+- `sessionNonce`
+
+Bu alanlar sayesinde:
+
+- tum oturumlar topluca dusurulebilir
+- impersonation/session rotation daha guvenli hale gelir
+
+## 7. Rol ve Yetki Modeli
+
+Enum:
 
 - `USER`
 - `SUPER_ADMIN`
 
-Super Admin capability yardimci mantigi:
+Admin capability mantigi:
 
 - `src/lib/admin/access.ts`
 - `src/lib/auth/admin-guard.ts`
 
-Bu katman super admin route'larinda capability tabanli yetki kontrolu yapar.
+Super admin kullanicilarinda 2FA devre disiysa oturum engellenir.
 
-## 6. Kullanici Durumu
+## 8. Kullanici Yonetimi Alanlari
 
-`User` modeli icinde:
+Dashboard/account API ile:
 
-- `banned`
-- `bannedAt`
-- `bannedBy`
-- `bannedReason`
-- `jwtValidFrom`
+- profil guncelleme
+- sifre degistirme
+- email degistirme
+- account silme
 
-`jwtValidFrom` sifre reset veya ban gibi durumlarda aktif tokenlari invalid etmek icin kullanilir.
+Admin API ile:
 
-## 7. Email Akislari
-
-Mailer:
-
-- `src/lib/auth/email.ts`
-
-Aktif mailler:
-
-- password reset
-- verification
-- login OTP
-- email change
-- login alert
-- admin alert
-
-SMTP su an Gmail servis modeli ile calisacak sekilde yazilmistir.
-
-## 8. Team Hesaplari
-
-Takim hesaplarini olusturmak icin repo icinde script vardir:
-
-- `scripts/seed-team-accounts.ts`
-
-Bu script:
-
-- 8 hesabi upsert eder
-- tum hesaplari `USER` olarak tutar
-- tum hesaplarda 2FA'yi kapatir
+- tier degistirme
+- credit ayarlama
+- rol degistirme
+- ban/unban
+- API key yonetimi
+- impersonation
+- sync islemleri
 
 ## 9. Dikkat Edilmesi Gerekenler
 
-- Google OAuth bu dokumanin disindadir; kapatilmis durumdadir.
-- Canli ortamda auth bozulursa once env, sonra DB schema, sonra NextAuth config kontrol edilmelidir.
+- `trustHost: true` aktif olsa da uygulama Nginx arkasinda ve kontrollu origin ile kosulmalidir.
+- `REQUIRE_EMAIL_VERIFICATION` ve `REQUIRE_2FA` production'da acik tutulmasi tavsiye edilen alanlardir.
+- SMTP ayarlari eksikse email OTP ve verification akislarinin tamamlanmasi beklenmez.

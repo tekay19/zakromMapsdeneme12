@@ -1,66 +1,71 @@
 # Production Go-Live
 
-Bu dokuman, bu repo icin ilk production kurulum ve sonraki release cutover akisini tek yerde toplar.
+Bu belge ilk production kurulum ve sonraki release cutover adimlarini guncel haliyle toplar.
 
-## 1. Local hazirlik
+## 1. Local Hazirlik
 
-Asagidaki komut private production env dosyalarini uretir:
+Gerekli env taslaklarini olustur:
 
 ```bash
 npm run prepare:production-env
 ```
 
-Uretilen dosyalar:
+Beklenen ciktilar:
 
 - `deploy/env/.env.production.ready`
 - `deploy/vps/.env.go-live`
 
-Bu iki dosya repo'ya commit edilmez.
+Bu dosyalar repo'ya commit edilmemelidir.
 
-## 2. Mutlaka kontrol et
+## 2. Go-Live Oncesi Kontrol
 
-`deploy/env/.env.production.ready` icinde sunlari dogrula:
+Ozellikle sunlari dogrula:
 
-- `SECURITY_ANTIBOT_PROXYCHECK_KEY`
-- `SECURITY_ANTIBOT_ALLOWLIST_IPS`
 - `NEXTAUTH_URL`
 - `APP_URL`
+- `AUTH_SECRET`
+- `TOTP_ENC_KEY`
+- `DATABASE_URL*`
+- `REDIS_URL`
 - `GOOGLE_PLACES_API_KEY`
 - `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
+- `PYTHON_SERVICE_URL`
 - `SMTP_USER`
 - `SMTP_PASS`
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
 
-CDN yoksa:
+Anti-bot icin CDN kullanmiyorsan:
 
 ```bash
 SECURITY_ANTIBOT_TRUST_CDN_HEADERS=false
 SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR=false
 ```
 
-## 3. Release arsivi olustur
+## 3. Release Arsivi
 
-Windows PowerShell:
+Ornek:
 
-```powershell
-tar -czf zakrom-release.tar.gz `
-  --exclude=.git `
-  --exclude=node_modules `
-  --exclude=.next `
-  --exclude=.runtime `
-  --exclude=python-service/.venv `
+```bash
+tar -czf zakrom-release.tar.gz \
+  --exclude=.git \
+  --exclude=node_modules \
+  --exclude=.next \
+  --exclude=.runtime \
+  --exclude=python-service/.venv \
   .
 ```
 
-## 4. Kurulum scriptlerini sunucuya kopyala
+## 4. Sunucuya Dosya Kopyalama
 
-PowerShell:
+Sunucuya tipik olarak su dosyalar gider:
 
-```powershell
-scp .\deploy\vps\bootstrap-ubuntu.sh root@89.167.7.159:/root/bootstrap-ubuntu.sh
-scp .\deploy\vps\cutover-ubuntu.sh root@89.167.7.159:/root/cutover-ubuntu.sh
-```
+- `zakrom-release.tar.gz`
+- `bootstrap-ubuntu.sh`
+- `cutover-ubuntu.sh`
+- hazir `production.env`
 
-## 5. Ilk kurulum
+## 5. Ilk Kurulum
 
 Sunucuda:
 
@@ -69,69 +74,52 @@ chmod +x /root/bootstrap-ubuntu.sh /root/cutover-ubuntu.sh
 bash /root/bootstrap-ubuntu.sh
 ```
 
-Bu adim bir kez calisir.
+Bu adim makine hazirligi icin bir kez calisir.
 
-## 6. Release ve env dosyasini sunucuya kopyala
-
-PowerShell:
-
-```powershell
-scp .\zakrom-release.tar.gz root@89.167.7.159:/tmp/zakrom-release.tar.gz
-scp .\deploy\env\.env.production.ready root@89.167.7.159:/etc/zakrom/production.env
-```
-
-## 7. Cutover
-
-Sunucuda once `deploy/vps/.env.go-live` icindeki `DB_PASSWORD` degerini kontrol et. Ardindan:
+## 6. Release Cutover
 
 ```bash
-export DB_PASSWORD='PASTE_DB_PASSWORD_FROM_DEPLOY_VPS_DOTENV_GO_LIVE'
-export ENV_FILE='/etc/zakrom/production.env'
-export REPO_ARCHIVE='/tmp/zakrom-release.tar.gz'
 bash /root/cutover-ubuntu.sh
 ```
 
-## 8. Canli dogrulama
+Beklenen sonuc:
 
-Sunucuda:
+- release `/opt/zakrom` altina acilir
+- env baglanir
+- Prisma migrate deploy calisir
+- Next.js build alinir
+- Python venv kurulur
+- PM2 prosesleri ve Nginx aktif olur
+
+## 7. Canli Sonrasi Kontrol Listesi
 
 ```bash
 pm2 status
-pm2 logs zakrom-web --lines 100
-pm2 logs zakrom-python --lines 100
-curl --fail http://127.0.0.1:3001/
-curl --fail http://127.0.0.1:8000/
-nginx -t
-systemctl status nginx --no-pager
+curl -I http://127.0.0.1:3001
+curl http://127.0.0.1:8000
+sudo nginx -t
+redis-cli ping
 ```
 
-Disaridan:
+Uygulama tarafinda:
 
-```bash
-curl -I http://89.167.7.159/
-curl -I http://89.167.7.159/auth/signin
-```
+- landing aciliyor mu
+- signup/login akisi calisiyor mu
+- dashboard search sonuc donuyor mu
+- worker heartbeat var mi
+- Stripe webhook test event'i isleniyor mu
 
-## 9. Anti-bot smoke check
+## 8. Geri Donus ve Sorun Aninda Bakilacak Yerler
 
-Beklenen durum:
+- PM2 loglari
+- Nginx error/access loglari
+- `StripeWebhookEvent` kayitlari
+- admin queues/health ekranlari
+- Redis job key'leri
 
-- Normal tarayici istegi cevap vermeli.
-- Proxy/VPN olarak isaretlenen IP `403` almali.
-- `SECURITY_ANTIBOT_PROXYCHECK_KEY` bos birakilirsa koruma fail-open calisir; bu production icin tavsiye edilmez.
+## 9. Go-Live Notlari
 
-## 10. Sonraki release'ler
-
-Ilk kurulumdan sonra tipik akıs:
-
-```bash
-npm run prepare:production-env
-tar -czf zakrom-release.tar.gz --exclude=.git --exclude=node_modules --exclude=.next --exclude=.runtime --exclude=python-service/.venv .
-scp ./zakrom-release.tar.gz root@89.167.7.159:/tmp/zakrom-release.tar.gz
-scp ./deploy/env/.env.production.ready root@89.167.7.159:/etc/zakrom/production.env
-ssh root@89.167.7.159
-export DB_PASSWORD='PASTE_DB_PASSWORD_FROM_DEPLOY_VPS_DOTENV_GO_LIVE'
-export ENV_FILE='/etc/zakrom/production.env'
-export REPO_ARCHIVE='/tmp/zakrom-release.tar.gz'
-bash /root/cutover-ubuntu.sh
-```
+- Python scraper servisini public internete acma.
+- Redis ve Postgres localhost bind kalmali.
+- Production'da `NEXT_PUBLIC_ENABLE_STRIPE_MOCK=false` tutulmasi tavsiye edilir.
+- Worker prosesi ayaga kalkmadan export/unlock akislari saglikli calismaz.

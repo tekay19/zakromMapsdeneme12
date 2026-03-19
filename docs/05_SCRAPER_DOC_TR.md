@@ -1,114 +1,89 @@
 # Scraper Dokumani
 
-Bu belge aktif scraper yapisini anlatir. Guncel sistemde Node katmani yalnizca bridge gorevi gorur; asil extraction mantigi Python servisindedir.
+Bu belge aktif scraper yapisini ve Node -> Python entegrasyonunu anlatir.
 
-## 1. Aktif Provider
+## 1. Aktif Provider Yapisi
 
-- factory: `src/lib/scraper/provider-factory.ts`
-- aktif provider: `PythonScraperProvider`
-- tek aktif servis: `PYTHON_SERVICE_URL`
+- provider factory: `src/lib/scraper/provider-factory.ts`
+- aktif provider: Python scraper provider
+- bridge dosyasi: `src/lib/scraper/providers/python-scraper.ts`
 
-Legacy crawl provider kullanilmamaktadir.
+Node katmani dogrudan buyuk extraction mantigi tasimaz; asil extraction Python servisindedir.
 
-## 2. Node -> Python Bridge
-
-Dosya:
-
-- `src/lib/scraper/providers/python-scraper.ts`
-
-Ana sorumluluklar:
+## 2. Node -> Python Bridge Sorumluluklari
 
 - URL normalize etme
-- SSRF guard uygulama
-- timeout yonetimi
-- Python endpoint cagirma
-- response sanitize etme
-- failure code normalize etme
+- SSRF guard ve host kontrolleri
+- timeout ve hata normalize etme
+- Python response sanitize etme
+- provider bazli diagnostics toplama
 
-Ana endpoint:
+## 3. Python Servis Endpoint'leri
+
+Ana endpoint'ler:
 
 - `POST /extract`
-
-Ek endpoint'ler:
-
 - `POST /scan`
 - `POST /place-details`
 - `POST /fallback-search`
 - `GET /` health
 
-## 3. Python Extraction Akisi
+## 4. Python Extraction Akisi
 
-Dosya:
+`python-service/main.py` icinde yuksek seviyede:
 
-- `python-service/main.py`
+1. HTTP session pool hazirlanir.
+2. Proxy ve resolver modu belirlenir.
+3. Hedef URL fetch edilir.
+4. HTML parse edilir.
+5. Email/sosyal adaylari farkli kaynaklardan toplanir.
+6. Gerekirse ek sayfa veya stage-2 mantigi calisir.
+7. Sonuc evidence/diagnostics ile birlikte doner.
 
-Yuksek seviyede akis:
+## 5. Desteklenen Kaynak Tipleri
 
-1. URL normalize edilir.
-2. HTTP session pool kullanilir.
-3. Ana sayfa fetch edilir.
-4. Gerekli follow-up sayfalar secilir.
-5. E-posta adaylari birden fazla kaynaktan toplanir.
-6. Evidence ve diagnostics bilgileri donulur.
-7. Node katmani sonucu `Place` kaydina yazar.
-
-## 4. E-posta Kaynaklari
-
-Aktif extraction kaynaklari:
+Ornek email kaynaklari:
 
 - `mailto`
 - `json_ld`
 - visible text regex
-- obfuscated text
-- Cloudflare `data-cfemail`
-- script concat
-- attribute tabanli email alanlari
+- obfuscated text cozumleme
+- Cloudflare `cfemail`
+- inline script tarama
+- form/action veya attribute tabanli ipuclari
 
-## 5. Performans Kararlari
+Ek zenginlestirme:
 
-Guncel hiz / performans iyilestirmeleri:
+- telefon
+- sosyal profil linkleri
+- place detail fallback
+- fallback search ile dolayli temas bulma
 
-- `aiohttp` connection pool
-- DNS cache TTL
-- early exit mantigi
-- follow-up sayfa onceliklendirmesi
-- asset / non-html URL filtreleme
-- gorunen metin filtreleme
-- gereksiz crawl akislarinin kaldirilmasi
+## 6. Proxy ve Ag Davranisi
 
-Konfigurasyon ornekleri:
+Desteklenen modlar:
 
-- `EXTRACT_HTTP_POOL_LIMIT`
-- `EXTRACT_HTTP_POOL_PER_HOST`
-- `EXTRACT_HTTP_DNS_CACHE_TTL_SEC`
-- `EXTRACT_EARLY_EXIT_CONFIDENCE`
-- `EXTRACT_TARGET_EMAIL_COUNT`
+- `OUTBOUND_PROXY_URL`
+- `PROXY_LIST`
+- Playwright icin ayri proxy config
+- threaded resolver / default resolver secimi
+- IPv4 zorlamasi
 
-## 6. Hata Siniflari
+Bu ayarlar hem Python extraction hem de bazi rendering fallback adimlarini etkiler.
 
-Node katmaninda normalize edilen bazi failure code'lar:
+## 7. OCR ve Stage-2
 
-- `INVALID_URL`
-- `DNS_ERROR`
-- `NETWORK_TIMEOUT`
-- `ROBOTS_DENIED`
-- `HTTP_4XX`
-- `HTTP_5XX`
-- `SERVICE_UNAVAILABLE`
-- `SSRF_BLOCKED`
-- `UNKNOWN`
+Opsiyonel kabiliyetler:
 
-Bu kodlar UI ve refund mantiginda kullanilir.
+- `CRAWL_STAGE2_ENABLED`
+- `CRAWL_OCR_ENABLED`
+- `TESSERACT_CMD`
 
-## 7. Guvenlik
+Bu katmanlar ozellikle ilk HTML fetch'te acik sinyal bulunamazsa devreye girebilir.
 
-- SSRF guard aktif tutulmasi tavsiye edilir.
-- Python servis public'e acilmamalidir.
-- `PYTHON_SERVICE_URL` localhost kalmalidir.
-- Proxy list destegi vardir ama varsayilan zorunlu degildir.
+## 8. Performans ve Guvenlik Notlari
 
-## 8. Bilinen Sinirlar
-
-- Cok agir JS-rendered sitelerde coverage sinirli olabilir.
-- Extraction kalitesi website yapisina baglidir.
-- Browser fallback ana enrichment yolu degildir.
+- `aiohttp` pool ve DNS cache kullanilir.
+- Early exit mantigi ile yeterli confidence olusunca tarama erken bitebilir.
+- HTML boyutu ve inline script tarama limitleri env ile kontrol edilir.
+- Python servisinin public internete acilmasi tavsiye edilmez; localhost arkasinda calismalidir.
