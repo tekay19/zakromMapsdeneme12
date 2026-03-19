@@ -16,7 +16,7 @@ import {
 
 import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
 import { formatUserRoleLabel, hasAdminCapability } from "@/lib/admin/access";
-import { adminMutationFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
+import { AdminReadError, adminMutationFetch, adminReadFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
 import { type AdminStepUpPayload } from "@/lib/admin/mutation-security";
 
 type HealthStatus = {
@@ -97,11 +97,10 @@ export function InfrastructureClient({
   const fetchHealth = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const res = await fetch("/api/admin/health", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        setHealth(data);
-      }
+      const data = await adminReadFetch<HealthStatus>("/api/admin/health", {
+        fallbackMessage: "Saglik verisi yuklenemedi.",
+      });
+      setHealth(data);
     } catch {
       // Ignore client polling failures.
     } finally {
@@ -116,23 +115,14 @@ export function InfrastructureClient({
     }
 
     try {
-      const res = await fetch("/api/admin/backups", { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        setBackups([]);
-        setBackupMessage({
-          type: "error",
-          text: data.error || "Backup listesi yuklenemedi.",
-        });
-        return;
-      }
-
-      setBackups(Array.isArray(data.backups) ? data.backups : []);
-    } catch {
+      const data = await adminReadFetch<{ backups?: BackupItem[] }>("/api/admin/backups", {
+        fallbackMessage: "Backup listesi yuklenemedi.",
+      });
+      setBackups(Array.isArray(data?.backups) ? data.backups : []);
+    } catch (error) {
       setBackupMessage({
         type: "error",
-        text: "Backup listesi getirilemedi.",
+        text: error instanceof AdminReadError ? error.message : "Backup listesi getirilemedi.",
       });
     }
   }, [backupConfig.enabled, canManageBackups]);

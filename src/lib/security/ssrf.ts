@@ -11,6 +11,16 @@ const BLOCKED_EXACT_HOSTS = new Set([
 
 const BLOCKED_HOST_SUFFIXES = [".local", ".internal"];
 
+function isMockLoopbackBypassEnabled() {
+  const raw = String(process.env.GOOGLE_PLACES_MOCK || "").trim().toLowerCase();
+  return raw === "1" || raw === "true";
+}
+
+function isLoopbackHost(host: string) {
+  const lower = host.toLowerCase();
+  return lower === "localhost" || lower === "127.0.0.1" || lower === "::1";
+}
+
 function isLocalHostname(host: string) {
   const lower = host.toLowerCase();
   if (BLOCKED_EXACT_HOSTS.has(lower)) return true;
@@ -75,6 +85,9 @@ export async function assertScrapeUrlSafe(urlValue: string) {
   const host = parsed.hostname.toLowerCase();
   if (!host) {
     throw buildBlocked("missing hostname");
+  }
+  if (isMockLoopbackBypassEnabled() && isLoopbackHost(host)) {
+    return;
   }
   if (isLocalHostname(host)) {
     throw buildBlocked(`blocked hostname (${host})`);

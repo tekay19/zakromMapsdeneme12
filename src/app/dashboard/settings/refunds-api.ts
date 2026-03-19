@@ -1,3 +1,8 @@
+import {
+  readClientErrorMessage,
+  type ClientErrorLikeResponse,
+} from "@/lib/api/client-errors";
+
 export type RefundPayment = {
   id: string;
   kind: string;
@@ -40,8 +45,8 @@ async function readJson(response: Response) {
   }
 }
 
-function getErrorMessage(payload: any, fallback: string) {
-  return payload?.error || payload?.message || fallback;
+function getErrorMessage(payload: ClientErrorLikeResponse | null, fallback: string) {
+  return readClientErrorMessage(payload, fallback);
 }
 
 export async function fetchRefundDashboard() {

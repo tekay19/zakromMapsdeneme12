@@ -22,7 +22,6 @@ import {
 import { cn } from "@/lib/utils";
 import {
   dashboardEnrichedRequest,
-  dashboardSearchHistoryRequest,
   dashboardSearchHistoryResultsRequest,
   dashboardSearchRequest,
   dashboardStartExportRequest,
@@ -139,7 +138,7 @@ const AnalyticsMap = dynamic(
 );
 
 export default function LeadsPage() {
-  const { getLeads, invalidate } = useDashboardData();
+  const { getLeads, getSearchHistory, invalidate } = useDashboardData();
   const initialUnlockSession = useMemo(
     () => resolveInitialUnlockJobState(),
     [],
@@ -224,7 +223,7 @@ export default function LeadsPage() {
   useEffect(() => {
     let cancelled = false;
     setHistoryLoading(true);
-    dashboardSearchHistoryRequest({ limit: 30, offset: 0 })
+    getSearchHistory({ limit: 30, offset: 0 })
       .then((page) => {
         if (cancelled) return;
         setHistory(page.items as any);
@@ -240,7 +239,7 @@ export default function LeadsPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [getSearchHistory]);
 
   const placeIds = useMemo(
     () => historyResults.map((l) => l.place_id).filter(Boolean),
@@ -755,7 +754,7 @@ export default function LeadsPage() {
     if (historyLoadingMore || !historyHasMore) return;
     setHistoryLoadingMore(true);
     try {
-      const page = await dashboardSearchHistoryRequest({
+      const page = await getSearchHistory({
         limit: 30,
         offset: historyOffset,
       });
@@ -766,7 +765,7 @@ export default function LeadsPage() {
     } finally {
       setHistoryLoadingMore(false);
     }
-  }, [historyHasMore, historyLoadingMore, historyOffset]);
+  }, [getSearchHistory, historyHasMore, historyLoadingMore, historyOffset]);
 
   const handleUnlock = async (placeId: string) => {
     if (unlockJobId) {

@@ -6,12 +6,14 @@ import {
     dashboardAnalyticsSummaryRequest,
     dashboardCreditSummaryRequest,
     dashboardLeadsRequest,
+    dashboardSearchHistoryRequest,
     dashboardReportDetailRequest,
     dashboardReportsHistoryRequest,
 } from "@/app/dashboard/dashboard-api";
 import type {
     DashboardAnalyticsSummary as DashboardAnalyticsSummaryType,
     DashboardCreditSummary as DashboardCreditSummaryType,
+    DashboardSearchHistoryPage as DashboardSearchHistoryPageType,
     DashboardSearchReportDetail as DashboardSearchReportDetailType,
     DashboardSearchReportHistoryResult as DashboardSearchReportHistoryResultType,
 } from "@/lib/dashboard/types";
@@ -21,18 +23,21 @@ type FetchOptions = { force?: boolean };
 type DashboardCacheKey =
     | "creditSummary"
     | "leads"
+    | "searchHistory"
     | "analyticsSummary"
     | "searchReportHistory"
     | "searchReportDetail";
 
 type CreditSummary = DashboardCreditSummaryType;
 type Leads = PlaceResult[];
+type SearchHistory = DashboardSearchHistoryPageType;
 type AnalyticsSummary = DashboardAnalyticsSummaryType;
 type SearchReportHistory = DashboardSearchReportHistoryResultType;
 type SearchReportDetail = DashboardSearchReportDetailType;
 
 export type DashboardCreditSummary = CreditSummary;
 export type DashboardLeads = Leads;
+export type DashboardSearchHistory = SearchHistory;
 export type DashboardAnalyticsSummary = AnalyticsSummary;
 export type DashboardSearchReportHistory = SearchReportHistory;
 export type DashboardSearchReportDetail = SearchReportDetail;
@@ -40,6 +45,7 @@ export type DashboardSearchReportDetail = SearchReportDetail;
 type DashboardDataContextValue = {
     getCreditSummary: (options?: FetchOptions) => Promise<CreditSummary>;
     getLeads: (options?: FetchOptions & { limit?: number }) => Promise<Leads>;
+    getSearchHistory: (options?: FetchOptions & { limit?: number; offset?: number }) => Promise<SearchHistory>;
     getAnalyticsSummary: (options?: FetchOptions) => Promise<AnalyticsSummary>;
     getSearchReportHistory: (options?: FetchOptions & { limit?: number; offset?: number; query?: string }) => Promise<SearchReportHistory>;
     getSearchReportDetail: (reportId: string, options?: FetchOptions) => Promise<SearchReportDetail>;
@@ -59,6 +65,7 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
     );
     const cacheRef = useRef(new DashboardDataCache(ttlMs));
     const leadCacheKeysRef = useRef<Set<string>>(new Set());
+    const searchHistoryKeysRef = useRef<Set<string>>(new Set());
     const reportHistoryKeysRef = useRef<Set<string>>(new Set());
     const reportDetailKeysRef = useRef<Set<string>>(new Set());
 
@@ -81,6 +88,21 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
         });
         return resolved.data;
     }, []);
+
+    const getSearchHistoryCached = useCallback(
+        async (options?: FetchOptions & { limit?: number; offset?: number }) => {
+            const limit = Math.min(Math.max(1, options?.limit ?? 30), 50);
+            const offset = Math.max(0, options?.offset ?? 0);
+            const key = `searchHistory:${limit}:${offset}`;
+            searchHistoryKeysRef.current.add(key);
+            return cacheRef.current.get(
+                key,
+                () => dashboardSearchHistoryRequest({ limit, offset }),
+                { force: options?.force }
+            );
+        },
+        []
+    );
 
     const getAnalyticsSummaryCached = useCallback(async (options?: FetchOptions) => {
         return cacheRef.current.get("analyticsSummary", () => dashboardAnalyticsSummaryRequest(), {
@@ -125,6 +147,7 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
         if (!keys?.length) {
             cacheRef.current.invalidate();
             leadCacheKeysRef.current.clear();
+            searchHistoryKeysRef.current.clear();
             reportHistoryKeysRef.current.clear();
             reportDetailKeysRef.current.clear();
             return;
@@ -132,6 +155,7 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
 
         const resolvedKeys = new Set<string>();
         let invalidatedLeads = false;
+        let invalidatedSearchHistory = false;
         let invalidatedReportHistory = false;
         let invalidatedReportDetail = false;
         for (const key of keys) {
@@ -139,6 +163,13 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
                 invalidatedLeads = true;
                 for (const leadKey of leadCacheKeysRef.current) {
                     resolvedKeys.add(leadKey);
+                }
+                continue;
+            }
+            if (key === "searchHistory") {
+                invalidatedSearchHistory = true;
+                for (const searchHistoryKey of searchHistoryKeysRef.current) {
+                    resolvedKeys.add(searchHistoryKey);
                 }
                 continue;
             }
@@ -162,6 +193,9 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
         if (invalidatedLeads) {
             leadCacheKeysRef.current.clear();
         }
+        if (invalidatedSearchHistory) {
+            searchHistoryKeysRef.current.clear();
+        }
         if (invalidatedReportHistory) {
             reportHistoryKeysRef.current.clear();
         }
@@ -173,6 +207,7 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
     const value = useMemo<DashboardDataContextValue>(() => ({
         getCreditSummary: getCreditSummaryCached,
         getLeads: getLeadsCached,
+        getSearchHistory: getSearchHistoryCached,
         getAnalyticsSummary: getAnalyticsSummaryCached,
         getSearchReportHistory: getSearchReportHistoryCached,
         getSearchReportDetail: getSearchReportDetailCached,
@@ -181,6 +216,7 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
         getAnalyticsSummaryCached,
         getCreditSummaryCached,
         getLeadsCached,
+        getSearchHistoryCached,
         getSearchReportDetailCached,
         getSearchReportHistoryCached,
         invalidate,

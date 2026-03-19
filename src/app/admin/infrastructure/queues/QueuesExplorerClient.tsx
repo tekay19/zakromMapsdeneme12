@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from "react";
 import { RefreshCw, Activity, Layers } from "lucide-react";
+import { adminReadFetch } from "@/lib/admin/client-fetch";
 
 type QueueMetric = {
     name: string;
@@ -20,11 +21,10 @@ export function QueuesExplorerClient({ adminRole: _adminRole }: { adminRole: str
     const fetchQueues = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await fetch("/api/admin/queues");
-            if (res.ok) {
-                const data = await res.json();
-                setQueues(data.queues || []);
-            }
+            const data = await adminReadFetch<{ queues?: QueueMetric[] }>("/api/admin/queues", {
+                fallbackMessage: "Kuyruk verisi yuklenemedi.",
+            });
+            setQueues(Array.isArray(data?.queues) ? data.queues : []);
         } catch {
             // fail silently
         }

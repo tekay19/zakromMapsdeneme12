@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Search, Trash2 } from "lucide-react";
 
 import { hasAdminCapability } from "@/lib/admin/access";
-import { adminMutationFetch } from "@/lib/admin/client-fetch";
+import { AdminReadError, adminMutationFetch, adminReadFetch } from "@/lib/admin/client-fetch";
 
 type RedisKey = {
   key: string;
@@ -21,12 +21,14 @@ export function CacheExplorerClient({ adminRole }: { adminRole: string }) {
   const [loading, setLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const isWriteAllowed = hasAdminCapability(adminRole, "manage_cache");
 
   const fetchKeys = useCallback(
     async (nextOptions?: { append?: boolean; cursor?: string | null }) => {
       setLoading(true);
+      setError(null);
       try {
         const params = new URLSearchParams();
         params.set("mode", mode);
@@ -36,14 +38,16 @@ export function CacheExplorerClient({ adminRole }: { adminRole: string }) {
         if (nextOptions?.cursor) {
           params.set("cursor", nextOptions.cursor);
         }
-        const response = await fetch(`/api/admin/cache?${params.toString()}`, { cache: "no-store" });
-        if (response.ok) {
-          const data = await response.json();
-          setKeys((current) => (nextOptions?.append ? [...current, ...(data.keys || [])] : data.keys || []));
-          setNextCursor(data.nextCursor || null);
-        }
-      } catch {
-        // ignore
+        const data = await adminReadFetch<{ keys?: RedisKey[]; nextCursor?: string | null }>(
+          `/api/admin/cache?${params.toString()}`,
+          { fallbackMessage: "Cache listesi yuklenemedi." }
+        );
+        setKeys((current) =>
+          nextOptions?.append ? [...current, ...((data?.keys || []) as RedisKey[])] : ((data?.keys || []) as RedisKey[])
+        );
+        setNextCursor(data?.nextCursor || null);
+      } catch (fetchError) {
+        setError(fetchError instanceof AdminReadError ? fetchError.message : "Cache listesi yuklenemedi.");
       } finally {
         setLoading(false);
       }
@@ -130,6 +134,11 @@ export function CacheExplorerClient({ adminRole }: { adminRole: string }) {
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-border/40 bg-white dark:border-border/10 dark:bg-white/5">
+        {error ? (
+          <div className="border-b border-border/20 px-4 py-3 text-sm text-red-400">
+            {error}
+          </div>
+        ) : null}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>

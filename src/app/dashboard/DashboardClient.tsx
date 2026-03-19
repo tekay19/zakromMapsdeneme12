@@ -946,12 +946,14 @@ export default function DashboardClient() {
           flags: { useMapScraper },
         });
         if (res.ok && res.mode === "job" && res.jobId) {
+          invalidate(["searchHistory", "searchReportHistory"]);
           setSearchJobContext({
             appendResults: false,
             source: DASHBOARD_SEARCH_SOURCE_DEFAULT,
           });
           setSearchJobId(res.jobId);
         } else if (res.ok && res.mode === "data") {
+          invalidate(["searchHistory", "searchReportHistory"]);
           setResults(res.data || []);
           setNextPageToken(res.nextPageToken);
           if (res.effectiveSource) {
@@ -985,6 +987,7 @@ export default function DashboardClient() {
             },
           });
           if (batchRes.ok && batchRes.mode === "job" && batchRes.jobId) {
+            invalidate(["searchHistory", "searchReportHistory"]);
             setSearchJobContext({
               appendResults: false,
               source: DASHBOARD_SEARCH_SOURCE_DEFAULT,

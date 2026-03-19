@@ -1,14 +1,19 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { ClientErrorLikeResponse } from "@/lib/api/client-errors";
 
-type SyncPayload = {
+type SyncSuccessPayload = {
+  ok: true;
+  version: string;
+  polledAt: string;
+};
+
+type SyncPayload = SyncSuccessPayload | (ClientErrorLikeResponse & {
   ok?: boolean;
   version?: string;
-  code?: string;
-  error?: string;
-  message?: string;
-};
+  polledAt?: string;
+});
 
 type SyncError = {
   status: number;

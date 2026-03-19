@@ -19,6 +19,7 @@ describe("ssrf helpers (unit)", () => {
     jest.resetModules();
     dnsLookupMock.mockReset();
     (global as any).fetch = jest.fn();
+    delete process.env.GOOGLE_PLACES_MOCK;
   });
 
   it("UT-SSRF-001 Public https URL assertScrapeUrlSafe tarafından kabul edilmeli", async () => {
@@ -71,6 +72,14 @@ describe("ssrf helpers (unit)", () => {
 
     const err = await assertScrapeUrlSafe("http://127.0.0.1:8000").catch((e) => e);
     expect(err.code).toBe("SSRF_BLOCKED");
+  });
+
+  it("UT-SSRF-007A Mock modda loopback scrape URL'ine izin verilmeli", async () => {
+    process.env.GOOGLE_PLACES_MOCK = "1";
+    const { assertScrapeUrlSafe } = await loadModule();
+
+    await expect(assertScrapeUrlSafe("http://127.0.0.1:8000")).resolves.toBeUndefined();
+    await expect(assertScrapeUrlSafe("http://localhost:3000")).resolves.toBeUndefined();
   });
 
   it("UT-SSRF-008 IPv6 loopback ::1 bloklanmalı", async () => {
@@ -202,4 +211,3 @@ describe("ssrf helpers (unit)", () => {
     expect(isSsrfBlockedError(new Error("x"))).toBe(false);
   });
 });
-
