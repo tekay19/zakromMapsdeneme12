@@ -10,12 +10,14 @@ import type {
   DashboardSearchReportDetail,
   DashboardSearchReportHistoryResult,
 } from "@/lib/dashboard/types";
+import {
+  readClientErrorCode,
+  readClientErrorMessage,
+  readClientErrorStatus,
+  type ClientErrorLikeResponse,
+} from "@/lib/api/client-errors";
 
-type ErrorLikeResponse = {
-  ok?: boolean;
-  error?: string;
-  code?: string;
-};
+type ErrorLikeResponse = ClientErrorLikeResponse;
 
 export class DashboardApiError extends Error {
   readonly code?: string;
@@ -40,9 +42,9 @@ async function parseJson(response: Response): Promise<any> {
 }
 
 function toApiError(response: Response, payload: ErrorLikeResponse | null, fallbackMessage: string) {
-  return new DashboardApiError(payload?.error || fallbackMessage, {
-    code: payload?.code,
-    status: response.status,
+  return new DashboardApiError(readClientErrorMessage(payload, fallbackMessage), {
+    code: readClientErrorCode(payload),
+    status: readClientErrorStatus(response, payload),
     payload,
   });
 }
@@ -52,7 +54,9 @@ async function requestEnvelope<T>(url: string, init: RequestInit, fallbackMessag
     cache: "no-store",
     ...init,
   });
-  const payload = (await parseJson(response)) as { ok?: boolean; data?: T; error?: string; code?: string } | null;
+  const payload = (await parseJson(response)) as
+    | ({ ok?: boolean; data?: T } & ErrorLikeResponse)
+    | null;
 
   if (!response.ok || payload?.ok === false) {
     throw toApiError(response, payload, fallbackMessage);

@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { ChevronLeft, ChevronRight, PlayCircle } from "lucide-react";
 
+import { AdminFlashMessage } from "@/components/admin/AdminFlashMessage";
 import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
 import { hasAdminCapability } from "@/lib/admin/access";
 import { adminMutationFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
+import { getAdminMutationError, isAdminStepUpErrorCode } from "@/lib/admin/client-step-up";
 import { type AdminStepUpPayload } from "@/lib/admin/mutation-security";
 
 type Webhook = {
@@ -26,9 +28,15 @@ type Props = {
   adminRole: string;
 };
 
+type FlashMessage = {
+  type: "success" | "error";
+  text: string;
+};
+
 export function WebhooksListClient({ webhooks, pagination, filters, adminRole }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
+  const [message, setMessage] = useState<FlashMessage | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
   const [stepUpReplayId, setStepUpReplayId] = useState<string | null>(null);
   const [stepUpBusy, setStepUpBusy] = useState(false);
@@ -55,6 +63,7 @@ export function WebhooksListClient({ webhooks, pagination, filters, adminRole }:
 
   const handleReplay = useCallback((id: string) => {
     if (!confirm("Bu webhook kaydini tekrar tetiklemek istediginize emin misiniz?")) return;
+    setMessage(null);
     setStepUpError(null);
     setStepUpReplayId(id);
   }, []);
@@ -65,34 +74,31 @@ export function WebhooksListClient({ webhooks, pagination, filters, adminRole }:
 
       setStepUpBusy(true);
       setReplayingId(stepUpReplayId);
+      setMessage(null);
 
       try {
         const res = await adminMutationFetch(`/api/admin/webhooks/${stepUpReplayId}/replay`, {
           method: "POST",
           json: withAdminStepUp(undefined, stepUp),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
 
         if (res.ok) {
-          alert("Webhook basariyla tekrar isleme alindi.");
+          setMessage({ type: "success", text: "Webhook basariyla tekrar isleme alindi." });
           setStepUpError(null);
           setStepUpReplayId(null);
           router.refresh();
         } else {
-          const nextError = data.error || "Hata olustu.";
-          if (
-            data.code === "STEP_UP_REQUIRED" ||
-            data.code === "STEP_UP_FAILED" ||
-            data.code === "STEP_UP_UNAVAILABLE"
-          ) {
+          const nextError = getAdminMutationError(data, "Webhook tekrar isleme alinamadi.");
+          if (isAdminStepUpErrorCode((data as { code?: unknown } | null)?.code)) {
             setStepUpError(nextError);
           } else {
-            alert(nextError);
+            setMessage({ type: "error", text: nextError });
             setStepUpReplayId(null);
           }
         }
       } catch {
-        alert("Baglanti hatasi.");
+        setMessage({ type: "error", text: "Baglanti hatasi." });
         setStepUpReplayId(null);
       } finally {
         setStepUpBusy(false);
@@ -112,6 +118,8 @@ export function WebhooksListClient({ webhooks, pagination, filters, adminRole }:
           </p>
         </div>
       </div>
+
+      <AdminFlashMessage message={message} />
 
       <div className="flex flex-wrap items-center gap-3">
         <input
@@ -243,6 +251,7 @@ export function WebhooksListClient({ webhooks, pagination, filters, adminRole }:
         title="Webhook Replay"
         description="Webhook replay kritik bir mutasyondur. Devam etmeden once sifreniz veya TOTP kodunuz ile yeniden dogrulama yapin."
         onCancel={() => {
+          setMessage(null);
           setStepUpError(null);
           setStepUpReplayId(null);
         }}

@@ -50,6 +50,7 @@ export async function GET() {
       polledAt: new Date().toISOString(),
     });
   } catch (error) {
+    console.error("[Admin Sync][users] unexpected error", error);
     return adminErrorResponse(error);
   }
 }

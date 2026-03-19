@@ -21,6 +21,7 @@ import {
   ADMIN_SUBSCRIPTION_TIERS,
   type AdminSubscriptionTier,
 } from "@/lib/admin/constants";
+import { AdminFlashMessage } from "@/components/admin/AdminFlashMessage";
 import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
 import { useRemoteVersionSync } from "@/hooks/use-remote-version-sync";
 import { formatUserRoleLabel, hasAdminCapability, isPrivilegedManagedRole } from "@/lib/admin/access";
@@ -297,17 +298,7 @@ export function UsersListClient({
         )}
       </div>
 
-      {message && (
-        <div
-          className={`rounded-2xl border px-4 py-3 text-sm font-semibold ${
-            message.type === "success"
-              ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
-              : "border-red-500/20 bg-red-500/10 text-red-300"
-          }`}
-        >
-          {message.text}
-        </div>
-      )}
+      <AdminFlashMessage message={message} />
 
       <div className="flex flex-wrap items-center gap-4 rounded-3xl border border-zinc-800/60 bg-zinc-900/30 p-4 shadow-sm backdrop-blur-xl">
         <form onSubmit={handleSearch} className="min-w-[280px] flex-1">

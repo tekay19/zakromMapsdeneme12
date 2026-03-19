@@ -393,17 +393,39 @@ async function waitForWorkerHeartbeat(redis: Redis, key: string, timeoutMs: numb
 }
 
 async function selectCountry(page: Page, countryCode: string) {
-  await page.waitForSelector('select[aria-label="Ülke"]', { timeout: 60000 });
-  const selected = await page.select('select[aria-label="Ülke"]', countryCode);
+  const selector = 'select[aria-label="Ulke"], select[aria-label="Ülke"]';
+  await page.waitForSelector(selector, { timeout: 120000 });
+  const selected = await page.select(selector, countryCode);
   invariant(selected.length > 0, `Country option not found: ${countryCode}`);
 }
 
 async function typeKeyword(page: Page, keyword: string) {
-  const selector = 'input[placeholder*="Spor Salonu"]';
-  await page.waitForSelector(selector, { timeout: 60000 });
+  const selectors = [
+    'input[placeholder*="Hangi sektoru"]',
+    'input[placeholder*="Hangi sektörü"]',
+    'input[placeholder*="Spor Salonu"]',
+  ];
+  const selector = await waitForAnySelector(page, selectors, 120000);
   await page.click(selector, { clickCount: 3 });
   await page.keyboard.press("Backspace");
   await page.type(selector, keyword, { delay: 8 });
+}
+
+async function waitForAnySelector(page: Page, selectors: string[], timeoutMs: number) {
+  const startedAt = Date.now();
+
+  while (Date.now() - startedAt <= timeoutMs) {
+    for (const selector of selectors) {
+      const handle = await page.$(selector);
+      if (handle) {
+        await handle.dispose();
+        return selector;
+      }
+    }
+    await sleep(250);
+  }
+
+  throw new Error(`Timeout waiting for selectors: ${selectors.join(", ")}`);
 }
 
 async function submitSearch(page: Page) {
@@ -762,7 +784,7 @@ async function runE2E(args: {
       });
     }
 
-    const hb = await waitForWorkerHeartbeat(redis, args.heartbeatKey, 45000);
+    const hb = await waitForWorkerHeartbeat(redis, args.heartbeatKey, 120000);
     invariant(Boolean(hb), "Worker heartbeat bulunamadı.");
 
     browser = await puppeteer.launch({
@@ -776,7 +798,12 @@ async function runE2E(args: {
     await page.type('input[type="email"]', args.user.email, { delay: 10 });
     await page.type('input[type="password"]', args.password, { delay: 10 });
     await page.click('button[type="submit"]');
-    await page.waitForFunction(() => location.pathname.startsWith("/dashboard"), { timeout: 60000 });
+    await page.waitForFunction(() => location.pathname.startsWith("/dashboard"), { timeout: 120000 });
+    await waitForAnySelector(
+      page,
+      ['select[aria-label="Ulke"]', 'select[aria-label="Ülke"]'],
+      120000,
+    );
 
     await page.screenshot({ path: path.join(args.artifactsDir, "01-login-dashboard.png"), fullPage: true });
 

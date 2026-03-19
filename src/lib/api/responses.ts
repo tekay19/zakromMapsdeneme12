@@ -21,6 +21,7 @@ type ErrorFromUnknownOptions = {
 export function jsonError(options: ErrorResponseOptions) {
   const body: Record<string, unknown> = {
     ok: false,
+    status: options.status,
     code: options.code,
     message: options.message,
     // Keep the legacy flat field for current clients.

@@ -53,6 +53,7 @@ import {
   resolveVisiblePhone,
 } from "@/app/dashboard/place-utils";
 import { useEnrichmentSSE } from "@/app/dashboard/use-enrichment-sse";
+import { useJobStatusPolling } from "@/app/dashboard/use-job-status-polling";
 import type { DashboardSearchHistoryItem } from "@/lib/dashboard/types";
 import { resolveFailureLabel } from "@/lib/ui/failure-labels";
 import { useNowTick } from "@/hooks/use-now-tick";
@@ -76,6 +77,11 @@ type UnlockNotice = {
   kind: "info" | "success" | "error";
   text: string;
   jobId?: string | null;
+  updatedAtMs: number;
+};
+type ActionNotice = {
+  kind: "info" | "success" | "error";
+  text: string;
   updatedAtMs: number;
 };
 const UNLOCK_POLL_BASE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -179,6 +185,7 @@ export default function LeadsPage() {
   const [unlockProgress, setUnlockProgress] =
     useState<UnlockJobProgress | null>(initialUnlockSession?.progress ?? null);
   const [unlockNotice, setUnlockNotice] = useState<UnlockNotice | null>(null);
+  const [actionNotice, setActionNotice] = useState<ActionNotice | null>(null);
   const [unlockStartedAt, setUnlockStartedAt] = useState<number | null>(
     initialUnlockSession?.startedAtMs ?? null,
   );
@@ -196,6 +203,12 @@ export default function LeadsPage() {
   );
   const restoreAppliedRef = useRef(false);
   const nowMs = useNowTick(Boolean(unlockJobId), UNLOCK_PROGRESS_TICK_MS);
+  const { status: polledExportStatus, error: polledExportError } =
+    useJobStatusPolling(exportJobId ? `/api/exports/${exportJobId}` : null);
+  const { status: polledVisualExportStatus, error: polledVisualExportError } =
+    useJobStatusPolling(
+      visualExportJobId ? `/api/visual-exports/${visualExportJobId}` : null,
+    );
 
   useEffect(() => {
     let cancelled = false;
@@ -435,50 +448,40 @@ export default function LeadsPage() {
   }, [unlockNotice]);
 
   useEffect(() => {
-    if (!exportJobId) return;
-    let stop = false;
-    const interval = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/exports/${exportJobId}`);
-        const data = await res.json();
-        if (stop) return;
-        setExportStatus(data.status);
-        if (data.status === "completed" || data.status === "failed") {
-          clearInterval(interval);
-        }
-      } catch {
-        // ignore
-      }
-    }, 1200);
-    return () => {
-      stop = true;
-      clearInterval(interval);
-    };
-  }, [exportJobId]);
+    if (!polledExportStatus) return;
+    setExportStatus(polledExportStatus);
+    if (polledExportStatus === "completed") {
+      setActionNotice({
+        kind: "success",
+        text: "Export hazir. Indirme baglantisi aktif.",
+        updatedAtMs: Date.now(),
+      });
+    } else if (polledExportStatus === "failed") {
+      setActionNotice({
+        kind: "error",
+        text: polledExportError || "Export tamamlanamadi.",
+        updatedAtMs: Date.now(),
+      });
+    }
+  }, [polledExportError, polledExportStatus]);
 
   useEffect(() => {
-    if (!visualExportJobId) return;
-    let stop = false;
-    const interval = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/visual-exports/${visualExportJobId}`, {
-          cache: "no-store",
-        });
-        const data = await res.json();
-        if (stop) return;
-        setVisualExportStatus(data.status);
-        if (data.status === "completed" || data.status === "failed") {
-          clearInterval(interval);
-        }
-      } catch {
-        // ignore
-      }
-    }, 1200);
-    return () => {
-      stop = true;
-      clearInterval(interval);
-    };
-  }, [visualExportJobId]);
+    if (!polledVisualExportStatus) return;
+    setVisualExportStatus(polledVisualExportStatus);
+    if (polledVisualExportStatus === "completed") {
+      setActionNotice({
+        kind: "success",
+        text: "Gorsel export hazir. Indirme baglantisi aktif.",
+        updatedAtMs: Date.now(),
+      });
+    } else if (polledVisualExportStatus === "failed") {
+      setActionNotice({
+        kind: "error",
+        text: polledVisualExportError || "Gorsel export tamamlanamadi.",
+        updatedAtMs: Date.now(),
+      });
+    }
+  }, [polledVisualExportError, polledVisualExportStatus]);
 
   useEffect(() => {
     if (!unlockJobId) return;
@@ -646,6 +649,7 @@ export default function LeadsPage() {
   ) => {
     if (targetPlaceIds.length === 0) return;
     setBusy(`export:${scope}:${format}`);
+    setActionNotice(null);
     setExportJobId(null);
     setExportStatus(null);
     setVisualExportJobId(null);
@@ -660,7 +664,11 @@ export default function LeadsPage() {
       setExportStatus("pending");
       invalidate(["creditSummary", "leads", "analyticsSummary"]);
     } catch (e: any) {
-      alert(e?.message || "Export başlatılamadı.");
+      setActionNotice({
+        kind: "error",
+        text: e?.message || "Export baslatilamadi.",
+        updatedAtMs: Date.now(),
+      });
     } finally {
       setBusy(null);
     }
@@ -673,6 +681,7 @@ export default function LeadsPage() {
   ) => {
     if (targetPlaceIds.length === 0) return;
     setBusy(`visual:${scope}:${format}`);
+    setActionNotice(null);
     setExportJobId(null);
     setExportStatus(null);
     setVisualExportJobId(null);
@@ -686,7 +695,11 @@ export default function LeadsPage() {
       setVisualExportStatus("pending");
       invalidate(["creditSummary", "leads", "analyticsSummary"]);
     } catch (e: any) {
-      alert(e?.message || "Gorsel export baslatilamadi.");
+      setActionNotice({
+        kind: "error",
+        text: e?.message || "Gorsel export baslatilamadi.",
+        updatedAtMs: Date.now(),
+      });
     } finally {
       setBusy(null);
     }
@@ -1019,6 +1032,39 @@ export default function LeadsPage() {
               </button>
             ) : null}
           </div>
+        </div>
+      ) : null}
+
+      {actionNotice ? (
+        <div
+          className={cn(
+            "rounded-xl px-4 py-3 text-xs flex items-center justify-between gap-3",
+            actionNotice.kind === "error" &&
+              "border border-red-500/20 bg-red-500/10 text-red-100",
+            actionNotice.kind === "success" &&
+              "border border-emerald-500/20 bg-emerald-500/10 text-emerald-100",
+            actionNotice.kind === "info" &&
+              "border border-blue-400/20 bg-blue-500/10 text-blue-100",
+          )}
+        >
+          <div className="flex items-center gap-2">
+            {actionNotice.kind === "error" ? (
+              <AlertTriangle className="w-4 h-4" />
+            ) : actionNotice.kind === "success" ? (
+              <CheckCircle2 className="w-4 h-4" />
+            ) : (
+              <Mail className="w-4 h-4" />
+            )}
+            <span>{actionNotice.text}</span>
+          </div>
+          <button
+            onClick={() => setActionNotice(null)}
+            className="h-7 w-7 rounded-lg border border-white/15 text-current/80 hover:bg-white/10 flex items-center justify-center"
+            aria-label="Kapat"
+            title="Kapat"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       ) : null}
 

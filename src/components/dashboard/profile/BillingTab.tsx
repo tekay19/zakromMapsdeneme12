@@ -20,6 +20,7 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
     const [loadingPortal, setLoadingPortal] = useState(false);
     const [activeTier, setActiveTier] = useState<string>(userProfile?.subscriptionTier || "FREE");
     const [transactions, setTransactions] = useState<any[]>([]);
+    const [billingNotice, setBillingNotice] = useState<{ type: "error" | "info"; text: string } | null>(null);
 
     useEffect(() => {
         dashboardCreditHistoryRequest().then(setTransactions).catch(() => setTransactions([]));
@@ -27,14 +28,18 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
 
     const handlePortalRedirect = async () => {
         setLoadingPortal(true);
+        setBillingNotice(null);
         try {
             const res = await dashboardPortalRequest();
             if (res?.url) {
                 window.location.href = res.url;
+                return;
             }
+
+            setBillingNotice({ type: "error", text: "Portal yonlendirme baglantisi alinamadi." });
         } catch (error) {
             console.error(error);
-            alert("Portal yönlendirme hatası.");
+            setBillingNotice({ type: "error", text: "Portal yonlendirme hatasi." });
         } finally {
             setLoadingPortal(false);
         }
@@ -42,11 +47,17 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
 
     const handleCheckout = async (tier: string) => {
         if (tier === userProfile?.subscriptionTier) return;
+        setBillingNotice(null);
         try {
             const { url } = await dashboardCheckoutRequest(tier as SubscriptionTier);
-            if (url) window.location.href = url;
+            if (url) {
+                window.location.href = url;
+                return;
+            }
+
+            setBillingNotice({ type: "error", text: "Odeme sayfasi baglantisi alinamadi." });
         } catch (err: any) {
-            alert("Ödeme sayfası hatası: " + err.message);
+            setBillingNotice({ type: "error", text: "Odeme sayfasi hatasi: " + err.message });
         }
     };
 
@@ -55,6 +66,18 @@ export default function BillingTab({ userProfile, history, onUpdate }: BillingTa
 
     return (
         <div className="space-y-8">
+            {billingNotice && (
+                <div
+                    className={cn(
+                        "rounded-2xl border px-5 py-4 text-sm font-medium",
+                        billingNotice.type === "error"
+                            ? "border-red-500/25 bg-red-500/10 text-red-100"
+                            : "border-blue-500/25 bg-blue-500/10 text-blue-100"
+                    )}
+                >
+                    {billingNotice.text}
+                </div>
+            )}
             {paymentsMockEnabled && (
                 <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 px-5 py-4 text-sm text-amber-100">
                     Test modu aktif. Bu ekrandaki plan ve kredi odaklı ödeme akışları gerçek tahsilat yapmaz.

@@ -4,9 +4,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { CheckCircle2, RotateCcw, Search, ShieldAlert, WalletCards, XCircle } from "lucide-react";
 
+import { AdminFlashMessage } from "@/components/admin/AdminFlashMessage";
 import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
 import { useRemoteVersionSync } from "@/hooks/use-remote-version-sync";
 import { adminMutationFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
+import { getAdminMutationError, isAdminStepUpErrorCode } from "@/lib/admin/client-step-up";
 import { hasAdminCapability } from "@/lib/admin/access";
 import { type AdminStepUpPayload } from "@/lib/admin/mutation-security";
 import { redirectForAdminSyncError } from "@/lib/panel-sync";
@@ -76,6 +78,11 @@ type PendingAction =
   | { type: "reject"; refundRequestId: string; note: string }
   | { type: "create"; refundRequestId?: string; paymentRecordId?: string; reason: string; amount: number; idempotencyKey: string };
 
+type FlashMessage = {
+  type: "success" | "error";
+  text: string;
+};
+
 function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat("tr-TR", {
     style: "currency",
@@ -117,6 +124,7 @@ export function RefundsAdminClient({
   const [, startTransition] = useTransition();
   const [search, setSearch] = useState(filters.search);
   const [status, setStatus] = useState(filters.status);
+  const [message, setMessage] = useState<FlashMessage | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [stepUpBusy, setStepUpBusy] = useState(false);
   const [stepUpError, setStepUpError] = useState<string | null>(null);
@@ -161,6 +169,7 @@ export function RefundsAdminClient({
 
   const startApprove = useCallback((refundRequest: RefundRequestRecord) => {
     const note = window.prompt("Onay notu (istege bagli):", refundRequest.adminDecisionNote || "") ?? "";
+    setMessage(null);
     setStepUpError(null);
     setPendingAction({
       type: "approve",
@@ -172,6 +181,7 @@ export function RefundsAdminClient({
   const startReject = useCallback((refundRequest: RefundRequestRecord) => {
     const note = window.prompt("Red nedeni:", refundRequest.adminDecisionNote || "");
     if (!note) return;
+    setMessage(null);
     setStepUpError(null);
     setPendingAction({
       type: "reject",
@@ -188,6 +198,7 @@ export function RefundsAdminClient({
       String(refundRequest.requestedAmount);
     const parsedAmount = Number(amountInput || refundRequest.requestedAmount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return;
+    setMessage(null);
     setStepUpError(null);
     setPendingAction({
       type: "create",
@@ -206,6 +217,7 @@ export function RefundsAdminClient({
       String(paymentRecord.remainingAmount);
     const parsedAmount = Number(amountInput || paymentRecord.remainingAmount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return;
+    setMessage(null);
     setStepUpError(null);
     setPendingAction({
       type: "create",
@@ -221,6 +233,7 @@ export function RefundsAdminClient({
       if (!pendingAction) return;
 
       setStepUpBusy(true);
+      setMessage(null);
 
       try {
         let response: Response;
@@ -250,27 +263,32 @@ export function RefundsAdminClient({
           });
         }
 
-        const data = await response.json().catch(() => ({}));
+        const data = await response.json().catch(() => null);
         if (!response.ok) {
-          if (
-            data.code === "STEP_UP_REQUIRED" ||
-            data.code === "STEP_UP_FAILED" ||
-            data.code === "STEP_UP_UNAVAILABLE"
-          ) {
-            setStepUpError(data.error || "Step-up dogrulamasi gerekli.");
+          const nextError = getAdminMutationError(data, "Refund islemi basarisiz.");
+          if (isAdminStepUpErrorCode((data as { code?: unknown } | null)?.code)) {
+            setStepUpError(nextError);
             return;
           }
 
-          window.alert(data.error || "Refund islemi basarisiz.");
+          setMessage({ type: "error", text: nextError });
           setPendingAction(null);
           return;
         }
 
+        const successText =
+          pendingAction.type === "approve"
+            ? "Refund talebi onaylandi."
+            : pendingAction.type === "reject"
+              ? "Refund talebi reddedildi."
+              : "Refund islemi baslatildi.";
+
         setPendingAction(null);
         setStepUpError(null);
+        setMessage({ type: "success", text: successText });
         router.refresh();
       } catch {
-        window.alert("Baglanti hatasi.");
+        setMessage({ type: "error", text: "Baglanti hatasi." });
         setPendingAction(null);
       } finally {
         setStepUpBusy(false);
@@ -331,6 +349,8 @@ export function RefundsAdminClient({
           </button>
         </div>
       </div>
+
+      <AdminFlashMessage message={message} />
 
       <div className="grid gap-6 xl:grid-cols-[1.8fr,1fr]">
         <section className="overflow-hidden rounded-2xl border border-border/40 bg-white dark:border-border/10 dark:bg-white/5">

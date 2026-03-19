@@ -51,6 +51,7 @@ export async function GET() {
       polledAt: new Date().toISOString(),
     });
   } catch (error) {
+    console.error("[Admin Sync][refunds] unexpected error", error);
     return adminErrorResponse(error);
   }
 }

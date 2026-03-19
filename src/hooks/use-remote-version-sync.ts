@@ -106,6 +106,12 @@ export function useRemoteVersionSync({
             }
           }
 
+          console.warn("[remote-version-sync] endpoint returned non-ok status", {
+            endpoint,
+            status: response.status,
+            code: payload?.code,
+            message: payload?.error || payload?.message,
+          });
           onErrorStatusRef.current?.({
             status: response.status,
             code: payload?.code,
@@ -137,6 +143,11 @@ export function useRemoteVersionSync({
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
         }
+
+        console.warn("[remote-version-sync] polling failed", {
+          endpoint,
+          error: error instanceof Error ? error.message : String(error),
+        });
       } finally {
         inFlight = false;
         abortController = null;

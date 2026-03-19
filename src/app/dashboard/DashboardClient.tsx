@@ -88,6 +88,7 @@ import {
   resolveVisiblePhone,
 } from "@/app/dashboard/place-utils";
 import { useEnrichmentSSE } from "@/app/dashboard/use-enrichment-sse";
+import { useJobStatusPolling } from "@/app/dashboard/use-job-status-polling";
 import { useNowTick } from "@/hooks/use-now-tick";
 
 type ExportFormat = "csv" | "xlsx" | "json";
@@ -283,6 +284,12 @@ export default function DashboardClient() {
   const resultsSectionRef = useRef<HTMLDivElement | null>(null);
   const restoreAppliedRef = useRef(false);
   const nowMs = useNowTick(Boolean(unlockJobId), UNLOCK_PROGRESS_TICK_MS);
+  const { status: polledExportStatus, error: polledExportError } =
+    useJobStatusPolling(exportJobId ? `/api/exports/${exportJobId}` : null);
+  const { status: polledVisualExportStatus, error: polledVisualExportError } =
+    useJobStatusPolling(
+      visualExportJobId ? `/api/visual-exports/${visualExportJobId}` : null,
+    );
 
   const scrollToResults = useCallback(() => {
     requestAnimationFrame(() => {
@@ -674,54 +681,21 @@ export default function DashboardClient() {
     return () => clearTimeout(timer);
   }, [unlockNotice]);
 
-  // Export polling
   useEffect(() => {
-    if (!exportJobId) return;
-    let stop = false;
-    const interval = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/exports/${exportJobId}`, {
-          cache: "no-store",
-        });
-        const data = await res.json();
-        if (stop) return;
-        setExportStatus(data.status);
-        if (data.status === "completed" || data.status === "failed") {
-          clearInterval(interval);
-        }
-      } catch {
-        // ignore
-      }
-    }, 1200);
-    return () => {
-      stop = true;
-      clearInterval(interval);
-    };
-  }, [exportJobId]);
+    if (!polledExportStatus) return;
+    setExportStatus(polledExportStatus);
+    if (polledExportStatus === "failed" && polledExportError) {
+      setError(polledExportError);
+    }
+  }, [polledExportError, polledExportStatus]);
 
   useEffect(() => {
-    if (!visualExportJobId) return;
-    let stop = false;
-    const interval = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/visual-exports/${visualExportJobId}`, {
-          cache: "no-store",
-        });
-        const data = await res.json();
-        if (stop) return;
-        setVisualExportStatus(data.status);
-        if (data.status === "completed" || data.status === "failed") {
-          clearInterval(interval);
-        }
-      } catch {
-        // ignore
-      }
-    }, 1200);
-    return () => {
-      stop = true;
-      clearInterval(interval);
-    };
-  }, [visualExportJobId]);
+    if (!polledVisualExportStatus) return;
+    setVisualExportStatus(polledVisualExportStatus);
+    if (polledVisualExportStatus === "failed" && polledVisualExportError) {
+      setError(polledVisualExportError);
+    }
+  }, [polledVisualExportError, polledVisualExportStatus]);
 
   // Search Job Polling
   useEffect(() => {
