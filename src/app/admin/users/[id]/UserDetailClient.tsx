@@ -18,6 +18,7 @@ import {
 import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
 import { useRemoteVersionSync } from "@/hooks/use-remote-version-sync";
 import { formatUserRoleLabel, hasAdminCapability } from "@/lib/admin/access";
+import { getAdminMutationError, isAdminStepUpErrorCode } from "@/lib/admin/client-step-up";
 import { adminMutationFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
 import { type AdminStepUpPayload } from "@/lib/admin/mutation-security";
 import { redirectForAdminSyncError } from "@/lib/panel-sync";
@@ -84,10 +85,6 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
     { id: "audit", label: "Audit Log", icon: ScrollText },
   ];
 
-  const isStepUpErrorCode = useCallback((code: unknown) => {
-    return code === "STEP_UP_REQUIRED" || code === "STEP_UP_FAILED" || code === "STEP_UP_UNAVAILABLE";
-  }, []);
-
   const openStepUp = useCallback((challenge: StepUpChallenge) => {
     setStepUpError(null);
     setStepUpChallenge(challenge);
@@ -144,11 +141,11 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
             setCreditReason("");
             closeStepUp();
             router.refresh();
-          } else if (isStepUpErrorCode(data.code)) {
-            setStepUpError(data.error || "Step-up dogrulamasi basarisiz.");
+          } else if (isAdminStepUpErrorCode(data.code)) {
+            setStepUpError(getAdminMutationError(data, "Step-up dogrulamasi basarisiz."));
           } else {
             closeStepUp();
-            setMessage({ type: "error", text: data.error || "Hata olustu." });
+            setMessage({ type: "error", text: getAdminMutationError(data, "Hata olustu.") });
           }
         } catch {
           closeStepUp();
@@ -158,7 +155,7 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
         }
       },
     });
-  }, [closeStepUp, creditAmount, creditReason, isStepUpErrorCode, openStepUp, router, user.id]);
+  }, [closeStepUp, creditAmount, creditReason, openStepUp, router, user.id]);
 
   const handleBan = useCallback(() => {
     if (!banReason.trim()) {
@@ -193,11 +190,11 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
             setBanReason("");
             closeStepUp();
             router.refresh();
-          } else if (isStepUpErrorCode(data.code)) {
-            setStepUpError(data.error || "Step-up dogrulamasi basarisiz.");
+          } else if (isAdminStepUpErrorCode(data.code)) {
+            setStepUpError(getAdminMutationError(data, "Step-up dogrulamasi basarisiz."));
           } else {
             closeStepUp();
-            setMessage({ type: "error", text: data.error || "Hata olustu." });
+            setMessage({ type: "error", text: getAdminMutationError(data, "Hata olustu.") });
           }
         } catch {
           closeStepUp();
@@ -207,7 +204,7 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
         }
       },
     });
-  }, [banReason, closeStepUp, isStepUpErrorCode, openStepUp, router, user.email, user.id]);
+  }, [banReason, closeStepUp, openStepUp, router, user.email, user.id]);
 
   const handleUnban = useCallback(() => {
     if (!confirm(`${user.email} kullanicisinin yasagini kaldirmak istediginize emin misiniz?`)) return;
@@ -231,11 +228,11 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
             setMessage({ type: "success", text: "Yasak kaldirildi." });
             closeStepUp();
             router.refresh();
-          } else if (isStepUpErrorCode(data.code)) {
-            setStepUpError(data.error || "Step-up dogrulamasi basarisiz.");
+          } else if (isAdminStepUpErrorCode(data.code)) {
+            setStepUpError(getAdminMutationError(data, "Step-up dogrulamasi basarisiz."));
           } else {
             closeStepUp();
-            setMessage({ type: "error", text: data.error || "Hata olustu." });
+            setMessage({ type: "error", text: getAdminMutationError(data, "Hata olustu.") });
           }
         } catch {
           closeStepUp();
@@ -245,7 +242,7 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
         }
       },
     });
-  }, [closeStepUp, isStepUpErrorCode, openStepUp, router, user.email, user.id]);
+  }, [closeStepUp, openStepUp, router, user.email, user.id]);
 
   const handleTierChange = useCallback(
     async (newTier: string) => {
@@ -253,29 +250,41 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
         return;
       }
 
-      setIsUpdatingTier(true);
-      setMessage(null);
+      openStepUp({
+        title: "Paket Degisimi",
+        description:
+          "Paket degistirme kritik bir islemdir. Devam etmeden once sifreniz veya TOTP kodunuz ile yeniden dogrulama yapin.",
+        execute: async (stepUp) => {
+          setIsUpdatingTier(true);
+          setMessage(null);
 
-      try {
-        const res = await adminMutationFetch(`/api/admin/users/${user.id}/tier`, {
-          method: "POST",
-          json: { tier: newTier },
-        });
-        const data = await res.json();
+          try {
+            const res = await adminMutationFetch(`/api/admin/users/${user.id}/tier`, {
+              method: "POST",
+              json: withAdminStepUp({ tier: newTier }, stepUp),
+            });
+            const data = await res.json();
 
-        if (res.ok) {
-          setMessage({ type: "success", text: `Abonelik paketi ${newTier} yapildi.` });
-          router.refresh();
-        } else {
-          setMessage({ type: "error", text: data.error || "Hata olustu." });
-        }
-      } catch {
-        setMessage({ type: "error", text: "Baglanti hatasi." });
-      } finally {
-        setIsUpdatingTier(false);
-      }
+            if (res.ok) {
+              setMessage({ type: "success", text: `Abonelik paketi ${newTier} yapildi.` });
+              closeStepUp();
+              router.refresh();
+            } else if (isAdminStepUpErrorCode(data.code)) {
+              setStepUpError(getAdminMutationError(data, "Step-up dogrulamasi basarisiz."));
+            } else {
+              closeStepUp();
+              setMessage({ type: "error", text: getAdminMutationError(data, "Hata olustu.") });
+            }
+          } catch {
+            closeStepUp();
+            setMessage({ type: "error", text: "Baglanti hatasi." });
+          } finally {
+            setIsUpdatingTier(false);
+          }
+        },
+      });
     },
-    [router, user.email, user.id]
+    [closeStepUp, openStepUp, router, user.email, user.id]
   );
 
   const handleRevokeApiKey = useCallback(
@@ -329,12 +338,12 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
           if (res.ok) {
             closeStepUp();
             window.location.href = data.redirectUrl;
-          } else if (isStepUpErrorCode(data.code)) {
+          } else if (isAdminStepUpErrorCode(data.code)) {
             setIsImpersonating(false);
-            setStepUpError(data.error || "Step-up dogrulamasi basarisiz.");
+            setStepUpError(getAdminMutationError(data, "Step-up dogrulamasi basarisiz."));
           } else {
             closeStepUp();
-            setMessage({ type: "error", text: data.error || "Hata olustu." });
+            setMessage({ type: "error", text: getAdminMutationError(data, "Hata olustu.") });
             setIsImpersonating(false);
           }
         } catch {
@@ -344,7 +353,7 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
         }
       },
     });
-  }, [closeStepUp, isStepUpErrorCode, openStepUp, user.email, user.id]);
+  }, [closeStepUp, openStepUp, user.email, user.id]);
 
   return (
     <div className="space-y-6">

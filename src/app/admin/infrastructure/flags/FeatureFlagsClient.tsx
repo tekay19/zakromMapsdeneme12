@@ -3,7 +3,10 @@
 import { useState, useCallback } from "react";
 import { ToggleRight, AlertTriangle } from "lucide-react";
 
-import { adminMutationFetch } from "@/lib/admin/client-fetch";
+import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
+import { getAdminMutationError, isAdminStepUpErrorCode } from "@/lib/admin/client-step-up";
+import { adminMutationFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
+import { type AdminStepUpPayload } from "@/lib/admin/mutation-security";
 
 type Flag = {
     key: string;
@@ -17,10 +20,20 @@ type Props = {
     flags: Flag[];
 };
 
+type PendingFlagToggle = {
+    key: string;
+    newValue: boolean;
+    label: string;
+    action: string;
+};
+
 export function FeatureFlagsClient({ flags: initialFlags }: Props) {
     const [flags, setFlags] = useState(initialFlags);
     const [loading, setLoading] = useState<string | null>(null);
     const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+    const [pendingToggle, setPendingToggle] = useState<PendingFlagToggle | null>(null);
+    const [stepUpBusy, setStepUpBusy] = useState(false);
+    const [stepUpError, setStepUpError] = useState<string | null>(null);
 
     const toggleFlag = useCallback(
         async (key: string, newValue: boolean) => {
@@ -30,31 +43,62 @@ export function FeatureFlagsClient({ flags: initialFlags }: Props) {
             const action = newValue ? "AKTIF" : "DEVRE DISI";
             if (!confirm(`"${flag.label}" ozelligini ${action} yapmak istediginize emin misiniz?`)) return;
 
-            setLoading(key);
+            setMessage(null);
+            setStepUpError(null);
+            setPendingToggle({ key, newValue, label: flag.label, action });
+        },
+        [flags]
+    );
+
+    const submitToggle = useCallback(
+        async (stepUp: AdminStepUpPayload) => {
+            if (!pendingToggle) return;
+
+            setStepUpBusy(true);
+            setLoading(pendingToggle.key);
             setMessage(null);
 
             try {
                 const res = await adminMutationFetch("/api/admin/infrastructure/flags", {
                     method: "POST",
-                    json: { key, enabled: newValue },
+                    json: withAdminStepUp(
+                        { key: pendingToggle.key, enabled: pendingToggle.newValue },
+                        stepUp
+                    ),
                 });
-                const data = await res.json();
+                const data = await res.json().catch(() => null);
 
-                if (res.ok) {
-                    setFlags((prev) =>
-                        prev.map((f) => (f.key === key ? { ...f, enabled: newValue } : f))
-                    );
-                    setMessage({ type: "success", text: `${flag.label} ${action} yapildi.` });
-                } else {
-                    setMessage({ type: "error", text: data.error || "Hata olustu." });
+                if (!res.ok) {
+                    const nextError = getAdminMutationError(data, "Hata olustu.");
+                    if (isAdminStepUpErrorCode(data?.code)) {
+                        setStepUpError(nextError);
+                        return;
+                    }
+
+                    setPendingToggle(null);
+                    setMessage({ type: "error", text: nextError });
+                    return;
                 }
-            } catch {
-                setMessage({ type: "error", text: "Baglanti hatasi." });
-            }
 
-            setLoading(null);
+                setFlags((prev) =>
+                    prev.map((flag) =>
+                        flag.key === pendingToggle.key
+                            ? { ...flag, enabled: pendingToggle.newValue }
+                            : flag
+                    )
+                );
+                setPendingToggle(null);
+                setStepUpError(null);
+                setMessage({ type: "success", text: `${pendingToggle.label} ${pendingToggle.action} yapildi.` });
+            } catch {
+                setPendingToggle(null);
+                setMessage({ type: "error", text: "Baglanti hatasi." });
+            } finally {
+                setStepUpBusy(false);
+                setLoading(null);
+            }
         },
-        [flags]
+        [pendingToggle]
     );
 
     return (
@@ -114,6 +158,20 @@ export function FeatureFlagsClient({ flags: initialFlags }: Props) {
                     </div>
                 ))}
             </div>
+
+            <AdminStepUpDialog
+                open={pendingToggle !== null}
+                busy={stepUpBusy}
+                error={stepUpError}
+                title="Feature Flag Degisikligi"
+                description="Feature flag guncelleme kritik bir islemdir. Devam etmeden once sifreniz veya TOTP kodunuz ile yeniden dogrulama yapin."
+                onCancel={() => {
+                    if (stepUpBusy) return;
+                    setStepUpError(null);
+                    setPendingToggle(null);
+                }}
+                onSubmit={submitToggle}
+            />
         </div>
     );
 }

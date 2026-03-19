@@ -21,9 +21,12 @@ import {
   ADMIN_SUBSCRIPTION_TIERS,
   type AdminSubscriptionTier,
 } from "@/lib/admin/constants";
+import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
 import { useRemoteVersionSync } from "@/hooks/use-remote-version-sync";
 import { formatUserRoleLabel, hasAdminCapability, isPrivilegedManagedRole } from "@/lib/admin/access";
-import { adminMutationFetch } from "@/lib/admin/client-fetch";
+import { getAdminMutationError, isAdminStepUpErrorCode } from "@/lib/admin/client-step-up";
+import { adminMutationFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
+import { type AdminStepUpPayload } from "@/lib/admin/mutation-security";
 import { redirectForAdminSyncError } from "@/lib/panel-sync";
 
 type User = {
@@ -64,6 +67,11 @@ type CreateUserFormState = {
   subscriptionTier: AdminSubscriptionTier;
 };
 
+type PendingTierChange = {
+  user: User;
+  nextTier: string;
+};
+
 const initialCreateForm: CreateUserFormState = {
   name: "",
   email: "",
@@ -98,6 +106,9 @@ export function UsersListClient({
   const [isCreating, setIsCreating] = useState(false);
   const [activeActionKey, setActiveActionKey] = useState<string | null>(null);
   const [createForm, setCreateForm] = useState<CreateUserFormState>(initialCreateForm);
+  const [pendingTierChange, setPendingTierChange] = useState<PendingTierChange | null>(null);
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
 
   const canCreateUsers = hasAdminCapability(adminRole, "manage_users");
   const canManageUserTiers = hasAdminCapability(adminRole, "manage_user_tiers");
@@ -181,30 +192,55 @@ export function UsersListClient({
         return;
       }
 
+      setMessage(null);
+      setStepUpError(null);
+      setPendingTierChange({ user, nextTier });
+    },
+    [canManageUserTiers, router]
+  );
+
+  const submitTierChange = useCallback(
+    async (stepUp: AdminStepUpPayload) => {
+      if (!pendingTierChange) return;
+
+      const { user, nextTier } = pendingTierChange;
       const actionKey = `tier:${user.id}`;
+      setStepUpBusy(true);
       setActiveActionKey(actionKey);
       setMessage(null);
 
       try {
         const res = await adminMutationFetch(`/api/admin/users/${user.id}/tier`, {
           method: "POST",
-          json: { tier: nextTier },
+          json: withAdminStepUp({ tier: nextTier }, stepUp),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
+
         if (!res.ok) {
-          setMessage({ type: "error", text: data.error || "Paket guncellenemedi." });
+          const nextError = getAdminMutationError(data, "Paket guncellenemedi.");
+          if (isAdminStepUpErrorCode(data?.code)) {
+            setStepUpError(nextError);
+            return;
+          }
+
+          setPendingTierChange(null);
+          setMessage({ type: "error", text: nextError });
           return;
         }
 
+        setPendingTierChange(null);
+        setStepUpError(null);
         setMessage({ type: "success", text: `${user.email || "Kullanici"} paketi ${nextTier} yapildi.` });
         router.refresh();
       } catch {
+        setPendingTierChange(null);
         setMessage({ type: "error", text: "Baglanti hatasi." });
       } finally {
+        setStepUpBusy(false);
         setActiveActionKey(null);
       }
     },
-    [canManageUserTiers, router]
+    [pendingTierChange, router]
   );
 
   const handleDeleteUser = useCallback(
@@ -573,6 +609,20 @@ export function UsersListClient({
           </div>
         </div>
       )}
+
+      <AdminStepUpDialog
+        open={pendingTierChange !== null}
+        busy={stepUpBusy}
+        error={stepUpError}
+        title="Paket Degisimi"
+        description="Paket degistirme kritik bir islemdir. Devam etmeden once sifreniz veya TOTP kodunuz ile kendinizi yeniden dogrulayin."
+        onCancel={() => {
+          if (stepUpBusy) return;
+          setStepUpError(null);
+          setPendingTierChange(null);
+        }}
+        onSubmit={submitTierChange}
+      />
     </div>
   );
 }
