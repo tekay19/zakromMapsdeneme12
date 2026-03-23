@@ -1,4 +1,4 @@
-export type SettingsTab = "general" | "security" | "billing";
+﻿export type SettingsTab = "general" | "security" | "billing";
 
 export type TwoFactorMethod = "email" | "totp" | "recovery_code";
 export type UserStepUpMethod = "password" | "email" | "totp" | "recovery_code";
@@ -216,7 +216,7 @@ async function requestJson<T>(
     const challenge = parseStepUpChallenge(payload);
     if (response.status === 428 && challenge) {
       throw new AccountStepUpRequiredError(
-        normalizeApiMessage(payload, "Ek dogrulama gerekli."),
+        normalizeApiMessage(payload, "Additional verification is required."),
         response.status,
         payload,
         challenge
@@ -274,11 +274,11 @@ export async function fetchAccountProfile(): Promise<AccountProfile> {
   const data = await requestJson<ProfileResponse>(
     "/api/account/profile",
     { method: "GET", cache: "no-store" },
-    "Profil bilgileri yuklenemedi."
+    "Profile details could not be loaded."
   );
 
   if (!data.profile) {
-    throw new AccountApiError("Profil bilgileri yuklenemedi.", 500, data);
+    throw new AccountApiError("Profile details could not be loaded.", 500, data);
   }
 
   return data.profile;
@@ -291,7 +291,7 @@ export async function updateAccountName(name: string): Promise<void> {
       method: "PATCH",
       body: JSON.stringify({ name }),
     },
-    "Profil guncellenemedi."
+    "Profile could not be updated."
   );
 }
 
@@ -311,7 +311,7 @@ export async function changeAccountPassword(
       method: "POST",
       body,
     },
-    "Sifre guncellenemedi."
+    "Password could not be updated."
   );
 }
 
@@ -322,7 +322,7 @@ export async function setEmailTwoFactor(enabled: boolean, stepUp?: AccountStepUp
       method: "POST",
       body: JSON.stringify(withStepUp({ enabled }, stepUp)),
     },
-    "2FA ayari guncellenemedi."
+    "2FA setting could not be updated."
   );
 }
 
@@ -333,7 +333,7 @@ export async function setupTotp(stepUp?: AccountStepUpSubmission): Promise<TotpS
       method: "POST",
       body: JSON.stringify(withStepUp({}, stepUp)),
     },
-    "Authenticator kurulumu baslatilamadi."
+    "Authenticator setup could not be started."
   );
 
   return {
@@ -354,7 +354,7 @@ export async function verifyTotpCode(
       method: "POST",
       body: JSON.stringify(withStepUp({ secret, code }, stepUp)),
     },
-    "Authenticator kodu dogrulanamadi."
+    "Authenticator code could not be verified."
   );
 
   return Array.isArray(data.recoveryCodes) ? data.recoveryCodes : [];
@@ -367,7 +367,7 @@ export async function disableTotp(stepUp?: AccountStepUpSubmission): Promise<voi
       method: "POST",
       body: JSON.stringify(withStepUp({}, stepUp)),
     },
-    "Authenticator devre disi birakilamadi."
+    "Authenticator could not be disabled."
   );
 }
 
@@ -392,7 +392,7 @@ export async function requestEmailChange(args: {
         )
       ),
     },
-    "E-posta degistirme islemi basarisiz."
+    "Email change failed."
   );
 
   const requiresTwoFactor = Boolean(data.requiresTwoFactor);
@@ -402,8 +402,8 @@ export async function requestEmailChange(args: {
     message: normalizeApiMessage(
       data,
       requiresTwoFactor
-        ? "Dogrulama kodu gerekli."
-        : "Yeni e-posta adresinize dogrulama baglantisi gonderildi."
+        ? "A verification code is required."
+        : "A verification link was sent to your new email address."
     ),
   };
 }
@@ -435,7 +435,7 @@ export async function requestAccountDeletion(args: {
       method: "POST",
       body,
     },
-    "Hesap silme islemi basarisiz."
+    "Account deletion failed."
   );
 
   const requiresTwoFactor = Boolean(data.requiresTwoFactor);
@@ -445,8 +445,8 @@ export async function requestAccountDeletion(args: {
     message: normalizeApiMessage(
       data,
       requiresTwoFactor
-        ? "Dogrulama kodu gerekli."
-        : "Hesap silme islemi tamamlandi."
+        ? "A verification code is required."
+        : "Account deletion completed."
     ),
   };
 }
@@ -458,8 +458,9 @@ export async function regenerateRecoveryCodes(stepUp?: AccountStepUpSubmission):
       method: "POST",
       body: JSON.stringify(withStepUp({}, stepUp)),
     },
-    "Recovery code'lar yenilenemedi."
+    "Recovery codes could not be regenerated."
   );
 
   return Array.isArray(data.recoveryCodes) ? data.recoveryCodes : [];
 }
+

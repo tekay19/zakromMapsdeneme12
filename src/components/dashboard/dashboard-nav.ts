@@ -1,10 +1,10 @@
-import { BarChart3, LayoutDashboard, Settings, Users } from "lucide-react";
+﻿import { BarChart3, LayoutDashboard, Settings, Users } from "lucide-react";
 
 export const DASHBOARD_NAVIGATION = [
-  { name: "Kesfet", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Potansiyel Musteriler", href: "/dashboard/leads", icon: Users },
-  { name: "Analizler", href: "/dashboard/analytics", icon: BarChart3 },
-  { name: "Ayarlar", href: "/dashboard/settings", icon: Settings },
+  { name: "Discover", href: "/dashboard", icon: LayoutDashboard },
+  { name: "Leads", href: "/dashboard/leads", icon: Users },
+  { name: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
+  { name: "Settings", href: "/dashboard/settings", icon: Settings },
 ] as const;
 
 export function isDashboardRouteActive(pathname: string, href: string) {
@@ -14,3 +14,4 @@ export function isDashboardRouteActive(pathname: string, href: string) {
 
   return pathname === href || pathname.startsWith(`${href}/`);
 }
+

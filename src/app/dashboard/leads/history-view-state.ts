@@ -1,4 +1,4 @@
-export type HistoryLikeItem = { id?: string | null };
+﻿export type HistoryLikeItem = { id?: string | null };
 
 export function resolveAutoSelectedHistoryId(args: {
   historyLoading: boolean;
@@ -27,8 +27,8 @@ export function resolveHistoryResultsBodyState(args: {
 }
 
 export function resolveHistoryResultsEmptyMessage(state: HistoryResultsBodyState) {
-  if (state === "no_selection") return "Bir arama seçin.";
-  if (state === "empty") return "Bu aramada sonuç bulunamadı.";
+  if (state === "no_selection") return "Select a search.";
+  if (state === "empty") return "No results were found for this search.";
   return null;
 }
 
@@ -37,7 +37,9 @@ export function resolveHistoryResultsCountLabel(args: {
   selectedHistoryId: string | null;
   resultCount: number;
 }) {
-  if (args.loading) return "yukleniyor";
+  if (args.loading) return "loading";
   if (!args.selectedHistoryId) return "—";
-  return `${Math.max(0, args.resultCount)} sonuc`;
+  return `${Math.max(0, args.resultCount)} results`;
 }
+
+

@@ -57,8 +57,8 @@ describe("unlock progress ui helpers", () => {
       updatedAtMs: 1_040_000,
     };
     const text = formatUnlockStatusText(progress, "running", 50);
-    expect(text).toContain("4/10 işlendi");
-    expect(text).toContain("2 e-posta");
+    expect(text).toContain("4/10 processed");
+    expect(text).toContain("2 records with email");
     expect(text).toContain("ETA");
   });
 });

@@ -9,7 +9,7 @@ import { withTenantTransaction } from "@/lib/db/tenant-context";
 import { PLANS, resolveSubscriptionTier } from "@/lib/plans";
 import { addExportJob } from "@/lib/queue/export-queue";
 import { assertWorkerOnline } from "@/lib/queue/worker-health";
-import { getStructuredExportCreditCost, getUnlockContactCreditCost } from "@/lib/constants/pricing";
+import { getStructuredExportCreditCost } from "@/lib/constants/pricing";
 
 export async function startExport(args: {
     placeIds: string[];
@@ -46,33 +46,16 @@ export async function startExport(args: {
         throw new Error(`${format.toUpperCase()} disa aktarma islemi ${tier} planinda desteklenmiyor.`);
     }
 
-    let unlockCost = 0;
-    let lockedLeadIds: string[] = [];
-
     if (includeEmails) {
         if (!plan.features.emailEnrichment) {
-            throw new Error("Maillerle disa aktarma icin Growth veya Business plani gerekir.");
+            throw new Error("Mevcut mailleri export etmek icin Growth veya Business plani gerekir.");
         }
-        const lockedLeads = await withTenantTransaction(userId, async (tx) =>
-            tx.lead.findMany({
-                where: {
-                    userId,
-                    emailUnlocked: false,
-                    place: { googleId: { in: uniqueIds } },
-                },
-                select: { id: true },
-            })
-        );
-        lockedLeadIds = lockedLeads.map((lead) => lead.id);
-        unlockCost = getUnlockContactCreditCost(lockedLeadIds.length);
     }
 
     const exportCost = getStructuredExportCreditCost(uniqueIds.length);
-    const totalCost = exportCost + unlockCost;
+    const totalCost = exportCost;
     if ((user?.credits ?? 0) < totalCost) {
-        throw new Error(
-            `Yetersiz bakiye. Bu islem icin ${totalCost} kredi gerekiyor (Export: ${exportCost}, Mail kilidi: ${unlockCost}).`
-        );
+        throw new Error(`Yetersiz bakiye. Bu islem icin ${totalCost} kredi gerekiyor.`);
     }
 
     await assertWorkerOnline();
@@ -84,27 +67,20 @@ export async function startExport(args: {
         });
         if (updated.count === 0) throw new Error("Yetersiz bakiye.");
 
-        if (lockedLeadIds.length > 0) {
-            await tx.lead.updateMany({
-                where: { id: { in: lockedLeadIds } },
-                data: { emailUnlocked: true, emailUnlockedAt: new Date() },
-            });
-        }
-
         await tx.creditTransaction.create({
             data: {
                 userId,
                 amount: -totalCost,
                 type: "EXPORT",
                 description: includeEmails
-                    ? `${format.toUpperCase()} disa aktarma (mailler dahil)`
+                    ? `${format.toUpperCase()} disa aktarma (mevcut acik mailler dahil)`
                     : `${format.toUpperCase()} disa aktarma`,
                 metadata: {
                     format,
                     includeEmails,
                     placeCount: uniqueIds.length,
                     exportCost,
-                    unlockCost,
+                    emailPolicy: "existing_unlocked_only",
                 },
             },
         });
@@ -118,7 +94,15 @@ export async function startExport(args: {
             action: "EXPORT_JOB_ENQUEUED",
             ip,
             userAgent,
-            metadata: { jobId, format, includeEmails, placeCount: uniqueIds.length, unlockCost, exportCost, totalCost },
+            metadata: {
+                jobId,
+                format,
+                includeEmails,
+                placeCount: uniqueIds.length,
+                exportCost,
+                totalCost,
+                emailPolicy: "existing_unlocked_only",
+            },
         });
     }
     return { jobId };

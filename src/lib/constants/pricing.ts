@@ -1,9 +1,10 @@
 const STANDARD_SEARCH_COST = 25;
 const STANDARD_PAGE_LOAD_COST = 25;
 const STANDARD_EMAIL_UNLOCK_COST = 15;
-const STANDARD_EXPORT_ROW_COST = 1;
-const STANDARD_EXPORT_PNG_COST = 20;
-const STANDARD_EXPORT_PDF_COST = 30;
+const STANDARD_EXPORT_COST = 10;
+const STANDARD_EXPORT_ROW_COST = STANDARD_EXPORT_COST;
+const STANDARD_EXPORT_PNG_COST = STANDARD_EXPORT_COST;
+const STANDARD_EXPORT_PDF_COST = STANDARD_EXPORT_COST;
 
 export const SUBSCRIPTION_PLANS = [
     {
@@ -105,9 +106,17 @@ export function getUnlockContactCreditCost(count: number = 1): number {
 }
 
 export function getStructuredExportCreditCost(rowCount: number): number {
-    return Math.max(0, Math.floor(rowCount)) * getCreditCost("EXPORT_ROW");
+    return Math.max(0, Math.floor(rowCount)) > 0 ? getCreditCost("EXPORT_ROW") : 0;
 }
 
 export function getVisualExportCreditCost(format: "png" | "pdf"): number {
     return format === "png" ? getCreditCost("EXPORT_PNG") : getCreditCost("EXPORT_PDF");
+}
+
+export function getStandardExportCreditCost(): number {
+    return STANDARD_EXPORT_COST;
+}
+
+export function getExportEmailPolicyText(): string {
+    return "Yalnizca daha once acilmis ve hali hazirda bulunan mailler export dosyasina eklenir.";
 }

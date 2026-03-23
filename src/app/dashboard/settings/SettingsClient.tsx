@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   type ComponentType,
@@ -68,15 +68,15 @@ import { RefundsPanel } from "./RefundsPanel";
 type CreditSummary = DashboardCreditSummary;
 
 const TOPUP_PACKS = [
-  { id: "pack_1000" as const, credits: 1000, label: "1.000 Kredi" },
-  { id: "pack_5000" as const, credits: 5000, label: "5.000 Kredi" },
-  { id: "pack_20000" as const, credits: 20000, label: "20.000 Kredi" },
+  { id: "pack_1000" as const, credits: 1000, label: "1,000 Credits" },
+  { id: "pack_5000" as const, credits: 5000, label: "5,000 Credits" },
+  { id: "pack_20000" as const, credits: 20000, label: "20,000 Credits" },
 ];
 
 const TAB_ITEMS: Array<{ id: SettingsTab; label: string; icon: ComponentType<{ className?: string }> }> = [
-  { id: "general", label: "Genel", icon: User },
-  { id: "security", label: "Guvenlik", icon: ShieldCheck },
-  { id: "billing", label: "Faturalandirma", icon: CreditCard },
+  { id: "general", label: "General", icon: User },
+  { id: "security", label: "Security", icon: ShieldCheck },
+  { id: "billing", label: "Billing", icon: CreditCard },
 ];
 
 function toErrorMessage(error: unknown, fallback: string) {
@@ -89,7 +89,7 @@ function formatDate(value: string | null) {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
-  return date.toLocaleDateString("tr-TR", {
+  return date.toLocaleDateString("en-US", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -186,7 +186,7 @@ export default function SettingsClient() {
       const nextProfile = await fetchAccountProfile();
       setProfile(nextProfile);
     } catch (error) {
-      setProfileError(toErrorMessage(error, "Hesap bilgileri yuklenemedi."));
+      setProfileError(toErrorMessage(error, "Account details could not be loaded."));
     } finally {
       setProfileLoading(false);
     }
@@ -200,7 +200,7 @@ export default function SettingsClient() {
       await Promise.all([
         refreshBilling().catch((error) => {
           if (!cancelled) {
-            setBillingError(toErrorMessage(error, "Faturalandirma bilgileri yuklenemedi."));
+            setBillingError(toErrorMessage(error, "Billing details could not be loaded."));
           }
         }),
         refreshProfile(),
@@ -220,7 +220,7 @@ export default function SettingsClient() {
     const handlePanelSync = () => {
       invalidate(["creditSummary", "analyticsSummary"]);
       void refreshBilling(true).catch((error) => {
-        setBillingError(toErrorMessage(error, "Faturalandirma bilgileri yenilenemedi."));
+        setBillingError(toErrorMessage(error, "Billing details could not be refreshed."));
       });
       void refreshProfile();
     };
@@ -267,10 +267,10 @@ export default function SettingsClient() {
   const topupParam = searchParams.get("topup");
 
   const banner = useMemo(() => {
-    if (successParam === "true") return { tone: "success" as const, text: "Odeme basarili. Planiniz guncellendi." };
-    if (canceledParam === "true") return { tone: "warn" as const, text: "Odeme iptal edildi." };
-    if (topupParam === "success") return { tone: "success" as const, text: "Kredi yukleme basarili. Bakiyeniz guncellendi." };
-    if (topupParam === "canceled") return { tone: "warn" as const, text: "Kredi yukleme iptal edildi." };
+    if (successParam === "true") return { tone: "success" as const, text: "Payment successful. Your plan has been updated." };
+    if (canceledParam === "true") return { tone: "warn" as const, text: "Payment was canceled." };
+    if (topupParam === "success") return { tone: "success" as const, text: "Top-up successful. Your balance has been updated." };
+    if (topupParam === "canceled") return { tone: "warn" as const, text: "Top-up was canceled." };
     return null;
   }, [canceledParam, successParam, topupParam]);
 
@@ -279,7 +279,7 @@ export default function SettingsClient() {
     setActiveTabWithUrl("billing", { history: "replace" });
     invalidate(["creditSummary"]);
     refreshBilling(true).catch((error) => {
-      setBillingError(toErrorMessage(error, "Faturalandirma bilgileri yenilenemedi."));
+      setBillingError(toErrorMessage(error, "Billing details could not be refreshed."));
     });
   }, [banner, invalidate, refreshBilling, setActiveTabWithUrl]);
 
@@ -328,7 +328,7 @@ export default function SettingsClient() {
           setStepUpError(error.message);
           return;
         }
-        setStepUpError(toErrorMessage(error, "Ek dogrulama basarisiz."));
+        setStepUpError(toErrorMessage(error, "Additional verification failed."));
       } finally {
         setStepUpBusy(false);
       }
@@ -380,7 +380,7 @@ export default function SettingsClient() {
         window.location.href = res.url;
       }
     } catch (error) {
-      setBillingError(toErrorMessage(error, "Odeme baslatilamadi."));
+      setBillingError(toErrorMessage(error, "Payment could not be started."));
     } finally {
       setCommerceBusy(null);
     }
@@ -395,9 +395,9 @@ export default function SettingsClient() {
         window.location.href = res.url;
         return;
       }
-      setBillingError(normalizeApiMessage(res, "Portal acilamadi."));
+      setBillingError(normalizeApiMessage(res, "Portal could not be opened."));
     } catch (error) {
-      setBillingError(toErrorMessage(error, "Portal acilamadi."));
+      setBillingError(toErrorMessage(error, "Portal could not be opened."));
     } finally {
       setCommerceBusy(null);
     }
@@ -413,7 +413,7 @@ export default function SettingsClient() {
         window.location.href = res.url;
       }
     } catch (error) {
-      setBillingError(toErrorMessage(error, "Kredi yukleme baslatilamadi."));
+      setBillingError(toErrorMessage(error, "Top-up could not be started."));
     } finally {
       setCommerceBusy(null);
     }
@@ -428,9 +428,9 @@ export default function SettingsClient() {
     try {
       await updateAccountName(name);
       await refreshProfile();
-      setNameNotice("Profil bilgileri guncellendi.");
+      setNameNotice("Profile updated.");
     } catch (error) {
-      setNameError(toErrorMessage(error, "Profil bilgileri guncellenemedi."));
+      setNameError(toErrorMessage(error, "Profile could not be updated."));
     } finally {
       setNameBusy(false);
     }
@@ -443,7 +443,7 @@ export default function SettingsClient() {
     setEmailChangeNotice(null);
 
     if (!newEmail.trim()) {
-      setEmailChangeError("Yeni e-posta adresi gerekli.");
+      setEmailChangeError("A new email address is required.");
       setEmailChangeBusy(false);
       return;
     }
@@ -470,8 +470,8 @@ export default function SettingsClient() {
     } catch (error) {
       if (error instanceof AccountStepUpRequiredError) {
         openStepUpDialog(error, {
-          title: "E-posta Degisikligini Dogrula",
-          description: "Yeni e-posta adresi istemeden once son bir kez kimliginizi dogrulayin.",
+          title: "Verify Email Change",
+          description: "Verify your identity one more time before requesting a new email address.",
           run: async (stepUp) => {
             const result = await requestEmailChange({
               newEmail: newEmail.trim(),
@@ -487,7 +487,7 @@ export default function SettingsClient() {
           },
         });
       } else {
-      setEmailChangeError(toErrorMessage(error, "E-posta degisikligi basarisiz."));
+      setEmailChangeError(toErrorMessage(error, "Email change failed."));
       }
     } finally {
       setEmailChangeBusy(false);
@@ -501,13 +501,13 @@ export default function SettingsClient() {
     setPasswordNotice(null);
 
     if (nextPassword !== confirmPassword) {
-      setPasswordError("Yeni sifreler eslesmiyor.");
+      setPasswordError("New passwords do not match.");
       setPasswordBusy(false);
       return;
     }
 
     if (profile?.hasPassword && !currentPassword) {
-      setPasswordError("Mevcut sifre gerekli.");
+      setPasswordError("Current password is required.");
       setPasswordBusy(false);
       return;
     }
@@ -517,24 +517,24 @@ export default function SettingsClient() {
       setCurrentPassword("");
       setNextPassword("");
       setConfirmPassword("");
-      setPasswordNotice("Sifreniz basariyla guncellendi.");
+      setPasswordNotice("Your password has been updated successfully.");
       await refreshProfile();
     } catch (error) {
       if (error instanceof AccountStepUpRequiredError) {
         openStepUpDialog(error, {
-          title: "Sifre Degisikligini Dogrula",
-          description: "Sifrenizi guncellemeden once ek dogrulama yapin.",
+          title: "Verify Password Change",
+          description: "Complete additional verification before updating your password.",
           run: async (stepUp) => {
             await changeAccountPassword(currentPassword, nextPassword, stepUp);
             setCurrentPassword("");
             setNextPassword("");
             setConfirmPassword("");
-            setPasswordNotice("Sifreniz basariyla guncellendi.");
+            setPasswordNotice("Your password has been updated successfully.");
             await refreshProfile();
           },
         });
       } else {
-        setPasswordError(toErrorMessage(error, "Sifre guncellenemedi."));
+        setPasswordError(toErrorMessage(error, "Password could not be updated."));
       }
     } finally {
       setPasswordBusy(false);
@@ -551,22 +551,22 @@ export default function SettingsClient() {
     try {
       await setEmailTwoFactor(!profile.twoFactorEmailEnabled);
       await refreshProfile();
-      setEmail2faNotice(profile.twoFactorEmailEnabled ? "E-posta 2FA devre disi birakildi." : "E-posta 2FA etkinlestirildi.");
+      setEmail2faNotice(profile.twoFactorEmailEnabled ? "Email 2FA was disabled." : "Email 2FA was enabled.");
     } catch (error) {
       if (error instanceof AccountStepUpRequiredError) {
         openStepUpDialog(error, {
-          title: "2FA Degisikligini Dogrula",
-          description: "E-posta tabanli ikinci faktoru degistirmek icin ek dogrulama gerekir.",
+          title: "Verify 2FA Change",
+          description: "Additional verification is required to change the email-based second factor.",
           run: async (stepUp) => {
             await setEmailTwoFactor(!profile.twoFactorEmailEnabled, stepUp);
             await refreshProfile();
             setEmail2faNotice(
-              profile.twoFactorEmailEnabled ? "E-posta 2FA devre disi birakildi." : "E-posta 2FA etkinlestirildi."
+              profile.twoFactorEmailEnabled ? "Email 2FA was disabled." : "Email 2FA was enabled."
             );
           },
         });
       } else {
-        setEmail2faError(toErrorMessage(error, "E-posta 2FA guncellenemedi."));
+        setEmail2faError(toErrorMessage(error, "Email 2FA could not be updated."));
       }
     } finally {
       setEmail2faBusy(false);
@@ -585,15 +585,15 @@ export default function SettingsClient() {
     } catch (error) {
       if (error instanceof AccountStepUpRequiredError) {
         openStepUpDialog(error, {
-          title: "Authenticator Kurulumunu Dogrula",
-          description: "Yeni bir authenticator cihazi baglamadan once ek dogrulama yapin.",
+          title: "Verify Authenticator Setup",
+          description: "Complete additional verification before connecting a new authenticator device.",
           run: async (stepUp) => {
             const payload = await setupTotp(stepUp);
             setTotpSetupState(payload);
           },
         });
       } else {
-        setTotpError(toErrorMessage(error, "Authenticator kurulumu baslatilamadi."));
+        setTotpError(toErrorMessage(error, "Authenticator setup could not be started."));
       }
     } finally {
       setTotpBusy(false);
@@ -613,24 +613,24 @@ export default function SettingsClient() {
       setTotpSetupState(null);
       setTotpCode("");
       setRecoveryCodes(nextRecoveryCodes);
-      setTotpNotice("Authenticator etkinlestirildi.");
+      setTotpNotice("Authenticator enabled.");
       await refreshProfile();
     } catch (error) {
       if (error instanceof AccountStepUpRequiredError) {
         openStepUpDialog(error, {
-          title: "Authenticator Aktivasyonunu Dogrula",
-          description: "Authenticator ayarini etkinlestirmeden once ek dogrulama yapin.",
+          title: "Verify Authenticator Activation",
+          description: "Complete additional verification before enabling the authenticator.",
           run: async (stepUp) => {
             const nextRecoveryCodes = await verifyTotpCode(totpSetupState.secret ?? "", totpCode, stepUp);
             setTotpSetupState(null);
             setTotpCode("");
             setRecoveryCodes(nextRecoveryCodes);
-            setTotpNotice("Authenticator etkinlestirildi.");
+            setTotpNotice("Authenticator enabled.");
             await refreshProfile();
           },
         });
       } else {
-        setTotpError(toErrorMessage(error, "Authenticator kodu dogrulanamadi."));
+        setTotpError(toErrorMessage(error, "Authenticator code could not be verified."));
       }
     } finally {
       setTotpBusy(false);
@@ -646,23 +646,23 @@ export default function SettingsClient() {
       await disableTotp();
       setConfirmDisableTotp(false);
       setRecoveryCodes([]);
-      setTotpNotice("Authenticator devre disi birakildi.");
+      setTotpNotice("Authenticator disabled.");
       await refreshProfile();
     } catch (error) {
       if (error instanceof AccountStepUpRequiredError) {
         openStepUpDialog(error, {
-          title: "Authenticator Kapatmayi Dogrula",
-          description: "Authenticator ikinci faktorunu kapatmak icin ek dogrulama gerekir.",
+          title: "Verify Authenticator Disable",
+          description: "Additional verification is required to disable the authenticator second factor.",
           run: async (stepUp) => {
             await disableTotp(stepUp);
             setConfirmDisableTotp(false);
             setRecoveryCodes([]);
-            setTotpNotice("Authenticator devre disi birakildi.");
+            setTotpNotice("Authenticator disabled.");
             await refreshProfile();
           },
         });
       } else {
-        setTotpError(toErrorMessage(error, "Authenticator devre disi birakilamadi."));
+        setTotpError(toErrorMessage(error, "Authenticator could not be disabled."));
       }
     } finally {
       setTotpBusy(false);
@@ -677,22 +677,22 @@ export default function SettingsClient() {
     try {
       const nextRecoveryCodes = await regenerateRecoveryCodes();
       setRecoveryCodes(nextRecoveryCodes);
-      setTotpNotice("Recovery code'lar yenilendi.");
+      setTotpNotice("Recovery codes regenerated.");
       await refreshProfile();
     } catch (error) {
       if (error instanceof AccountStepUpRequiredError) {
         openStepUpDialog(error, {
-          title: "Recovery Code Yenilemeyi Dogrula",
-          description: "Yeni recovery code seti uretmeden once ek dogrulama yapin.",
+          title: "Verify Recovery Code Refresh",
+          description: "Complete additional verification before generating a new recovery code set.",
           run: async (stepUp) => {
             const nextRecoveryCodes = await regenerateRecoveryCodes(stepUp);
             setRecoveryCodes(nextRecoveryCodes);
-            setTotpNotice("Recovery code'lar yenilendi.");
+            setTotpNotice("Recovery codes regenerated.");
             await refreshProfile();
           },
         });
       } else {
-        setTotpError(toErrorMessage(error, "Recovery code'lar yenilenemedi."));
+        setTotpError(toErrorMessage(error, "Recovery codes could not be regenerated."));
       }
     } finally {
       setTotpBusy(false);
@@ -706,7 +706,7 @@ export default function SettingsClient() {
     setDeleteNotice(null);
 
     if (deleteConfirmText !== "DELETE") {
-      setDeleteError('Onay metni olarak "DELETE" yazmalisiniz.');
+      setDeleteError('You must type "DELETE" as the confirmation text.');
       setDeleteBusy(false);
       return;
     }
@@ -729,8 +729,8 @@ export default function SettingsClient() {
     } catch (error) {
       if (error instanceof AccountStepUpRequiredError) {
         openStepUpDialog(error, {
-          title: "Hesap Silmeyi Dogrula",
-          description: "Bu geri alinmaz islem icin son kez kimliginizi dogrulayin.",
+          title: "Verify Account Deletion",
+          description: "Verify your identity one last time for this irreversible action.",
           run: async (stepUp) => {
             const result = await requestAccountDeletion({
               confirm: deleteConfirmText,
@@ -744,7 +744,7 @@ export default function SettingsClient() {
           },
         });
       } else {
-        setDeleteError(toErrorMessage(error, "Hesap silinemedi."));
+        setDeleteError(toErrorMessage(error, "Account could not be deleted."));
       }
     } finally {
       setDeleteBusy(false);
@@ -764,23 +764,23 @@ export default function SettingsClient() {
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold bg-gradient-to-r from-foreground to-gray-400 bg-clip-text text-transparent">
-            Ayarlar
+            Settings
           </h1>
-          <p className="text-muted-foreground mt-1">Hesap, guvenlik ve faturalandirma ayarlarinizi yonetin.</p>
+          <p className="text-muted-foreground mt-1">Manage your account, security, and billing settings.</p>
         </div>
         <div className="flex items-center gap-3">
           <Link
             href="/dashboard"
             className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all"
           >
-            <Zap className="w-4 h-4" /> Kesfe Don
+            <Zap className="w-4 h-4" /> Back to Discovery
           </Link>
         </div>
       </div>
 
       <div
         role="tablist"
-        aria-label="Ayar sekmeleri"
+        aria-label="Settings tabs"
         className="flex items-center gap-2 p-1.5 bg-card/60 rounded-2xl border border-border/10 w-fit backdrop-blur-md"
       >
         {TAB_ITEMS.map((tab) => (
@@ -832,23 +832,23 @@ export default function SettingsClient() {
       {activeTab === "general" && (
         <div id="settings-panel-general" role="tabpanel" aria-labelledby="settings-tab-general" className="space-y-6">
           <div className="bg-card border border-border/10 rounded-2xl p-6">
-            <h2 className="text-lg font-bold text-foreground mb-4">Genel Profil</h2>
+            <h2 className="text-lg font-bold text-foreground mb-4">General Profile</h2>
 
             <form onSubmit={handleNameSave} className="space-y-4 max-w-2xl">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Ad Soyad</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Full Name</label>
                   <input
                     type="text"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                     className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
-                    placeholder="Ad Soyad"
+                    placeholder="Full name"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">E-posta</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Email</label>
                   <input
                     type="email"
                     value={profile?.email || ""}
@@ -859,19 +859,19 @@ export default function SettingsClient() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-foreground/70">
-                <div>Kayit Tarihi: <span className="text-foreground/80">{formatDate(profile?.createdAt || null)}</span></div>
-                <div>Son Giris: <span className="text-foreground/80">{formatDate(profile?.lastLoginAt || null)}</span></div>
-                <div>Son IP: <span className="text-foreground/80">{profile?.lastLoginIp || "-"}</span></div>
+                <div>Created At: <span className="text-foreground/80">{formatDate(profile?.createdAt || null)}</span></div>
+                <div>Last Sign-In: <span className="text-foreground/80">{formatDate(profile?.lastLoginAt || null)}</span></div>
+                <div>Last IP: <span className="text-foreground/80">{profile?.lastLoginIp || "-"}</span></div>
               </div>
 
               <div className="rounded-2xl border border-border/10 bg-black/20 p-4 text-sm">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-bold text-foreground">E-posta Dogrulama</div>
+                    <div className="font-bold text-foreground">Email Verification</div>
                     <div className="mt-1 text-foreground/65">
                       {profile?.emailVerified
-                        ? `Dogrulandi: ${formatDate(profile.emailVerified)}`
-                        : "E-posta adresiniz henuz dogrulanmadi."}
+                        ? `Verified: ${formatDate(profile.emailVerified)}`
+                        : "Your email address has not been verified yet."}
                     </div>
                   </div>
                   <span
@@ -896,13 +896,13 @@ export default function SettingsClient() {
                 className="inline-flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
               >
                 {nameBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                Kaydet
+                Save
               </button>
             </form>
           </div>
 
           <div className="bg-card border border-border/10 rounded-2xl p-6">
-            <h2 className="text-lg font-bold text-foreground mb-4">Son Guvenlik Olaylari</h2>
+            <h2 className="text-lg font-bold text-foreground mb-4">Recent Security Events</h2>
             {profile?.recentSecurityEvents?.length ? (
               <div className="space-y-3">
                 {profile.recentSecurityEvents.map((event) => (
@@ -912,42 +912,42 @@ export default function SettingsClient() {
                   >
                     <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
                       <div className="font-semibold text-foreground">{event.action}</div>
-                      <div className="text-xs text-foreground/50">{new Date(event.createdAt).toLocaleString("tr-TR")}</div>
+                      <div className="text-xs text-foreground/50">{new Date(event.createdAt).toLocaleString("en-US")}</div>
                     </div>
                     <div className="mt-1 text-xs text-foreground/55">
-                      Kaynak IP: {event.ip || "-"}
+                      Source IP: {event.ip || "-"}
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
               <div className="rounded-2xl border border-border/10 bg-black/20 px-4 py-6 text-sm text-foreground/50">
-                Henuz guvenlik olayi kaydi yok.
+                No security events yet.
               </div>
             )}
           </div>
 
           <div className="bg-card border border-border/10 rounded-2xl p-6">
-            <h2 className="text-lg font-bold text-foreground mb-2">E-posta Degistir</h2>
+            <h2 className="text-lg font-bold text-foreground mb-2">Change Email</h2>
             <p className="text-sm text-foreground/70 mb-4">
-              Yeni adrese dogrulama baglantisi gonderilir. Hesap tipinize gore sifre veya OTP istenebilir.
+              A verification link will be sent to the new address. Depending on your account type, you may be asked for a password or OTP.
             </p>
 
             <form onSubmit={handleEmailChange} className="space-y-4 max-w-2xl">
               <div>
-                <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Yeni E-posta</label>
+                <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">New Email</label>
                 <input
                   type="email"
                   value={newEmail}
                   onChange={(event) => setNewEmail(event.target.value)}
                   className="mt-2 w-full h-11 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
-                  placeholder="yeni@ornek.com"
+                  placeholder="new@example.com"
                 />
               </div>
 
               {profile?.hasPassword ? (
                 <div>
-                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Mevcut Sifre</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Current Password</label>
                   <input
                     type="password"
                     value={emailPassword}
@@ -961,7 +961,7 @@ export default function SettingsClient() {
               {!profile?.hasPassword && emailChangeNeedsOtp ? (
                 <div>
                   <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">
-                    OTP Kodu {emailChangeMethods.length ? `(${emailChangeMethods.join(" + ")})` : ""}
+                    OTP Code {emailChangeMethods.length ? `(${emailChangeMethods.join(" + ")})` : ""}
                   </label>
                   <input
                     type="text"
@@ -983,7 +983,7 @@ export default function SettingsClient() {
                 className="inline-flex items-center gap-2 bg-foreground text-background hover:bg-foreground/85 px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
               >
                 {emailChangeBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                E-postayi Guncelle
+                Update Email
               </button>
             </form>
           </div>
@@ -995,13 +995,13 @@ export default function SettingsClient() {
           <div className="bg-card border border-border/10 rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Lock className="w-5 h-5 text-primary" />
-              <h2 className="text-lg font-bold text-foreground">Sifre Degistir</h2>
+              <h2 className="text-lg font-bold text-foreground">Change Password</h2>
             </div>
 
             <form onSubmit={handlePasswordChange} className="space-y-4 max-w-2xl">
               {profile?.hasPassword ? (
                 <div>
-                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Mevcut Sifre</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Current Password</label>
                   <input
                     type="password"
                     value={currentPassword}
@@ -1012,13 +1012,13 @@ export default function SettingsClient() {
                 </div>
               ) : (
                 <div className="rounded-xl border border-blue-500/20 bg-blue-500/10 px-4 py-3 text-sm text-blue-200">
-                  Bu hesapta sifre tanimli degil. Yeni bir sifre belirleyebilirsiniz.
+                  No password is currently set for this account. You can create one now.
                 </div>
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Yeni Sifre</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">New Password</label>
                   <input
                     type="password"
                     value={nextPassword}
@@ -1028,7 +1028,7 @@ export default function SettingsClient() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Yeni Sifre Tekrar</label>
+                  <label className="text-xs text-foreground/65 font-bold uppercase tracking-wider">Confirm New Password</label>
                   <input
                     type="password"
                     value={confirmPassword}
@@ -1039,7 +1039,7 @@ export default function SettingsClient() {
                 </div>
               </div>
 
-              <p className="text-xs text-foreground/70">Sifre en az 10 karakter ve buyuk/kucuk harf, rakam, sembol icermelidir.</p>
+              <p className="text-xs text-foreground/70">Password must be at least 10 characters and include uppercase, lowercase, numbers, and symbols.</p>
 
               {passwordError ? <p className="text-sm text-red-400">{passwordError}</p> : null}
               {passwordNotice ? <p className="text-sm text-emerald-400">{passwordNotice}</p> : null}
@@ -1050,7 +1050,7 @@ export default function SettingsClient() {
                 className="inline-flex items-center gap-2 bg-foreground text-background hover:bg-foreground/85 px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
               >
                 {passwordBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                Sifreyi Guncelle
+                Update Password
               </button>
             </form>
           </div>
@@ -1058,20 +1058,20 @@ export default function SettingsClient() {
           <div className="bg-card border border-border/10 rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-4">
               <Smartphone className="w-5 h-5 text-primary" />
-              <h2 className="text-lg font-bold text-foreground">Iki Asamali Dogrulama (2FA)</h2>
+              <h2 className="text-lg font-bold text-foreground">Two-Factor Authentication (2FA)</h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-2xl border border-border/10 bg-muted/20 p-4">
                 <div className="flex items-center gap-2 mb-2">
                   <Mail className="w-4 h-4 text-foreground/60" />
-                  <h3 className="text-sm font-bold text-foreground">E-posta 2FA</h3>
+                  <h3 className="text-sm font-bold text-foreground">Email 2FA</h3>
                 </div>
-                <p className="text-xs text-foreground/65 mb-4">Girislerde e-posta kodu sorulur.</p>
+                <p className="text-xs text-foreground/65 mb-4">An email code is required during sign-in.</p>
 
                 <div className="flex items-center justify-between">
                   <span className={cn("text-xs font-bold uppercase", profile?.twoFactorEmailEnabled ? "text-emerald-400" : "text-foreground/55")}>
-                    {profile?.twoFactorEmailEnabled ? "Aktif" : "Pasif"}
+                    {profile?.twoFactorEmailEnabled ? "Active" : "Inactive"}
                   </span>
                   <button
                     onClick={handleToggleEmail2fa}
@@ -1083,7 +1083,7 @@ export default function SettingsClient() {
                         : "bg-muted/30 text-foreground hover:bg-muted/50"
                     )}
                   >
-                    {email2faBusy ? "Isleniyor..." : profile?.twoFactorEmailEnabled ? "Devre Disi" : "Etkinlestir"}
+                    {email2faBusy ? "Processing..." : profile?.twoFactorEmailEnabled ? "Disable" : "Enable"}
                   </button>
                 </div>
               </div>
@@ -1093,12 +1093,12 @@ export default function SettingsClient() {
                   <Lock className="w-4 h-4 text-foreground/60" />
                   <h3 className="text-sm font-bold text-foreground">Authenticator</h3>
                 </div>
-                <p className="text-xs text-foreground/65 mb-4">Google Authenticator veya benzeri TOTP uygulamalariyla kullanilir.</p>
+                <p className="text-xs text-foreground/65 mb-4">Use with Google Authenticator or similar TOTP apps.</p>
 
                 {!totpSetupState ? (
                   <div className="space-y-3">
                     <div className={cn("text-xs font-bold uppercase", profile?.twoFactorTotpEnabled ? "text-emerald-400" : "text-foreground/55")}>
-                      {profile?.twoFactorTotpEnabled ? "Aktif" : "Pasif"}
+                      {profile?.twoFactorTotpEnabled ? "Active" : "Inactive"}
                     </div>
 
                     {!profile?.twoFactorTotpEnabled ? (
@@ -1107,7 +1107,7 @@ export default function SettingsClient() {
                         disabled={totpBusy || profileLoading}
                         className="px-3 py-2 rounded-lg text-xs font-bold bg-muted/30 text-foreground hover:bg-muted/50 transition-all disabled:opacity-60"
                       >
-                        {totpBusy ? "Kuruluyor..." : "Kur"}
+                        {totpBusy ? "Setting up..." : "Set Up"}
                       </button>
                     ) : !confirmDisableTotp ? (
                       <button
@@ -1115,7 +1115,7 @@ export default function SettingsClient() {
                         disabled={totpBusy || profileLoading}
                         className="px-3 py-2 rounded-lg text-xs font-bold bg-red-500/10 text-red-300 hover:bg-red-500/20 transition-all disabled:opacity-60"
                       >
-                        Devre Disi Birak
+                        Turn Off
                       </button>
                     ) : (
                       <div className="flex items-center gap-2">
@@ -1168,19 +1168,19 @@ export default function SettingsClient() {
             {email2faNotice ? <p className="text-sm text-emerald-400 mt-4">{email2faNotice}</p> : null}
             {totpError ? <p className="text-sm text-red-400 mt-2">{totpError}</p> : null}
             {totpNotice ? <p className="text-sm text-emerald-400 mt-2">{totpNotice}</p> : null}
-            <p className="text-xs text-foreground/65 mt-3">Genel 2FA Durumu: {profile?.twoFactorEnabled ? "Aktif" : "Pasif"}</p>
+            <p className="text-xs text-foreground/65 mt-3">Overall 2FA Status: {profile?.twoFactorEnabled ? "Active" : "Inactive"}</p>
           </div>
 
           <div className="bg-card border border-border/10 rounded-2xl p-6">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div>
-                <h2 className="text-lg font-bold text-foreground">Recovery Code'lar</h2>
+                <h2 className="text-lg font-bold text-foreground">Recovery Codes</h2>
                 <p className="mt-1 text-sm text-foreground/65">
-                  Authenticator koduna ulasamadiginizda bu tek kullanimlik kodlarla giris yapabilirsiniz.
+                  If you cannot access your authenticator code, you can sign in with these one-time codes.
                 </p>
               </div>
               <div className="text-sm text-foreground/70">
-                Kalan kod: <span className="font-bold text-foreground">{profile?.recoveryCodesRemaining ?? 0}</span>
+                Codes left: <span className="font-bold text-foreground">{profile?.recoveryCodesRemaining ?? 0}</span>
               </div>
             </div>
 
@@ -1192,20 +1192,20 @@ export default function SettingsClient() {
                 className="inline-flex items-center gap-2 rounded-xl border border-border/10 bg-muted/30 px-4 py-2 text-sm font-bold text-foreground transition-all hover:bg-muted/50 disabled:opacity-60"
               >
                 {totpBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                Recovery Code Yenile
+                Regenerate Recovery Codes
               </button>
               {!profile?.twoFactorTotpEnabled ? (
-                <span className="text-xs text-foreground/50">Recovery code'lar icin once authenticator etkin olmali.</span>
+                <span className="text-xs text-foreground/50">Authenticator must be enabled before you can regenerate recovery codes.</span>
               ) : null}
             </div>
 
             {recoveryCodes.length > 0 ? (
               <div className="mt-4 rounded-2xl border border-amber-500/20 bg-amber-500/10 p-4">
                 <div className="text-xs font-black uppercase tracking-widest text-amber-100">
-                  Yeni Recovery Code'lariniz
+                  Your New Recovery Codes
                 </div>
                 <p className="mt-2 text-sm text-amber-50/85">
-                  Bu kodlar sadece bir kez gosterilir. Guvenli bir yerde saklayin.
+                  These codes are shown only once. Store them somewhere safe.
                 </p>
                 <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {recoveryCodes.map((code) => (
@@ -1221,13 +1221,13 @@ export default function SettingsClient() {
           <div className="bg-red-500/5 border border-red-500/20 rounded-2xl p-6">
             <div className="flex items-center gap-2 mb-2">
               <AlertTriangle className="w-5 h-5 text-red-400" />
-              <h2 className="text-lg font-bold text-foreground">Hesabi Sil</h2>
+              <h2 className="text-lg font-bold text-foreground">Delete Account</h2>
             </div>
-          <p className="text-sm text-red-200/70 mb-4">Bu islem geri alinamaz. Tum verileriniz kalici olarak silinir.</p>
+          <p className="text-sm text-red-200/70 mb-4">This action cannot be undone. All your data will be permanently deleted.</p>
 
             <form onSubmit={handleDeleteAccount} className="space-y-4 max-w-2xl">
               <div>
-                  <label className="text-xs text-red-200/70 font-bold uppercase tracking-wider">Onay icin DELETE yazin</label>
+                  <label className="text-xs text-red-200/70 font-bold uppercase tracking-wider">Type DELETE to confirm</label>
                 <input
                   value={deleteConfirmText}
                   onChange={(event) => setDeleteConfirmText(event.target.value)}
@@ -1238,7 +1238,7 @@ export default function SettingsClient() {
 
               {profile?.hasPassword ? (
                 <div>
-                  <label className="text-xs text-red-200/70 font-bold uppercase tracking-wider">Mevcut Sifre</label>
+                  <label className="text-xs text-red-200/70 font-bold uppercase tracking-wider">Current Password</label>
                   <input
                     type="password"
                     value={deletePassword}
@@ -1252,7 +1252,7 @@ export default function SettingsClient() {
               {!profile?.hasPassword && deleteNeedsOtp ? (
                 <div>
                   <label className="text-xs text-red-200/70 font-bold uppercase tracking-wider">
-                    OTP Kodu {deleteMethods.length ? `(${deleteMethods.join(" + ")})` : ""}
+                    OTP Code {deleteMethods.length ? `(${deleteMethods.join(" + ")})` : ""}
                   </label>
                   <input
                     type="text"
@@ -1274,7 +1274,7 @@ export default function SettingsClient() {
                 className="inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
               >
                 {deleteBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                Hesabi Sil
+                Delete Account
               </button>
             </form>
           </div>
@@ -1294,7 +1294,7 @@ export default function SettingsClient() {
               <div>
                 <div className="flex items-center gap-2">
                   <CreditCard className="w-5 h-5 text-primary" />
-                  <h2 className="text-lg font-bold text-foreground">Mevcut Paket</h2>
+                  <h2 className="text-lg font-bold text-foreground">Current Plan</h2>
                   <span className="text-[10px] font-black uppercase tracking-widest bg-primary/10 text-primary px-2 py-1 rounded-full">
                     {tier}
                   </span>
@@ -1304,8 +1304,8 @@ export default function SettingsClient() {
 
               <div className="text-right">
                 <div className="text-3xl font-black text-foreground tabular-nums">{credits.toLocaleString()}</div>
-                <div className="text-xs text-muted-foreground uppercase font-bold">Kalan Kredi</div>
-                <div className="mt-1 text-[11px] text-foreground/70">Plan hakki: {plan.credits.toLocaleString()} / ay</div>
+                <div className="text-xs text-muted-foreground uppercase font-bold">Credits Remaining</div>
+                <div className="mt-1 text-[11px] text-foreground/70">Plan allowance: {plan.credits.toLocaleString()} / month</div>
               </div>
             </div>
 
@@ -1317,7 +1317,7 @@ export default function SettingsClient() {
                 <span>
                   {credits.toLocaleString()} / {plan.credits.toLocaleString()}
                 </span>
-              {credits < 25 ? <span className="text-yellow-200">Dusuk bakiye</span> : null}
+              {credits < 25 ? <span className="text-yellow-200">Low balance</span> : null}
               </div>
             </div>
 
@@ -1328,7 +1328,7 @@ export default function SettingsClient() {
                 className="inline-flex items-center gap-2 bg-muted/30 hover:bg-muted/50 border border-border/10 text-foreground px-4 py-2 rounded-xl text-sm font-bold transition-all disabled:opacity-60"
               >
                 {commerceBusy === "portal" ? <Loader2 className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
-                Aboneligi Yonet
+                Manage Subscription
               </button>
             </div>
           </div>
@@ -1341,21 +1341,21 @@ export default function SettingsClient() {
                     summary.apiUsage.state === "WARNING" ? "text-yellow-400" :
                       summary.apiUsage.state === "CACHE_ONLY" ? "text-orange-400" : "text-red-400"
                 )} />
-                <h2 className="text-lg font-bold text-foreground">Maliyet Sağlığı</h2>
+                <h2 className="text-lg font-bold text-foreground">Cost Health</h2>
                 <span className={cn("text-[10px] font-black uppercase tracking-widest px-2 py-1 rounded-full",
                   summary.apiUsage.state === "NORMAL" ? "bg-emerald-500/10 text-emerald-400" :
                     summary.apiUsage.state === "WARNING" ? "bg-yellow-500/10 text-yellow-400" :
                       summary.apiUsage.state === "CACHE_ONLY" ? "bg-orange-500/10 text-orange-400" : "bg-red-500/10 text-red-400"
                 )}>
                   {summary.apiUsage.state === "NORMAL" ? "Normal" :
-                    summary.apiUsage.state === "WARNING" ? "Dikkat" :
-                      summary.apiUsage.state === "CACHE_ONLY" ? "Kısıtlı Mod" : "Limit Doldu"}
+                    summary.apiUsage.state === "WARNING" ? "Warning" :
+                      summary.apiUsage.state === "CACHE_ONLY" ? "Restricted Mode" : "Limit Reached"}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
-                  <div className="text-sm text-muted-foreground mb-1">Google API Harcaması (Tahmini)</div>
+                  <div className="text-sm text-muted-foreground mb-1">Estimated Google API Spend</div>
                   <div className="text-2xl font-black text-foreground tabular-nums">
                     ${summary.apiUsage.spend.toFixed(2)}
                     <span className="text-sm text-muted-foreground font-normal ml-1">/ ${summary.apiUsage.limit.toFixed(2)}</span>
@@ -1375,17 +1375,17 @@ export default function SettingsClient() {
 
                 <div className="space-y-2 text-sm text-muted-foreground">
                   <div className="flex justify-between">
-                    <span>Limit Durumu:</span>
+                    <span>Usage Level:</span>
                     <span className="text-foreground font-bold">%{((summary.apiUsage.usageRatio || 0) * 100).toFixed(1)}</span>
                   </div>
                   {summary.apiUsage.state === "CACHE_ONLY" && (
                     <div className="text-orange-300 text-xs bg-orange-500/10 p-2 rounded-lg border border-orange-500/20">
-                      Limitin %90'ına ulaştınız. Yeni Google aramaları durduruldu, sadece önbellekteki verilerle arama yapabilirsiniz.
+                      You have reached 90% of the limit. New Google searches are paused, and only cached data is available.
                     </div>
                   )}
                   {summary.apiUsage.state === "BLOCKED" && (
                     <div className="text-red-300 text-xs bg-red-500/10 p-2 rounded-lg border border-red-500/20">
-                      Aylık limitiniz doldu. Arama servisi bir sonraki aya kadar durduruldu.
+                      Your monthly limit has been reached. Search is paused until next month.
                     </div>
                   )}
                 </div>
@@ -1394,7 +1394,7 @@ export default function SettingsClient() {
           )}
 
           <div className="space-y-3">
-            <h3 className="text-lg font-bold text-foreground">Planlar</h3>
+            <h3 className="text-lg font-bold text-foreground">Plans</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
               {(Object.entries(PLANS) as [SubscriptionTier, (typeof PLANS)["FREE"]][]).map(([key, nextPlan]) => {
                 const isActive = key === tier;
@@ -1412,7 +1412,7 @@ export default function SettingsClient() {
                   >
                     {isPopular ? (
                       <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-primary to-purple-600 text-foreground text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider shadow-lg">
-                        En Populer
+                        Most Popular
                       </div>
                     ) : null}
 
@@ -1420,22 +1420,22 @@ export default function SettingsClient() {
                       <div className="text-xs font-black uppercase tracking-widest text-foreground/65">{nextPlan.name}</div>
                       <div className="mt-2 flex items-baseline gap-1">
                         <span className="text-3xl font-black text-foreground">{nextPlan.price}</span>
-                        {nextPlan.price !== "$0" ? <span className="text-sm text-muted-foreground">/ay</span> : null}
+                        {nextPlan.price !== "$0" ? <span className="text-sm text-muted-foreground">/month</span> : null}
                       </div>
                     </div>
 
                     <ul className="flex-1 space-y-3 mb-6 text-sm text-muted-foreground">
                       <li className="flex items-center gap-2">
                         <Zap className="w-4 h-4 text-yellow-400 shrink-0" />
-                        <span className="font-bold text-foreground">{nextPlan.credits.toLocaleString()}</span> kredi / ay
+                        <span className="font-bold text-foreground">{nextPlan.credits.toLocaleString()}</span> credits / month
                       </li>
                       <li className="flex items-center gap-2">
                         <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span className="text-foreground">{nextPlan.resultsPerSearch}</span> sonuc / arama
+                        <span className="text-foreground">{nextPlan.resultsPerSearch}</span> results / search
                       </li>
                       <li className="flex items-center gap-2">
                         <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                        {nextPlan.maxHistoryDays} gun gecmis
+                        {nextPlan.maxHistoryDays} days of history
                       </li>
                     </ul>
 
@@ -1454,11 +1454,11 @@ export default function SettingsClient() {
                       {commerceBusy === `plan:${key}` ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
                       ) : isActive ? (
-                        "Mevcut Plan"
+                        "Current Plan"
                       ) : key === "FREE" ? (
-                        "Ucretsiz"
+                        "Free"
                       ) : (
-                        "Plani Sec"
+                        "Choose Plan"
                       )}
                     </button>
                   </div>
@@ -1468,7 +1468,7 @@ export default function SettingsClient() {
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-lg font-bold text-foreground">Tek Seferlik Kredi Yukle</h3>
+            <h3 className="text-lg font-bold text-foreground">One-Time Credit Top-Up</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {TOPUP_PACKS.map((pack) => (
                 <div key={pack.id} className="bg-muted/20 border border-border/10 rounded-2xl p-5">
@@ -1476,7 +1476,7 @@ export default function SettingsClient() {
                     <div className="text-foreground font-black">{pack.label}</div>
                     <div className="text-[10px] font-bold uppercase tracking-widest text-foreground/65">Top-up</div>
                   </div>
-                  <div className="mt-1 text-xs text-foreground/70">{pack.credits.toLocaleString()} kredi ekler</div>
+                  <div className="mt-1 text-xs text-foreground/70">{pack.credits.toLocaleString()} credits added</div>
 
                   <button
                     onClick={() => handleTopup(pack.id)}
@@ -1484,15 +1484,15 @@ export default function SettingsClient() {
               className="mt-4 w-full inline-flex items-center justify-center gap-2 bg-foreground text-background hover:bg-foreground/85 font-bold text-sm py-3 rounded-xl transition-all disabled:opacity-60"
                   >
                     {commerceBusy === `topup:${pack.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                    Satin Al
+                    Buy Now
                   </button>
                 </div>
               ))}
             </div>
             <p className="text-xs text-foreground/65">
-              Stripe kredi paketleri icin <span className="font-mono">STRIPE_TOPUP_1000_PRICE_ID</span>,{" "}
+              Stripe top-up packs require <span className="font-mono">STRIPE_TOPUP_1000_PRICE_ID</span>,{" "}
               <span className="font-mono">STRIPE_TOPUP_5000_PRICE_ID</span>,{" "}
-              <span className="font-mono">STRIPE_TOPUP_20000_PRICE_ID</span> env degiskenleri gerekir.
+              <span className="font-mono">STRIPE_TOPUP_20000_PRICE_ID</span> environment variables.
             </p>
           </div>
 
@@ -1513,3 +1513,5 @@ export default function SettingsClient() {
     </div>
   );
 }
+
+

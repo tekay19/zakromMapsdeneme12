@@ -15,13 +15,19 @@ interface ProfileTabsProps {
     initialTab?: string;
 }
 
-export default function ProfileTabs({ userProfile, session, history, onUpdate, initialTab = "general" }: ProfileTabsProps) {
+export default function ProfileTabs({
+    userProfile,
+    session: _session,
+    history,
+    onUpdate,
+    initialTab = "general",
+}: ProfileTabsProps) {
     const [activeTab, setActiveTab] = useState(initialTab);
 
     const tabs = [
-        { id: "general", label: "Genel Bilgiler", icon: User },
-        { id: "security", label: "Güvenlik", icon: Shield },
-        { id: "billing", label: "Abonelik ve Kullanım", icon: CreditCard },
+        { id: "general", label: "General", icon: User },
+        { id: "security", label: "Security", icon: Shield },
+        { id: "billing", label: "Billing & Usage", icon: CreditCard },
     ];
 
     return (

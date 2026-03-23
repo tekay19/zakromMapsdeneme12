@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -51,11 +51,12 @@ import {
   resolveSubscriptionTier,
 } from "@/lib/plans";
 import {
+  getExportEmailPolicyText,
   getSearchCreditCost,
   getSearchPageCreditCost,
+  getStandardExportCreditCost,
   getStructuredExportCreditCost,
   getUnlockContactCreditCost,
-  getVisualExportCreditCost,
 } from "@/lib/constants/pricing";
 
 import { resolveUnlockedEmptyEmailState } from "@/app/dashboard/email-cell-state";
@@ -369,17 +370,17 @@ export default function DashboardClient() {
           setNextPageToken(undefined);
           setError(
             (res as any).message ||
-              "Arama cache'i süresi dolmuş. Yeniden arama yapmanız gerekiyor.",
+              "Search cache expired. Please run the search again.",
           );
         } else {
-          setError("Arama geçmişi yüklenemedi.");
+          setError("Search history could not be loaded.");
         }
       } catch (error: unknown) {
         if (!cancelled)
           setError(
             error instanceof Error
               ? error.message
-              : "Arama geçmişi yüklenemedi.",
+              : "Search history could not be loaded.",
           );
       } finally {
         if (!cancelled) setLoadingHistoryResults(false);
@@ -435,7 +436,7 @@ export default function DashboardClient() {
   const searchBlockedForCredits = currentCredits < minimumSearchCredits;
   const loadMoreBlockedForCredits = currentCredits < minimumPageLoadCredits;
   const searchBlockedMessage = searchBlockedForCredits
-    ? `Arama yapmak icin en az ${minimumSearchCredits} kredi gerekli.`
+    ? `You need at least ${minimumSearchCredits} credits to run a search.`
     : undefined;
 
   const report = useMemo(() => {
@@ -464,12 +465,19 @@ export default function DashboardClient() {
   }, [results, filtered]);
 
   const exportCostPreview = useMemo(() => {
-    const locked = filtered.filter((p) => !p.emailUnlocked).length;
-    const baseExportCost = getStructuredExportCreditCost(filtered.length);
-    return (
-      baseExportCost + (includeEmails ? getUnlockContactCreditCost(locked) : 0)
-    );
-  }, [includeEmails, filtered]);
+    return getStructuredExportCreditCost(filtered.length);
+  }, [filtered]);
+  const exportReadyEmailCount = useMemo(
+    () =>
+      filtered.filter(
+        (place) =>
+          Boolean(place.emailUnlocked) &&
+          Array.isArray(place.emails) &&
+          place.emails.length > 0,
+      ).length,
+    [filtered],
+  );
+  const exportEmailPolicyText = getExportEmailPolicyText();
 
   const markPlaceIdsHighlighted = useCallback((placeIds: string[]) => {
     const uniqueIds = Array.from(new Set(placeIds.filter(Boolean)));
@@ -555,7 +563,7 @@ export default function DashboardClient() {
       clearUnlockJobSession(unlockJobId!);
       setUnlockNotice({
         kind: "success",
-        text: `E-posta kazıma tamamlandı. ${progress.withEmail} kayıtta email bulundu.`,
+        text: `Email enrichment completed. Email was found in ${progress.withEmail} records.`,
         jobId: unlockJobId,
         updatedAtMs: Date.now(),
       });
@@ -578,8 +586,8 @@ export default function DashboardClient() {
         kind: "info",
         text:
           refundAmount > 0
-            ? `İşlem iptal edildi. ${refundedPlaces} site için ${refundAmount} kredi iade edildi.`
-            : "İşlem iptal edildi.",
+            ? `The job was canceled. ${refundAmount} credits were refunded for ${refundedPlaces} sites.`
+            : "The job was canceled.",
         jobId: unlockJobId,
         updatedAtMs: Date.now(),
       });
@@ -606,7 +614,7 @@ export default function DashboardClient() {
         setCancelling(false);
         setUnlockNotice({
           kind: "error",
-          text: data.error || "İptal edilemedi.",
+          text: data.error || "Cancel request failed.",
           jobId: unlockJobId,
           updatedAtMs: Date.now(),
         });
@@ -616,7 +624,7 @@ export default function DashboardClient() {
       setCancelling(false);
       setUnlockNotice({
         kind: "error",
-        text: "İptal isteği gönderilemedi.",
+        text: "Cancel request could not be sent.",
         jobId: unlockJobId,
         updatedAtMs: Date.now(),
       });
@@ -665,7 +673,7 @@ export default function DashboardClient() {
     }
     setUnlockNotice({
       kind: "info",
-      text: "Arka plan e-posta kazıma işlemi geri yüklendi.",
+      text: "Background email enrichment was restored.",
       jobId: restored.jobId,
       updatedAtMs: Date.now(),
     });
@@ -755,7 +763,7 @@ export default function DashboardClient() {
             setSearching(false);
             setSearchJobId(null);
             setSearchJobContext(null);
-            setError(data.error || "Arama başarısız oldu.");
+            setError(data.error || "Search failed.");
             setWideSearchProgress((prev) =>
               prev
                 ? {
@@ -831,7 +839,7 @@ export default function DashboardClient() {
           if (data.status !== "cancelled") {
             setUnlockNotice({
               kind: "success",
-              text: "E-posta kazıma tamamlandı.",
+              text: "Email enrichment completed.",
               jobId: unlockJobId,
               updatedAtMs: Date.now(),
             });
@@ -850,7 +858,7 @@ export default function DashboardClient() {
           clearUnlockJobSession(unlockJobId);
           setUnlockNotice({
             kind: "error",
-            text: data.error || "E-posta kazıma işlemi tamamlanamadı.",
+            text: data.error || "Email enrichment could not be completed.",
             jobId: unlockJobId,
             updatedAtMs: Date.now(),
           });
@@ -900,7 +908,7 @@ export default function DashboardClient() {
     options?: SearchFormSearchOptions,
   ) => {
     if (searchBlockedForCredits) {
-      setError(searchBlockedMessage || "Arama yapmak icin yeterli kredi yok.");
+      setError(searchBlockedMessage || "You do not have enough credits to run a search.");
       return;
     }
     setError(null);
@@ -1003,7 +1011,7 @@ export default function DashboardClient() {
           ) {
             setSearchInfo(
               error.message ||
-                "Geniş keşif canary aşamasında. Standart arama çalıştırıldı.",
+                "Wide discovery is currently in canary mode. A standard search was run instead.",
             );
             await runStandardSearch();
             return;
@@ -1017,7 +1025,7 @@ export default function DashboardClient() {
       setSearching(false);
       setSearchMode("standard");
       setWideSearchProgress(null);
-      setError(error instanceof Error ? error.message : "Arama başarısız.");
+      setError(error instanceof Error ? error.message : "Search failed.");
     }
   };
 
@@ -1026,7 +1034,7 @@ export default function DashboardClient() {
       return;
     if (loadMoreBlockedForCredits) {
       setError(
-        `Daha fazla sonuc yuklemek icin en az ${minimumPageLoadCredits} kredi gerekli.`,
+        `You need at least ${minimumPageLoadCredits} credits to load more results.`,
       );
       return;
     }
@@ -1058,7 +1066,7 @@ export default function DashboardClient() {
         );
       }
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : "Sayfa yüklenemedi.");
+      setError(error instanceof Error ? error.message : "Page could not be loaded.");
     } finally {
       setLoadingMore(false);
     }
@@ -1078,7 +1086,7 @@ export default function DashboardClient() {
       if (unlockJobId) {
         setUnlockNotice({
           kind: "info",
-          text: "Önce devam eden e-posta kazıma işleminin tamamlanmasını bekleyin.",
+          text: "Wait for the current email enrichment job to finish first.",
           jobId: unlockJobId,
           updatedAtMs: Date.now(),
         });
@@ -1089,7 +1097,7 @@ export default function DashboardClient() {
         if (!res.ok) {
           setUnlockNotice({
             kind: "error",
-            text: res.error || "Mail kilidi açılamadı.",
+            text: res.error || "Email unlock could not be completed.",
             updatedAtMs: Date.now(),
           });
           return;
@@ -1110,7 +1118,7 @@ export default function DashboardClient() {
           setUnlockProgress(null);
           setUnlockNotice({
             kind: "info",
-            text: "E-posta kazıma kuyruğa alındı. Sonuçlar geldikçe listede güncellenecek.",
+            text: "Email enrichment was queued. The list will update as results arrive.",
             jobId: res.jobId,
             updatedAtMs: Date.now(),
           });
@@ -1128,14 +1136,14 @@ export default function DashboardClient() {
         unlockProgressRef.current = null;
         setUnlockNotice({
           kind: "success",
-          text: "E-posta kazıma tamamlandı.",
+          text: "Email enrichment completed.",
           updatedAtMs: Date.now(),
         });
       } catch (error: unknown) {
         setUnlockNotice({
           kind: "error",
           text:
-            error instanceof Error ? error.message : "Mail kilidi açılamadı.",
+            error instanceof Error ? error.message : "Email unlock could not be completed.",
           updatedAtMs: Date.now(),
         });
       }
@@ -1192,7 +1200,7 @@ export default function DashboardClient() {
       await refreshAll(true);
     } catch (error: unknown) {
       setError(
-        error instanceof Error ? error.message : "Gorsel export baslatilamadi.",
+        error instanceof Error ? error.message : "Visual export could not be started.",
       );
     }
   };
@@ -1207,8 +1215,8 @@ export default function DashboardClient() {
       ? `/api/exports/${exportJobId}?download=true`
       : null;
   const activeExportLabel = visualExportJobId
-    ? `Harita Export ${visualExportFormat ? `(${visualExportFormat.toUpperCase()})` : ""}`.trim()
-    : "Veri Export";
+    ? `Map Export ${visualExportFormat ? `(${visualExportFormat.toUpperCase()})` : ""}`.trim()
+    : "Data Export";
 
   return (
     <div className="space-y-12 pb-24 selection:bg-primary/30 selection:text-primary-foreground">
@@ -1223,14 +1231,14 @@ export default function DashboardClient() {
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
             </span>
-            Canli Veri Akisi
+            Live Data Feed
           </div>
           <h1 className="text-5xl font-black tracking-tight bg-gradient-to-br from-foreground via-foreground to-foreground/40 bg-clip-text text-transparent drop-shadow-2xl">
             Lead Discovery <span className="text-primary italic">Engine</span>
           </h1>
           <p className="text-lg text-foreground/50 mt-4 font-medium max-w-xl leading-relaxed">
-            Yeni nesil yapay zeka destekli lead tarama ve analiz sistemiyle
-            isletmenizi büyütün.
+            Grow your business with our next-generation AI-powered lead
+            discovery and analysis system.
           </p>
         </motion.div>
 
@@ -1246,14 +1254,14 @@ export default function DashboardClient() {
               <div className="flex items-center justify-between gap-4">
                 <div className="flex flex-col">
                   <span className="text-[10px] text-foreground/40 font-black uppercase tracking-widest mb-1.5">
-                    Hesap Bakiyesi
+                    Account Balance
                   </span>
                   <div className="flex items-baseline gap-2">
                     <span className="text-4xl font-black text-foreground italic">
                       {(summary?.currentCredits ?? 0).toLocaleString()}
                     </span>
                     <span className="text-xs text-foreground/30 font-bold">
-                      Kredi
+                      Credits
                     </span>
                   </div>
                 </div>
@@ -1283,7 +1291,7 @@ export default function DashboardClient() {
                   href="/dashboard/settings"
                   className="text-[10px] font-black uppercase tracking-[0.15em] text-foreground/40 hover:text-foreground transition-colors"
                 >
-                  Yükselt &rarr;
+                  Upgrade &rarr;
                 </Link>
               </div>
             </div>
@@ -1303,7 +1311,7 @@ export default function DashboardClient() {
                 refreshing && "animate-spin",
               )}
             />
-            Verileri Güncelle
+            Refresh Data
           </button>
         </motion.div>
       </div>
@@ -1314,7 +1322,7 @@ export default function DashboardClient() {
             <AlertTriangle className="w-6 h-6 mt-0.5 shrink-0 text-red-400" />
             <div>
               <span className="font-black text-red-300 block mb-1 uppercase tracking-widest text-[10px]">
-                Sistem Hatası
+                System Error
               </span>
               {error}
             </div>
@@ -1329,7 +1337,7 @@ export default function DashboardClient() {
               disabled={searchBlockedForCredits}
               className="px-6 py-2.5 bg-red-500 text-foreground rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-red-600 transition-all shadow-xl shadow-red-500/20 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Yeniden Dene
+              Try Again
             </button>
           )}
         </div>
@@ -1340,7 +1348,7 @@ export default function DashboardClient() {
           <AlertTriangle className="w-6 h-6 shrink-0 text-blue-300" />
           <div>
             <span className="font-black text-blue-200 block mb-1 uppercase tracking-widest text-[10px]">
-              Bilgilendirme
+              Info
             </span>
             {searchInfo}
           </div>
@@ -1364,10 +1372,10 @@ export default function DashboardClient() {
               </div>
               <span className="font-black uppercase tracking-[0.2em] text-[10px] text-blue-200">
                 {unlockPhase === "queued"
-                  ? "Kuyrukta"
+                  ? "Queued"
                   : unlockPhase === "stalled"
-                    ? "Derin Tarama"
-                    : "E-Posta Kazıma"}
+                    ? "Deep Scan"
+                    : "Email Enrichment"}
               </span>
             </div>
 
@@ -1376,7 +1384,7 @@ export default function DashboardClient() {
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/20">
                   <Coins className="w-3 h-3 text-emerald-400" />
                   <span className="text-[10px] font-black text-emerald-300">
-                    +{unlockRefundInfo.amount} iade
+                    +{unlockRefundInfo.amount} refund
                   </span>
                 </div>
               )}
@@ -1390,7 +1398,7 @@ export default function DashboardClient() {
                 ) : (
                   <XCircle className="w-3 h-3" />
                 )}
-                {cancelling ? "İptal ediliyor" : "İptal"}
+                {cancelling ? "Canceling" : "Cancel"}
               </button>
             </div>
           </div>
@@ -1419,9 +1427,9 @@ export default function DashboardClient() {
                 <span className="text-[11px] font-bold text-blue-100/60">
                   ~
                   {unlockEtaSec >= 60
-                    ? `${Math.floor(unlockEtaSec / 60)} dk ${(unlockEtaSec % 60).toString().padStart(2, "0")} sn`
-                    : `${unlockEtaSec} sn`}{" "}
-                  kaldı
+                    ? `${Math.floor(unlockEtaSec / 60)}m ${(unlockEtaSec % 60).toString().padStart(2, "0")}s`
+                    : `${unlockEtaSec}s`}{" "}
+                  remaining
                 </span>
               )}
             </div>
@@ -1434,7 +1442,7 @@ export default function DashboardClient() {
                 <Zap className="w-3.5 h-3.5 text-blue-300" />
               </div>
               <div>
-                <div className="text-blue-100/50 font-bold">İşlenen</div>
+                <div className="text-blue-100/50 font-bold">Processed</div>
                 <div className="font-black text-foreground text-sm">
                   {unlockProgress?.processed ?? 0}/
                   {unlockProgress?.totalTargets ?? 0}
@@ -1447,7 +1455,7 @@ export default function DashboardClient() {
                 <Mail className="w-3.5 h-3.5 text-emerald-300" />
               </div>
               <div>
-                <div className="text-blue-100/50 font-bold">Email Bulunan</div>
+                <div className="text-blue-100/50 font-bold">Email Found</div>
                 <div className="font-black text-emerald-300 text-sm">
                   {unlockProgress?.withEmail ?? 0}
                 </div>
@@ -1459,7 +1467,7 @@ export default function DashboardClient() {
                 <CheckCircle2 className="w-3.5 h-3.5 text-green-300" />
               </div>
               <div>
-                <div className="text-blue-100/50 font-bold">Başarılı</div>
+                <div className="text-blue-100/50 font-bold">Successful</div>
                 <div className="font-black text-foreground text-sm">
                   {unlockProgress?.completed ?? 0}
                 </div>
@@ -1472,7 +1480,7 @@ export default function DashboardClient() {
                   <AlertTriangle className="w-3.5 h-3.5 text-red-300" />
                 </div>
                 <div>
-                  <div className="text-red-200/60 font-bold">Başarısız</div>
+                  <div className="text-red-200/60 font-bold">Failed</div>
                   <div className="font-black text-red-300 text-sm">
                     {unlockProgress?.failed ?? 0}
                   </div>
@@ -1482,14 +1490,14 @@ export default function DashboardClient() {
 
             {unlockLastUpdateSec !== null && unlockLastUpdateSec > 5 && (
               <div className="ml-auto text-[10px] text-blue-100/40 font-mono">
-                Son güncelleme: {unlockLastUpdateSec} sn önce
+                Updated: {unlockLastUpdateSec}s ago
               </div>
             )}
           </div>
 
           {/* Footer */}
           <div className="flex items-center justify-between text-[10px] text-blue-100/40 pt-1 border-t border-border/5">
-            <span>Sayfadan ayrılsanız da işlem arka planda devam eder.</span>
+            <span>The job keeps running in the background even if you leave the page.</span>
             <span className="font-mono">{unlockJobId?.slice(0, 8)}</span>
           </div>
         </motion.div>
@@ -1527,8 +1535,8 @@ export default function DashboardClient() {
                 "h-7 w-7 rounded-lg border border-red-300/30 text-red-100/80 hover:bg-red-500/20 flex items-center justify-center",
                 !unlockNotice.jobId && "ml-auto",
               )}
-              aria-label="Kapat"
-              title="Kapat"
+              aria-label="Close"
+              title="Close"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1555,31 +1563,31 @@ export default function DashboardClient() {
           {searchMode === "wide" && wideSearchProgress ? (
             <div className="mt-6 rounded-2xl border border-blue-400/20 bg-blue-500/10 px-5 py-4 text-xs text-blue-100">
               <div className="flex flex-wrap items-center gap-4 font-black uppercase tracking-[0.12em] text-[10px] text-blue-200/90">
-                <span>Geniş Keşif</span>
+                <span>Wide Discovery</span>
                 <span>
-                  İlçe {wideSearchProgress.districtsDone}/
+                  District {wideSearchProgress.districtsDone}/
                   {wideSearchProgress.districtsTotal}
                 </span>
-                <span>Sorgu {wideSearchProgress.queriesDone}</span>
+                <span>Query {wideSearchProgress.queriesDone}</span>
                 <span>
                   Unique {wideSearchProgress.uniqueCount}/
                   {wideSearchProgress.targetUnique}
                 </span>
                 <span>
-                  Kredi {wideSearchProgress.consumedCredits}/
+                  Credits {wideSearchProgress.consumedCredits}/
                   {wideSearchProgress.creditCap}
                 </span>
               </div>
               {wideSearchProgress.stopReason ? (
                 <div className="mt-2 text-[11px] text-blue-100/80">
-                  Durum:{" "}
+                  Status:{" "}
                   {wideSearchProgress.stopReason === "target"
-                    ? "Hedef sonuç sayısına ulaşıldı."
+                    ? "The target result count was reached."
                     : wideSearchProgress.stopReason === "credit_cap"
-                      ? "Kredi tavanına ulaşıldı."
+                      ? "The credit cap was reached."
                       : wideSearchProgress.stopReason === "exhausted"
-                        ? "Planlanan ilçe/sorgu listesi tamamlandı."
-                        : "İşlem hata ile sonlandı."}
+                        ? "The planned district/query list was completed."
+                        : "The job ended with an error."}
                 </div>
               ) : null}
             </div>
@@ -1588,9 +1596,9 @@ export default function DashboardClient() {
           <div className="mt-8 flex flex-wrap items-center gap-10 text-xs text-foreground/30 border-t border-border/5 pt-8">
             <div className="flex items-center gap-3">
               <div className="w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_12px_rgba(99,102,241,0.6)]" />
-              Aktif Arama:{" "}
+              Active Search:{" "}
               <span className="font-black text-foreground/60 tracking-tight italic">
-                {query ? `${query.keyword} in ${query.city}` : "Yok"}
+                {query ? `${query.keyword} in ${query.city}` : "None"}
               </span>
             </div>
             {searchJobId && (
@@ -1613,7 +1621,7 @@ export default function DashboardClient() {
         <section className="bg-white/5 border border-border/10 rounded-[2.5rem] p-8 backdrop-blur-sm relative overflow-hidden group">
           <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-[60px] -z-10 opacity-0 group-hover:opacity-100 transition-opacity duration-1000" />
           <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-foreground/30 mb-6 flex items-center gap-2">
-            <BarChart2 className="w-4 h-4 text-primary" /> Rapor Görüntüsü
+            <BarChart2 className="w-4 h-4 text-primary" /> Report Overview
           </h3>
 
           <div className="flex items-center justify-between gap-4">
@@ -1625,13 +1633,13 @@ export default function DashboardClient() {
                 color: "text-primary",
               },
               {
-                label: "Mail",
+                label: "Email",
                 value: report.emailFoundBusinesses,
                 icon: Mail,
                 color: "text-accent",
               },
               {
-                label: "Açık",
+                label: "Unlocked",
                 value: report.emailUnlockedBusinesses,
                 icon: CheckCircle2,
                 color: "text-emerald-400",
@@ -1659,7 +1667,7 @@ export default function DashboardClient() {
           <div className="mt-8 pt-6 border-t border-border/10">
             <div className="flex justify-between items-end mb-2">
               <span className="text-[9px] font-black uppercase text-foreground/35 tracking-widest">
-                Verimlilik
+                Coverage
               </span>
               <span className="text-xs font-black text-foreground tracking-widest">
                 {Math.round((report.visible / report.total) * 100 || 0)}%
@@ -1678,13 +1686,13 @@ export default function DashboardClient() {
         {/* Filters Card */}
         <section className="bg-white/5 border border-border/10 rounded-[2.5rem] p-8 backdrop-blur-sm shadow-2xl">
           <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-foreground/30 mb-6 flex items-center gap-2">
-            <Filter className="w-4 h-4 text-primary" /> Filtreleme
+            <Filter className="w-4 h-4 text-primary" /> Filters
           </h3>
 
           <div className="flex flex-wrap gap-2">
 {/* Website filter gizli */}
             <Toggle
-              label="Tel"
+              label="Phone"
               on={filters.phone}
               onToggle={() => setFilters((f) => ({ ...f, phone: !f.phone }))}
             />
@@ -1696,7 +1704,7 @@ export default function DashboardClient() {
               }
             />
             <Toggle
-              label="Mail"
+              label="Email"
               on={filters.onlyWithEmail}
               onToggle={() =>
                 setFilters((f) => ({ ...f, onlyWithEmail: !f.onlyWithEmail }))
@@ -1719,7 +1727,7 @@ export default function DashboardClient() {
                   : "bg-white/5 border border-border/10 text-foreground/35 cursor-not-allowed",
               )}
             >
-              Tüm Maillerİ Bul
+              Find All Emails
             </button>
           </div>
         </section>
@@ -1727,7 +1735,7 @@ export default function DashboardClient() {
         {/* Export Card */}
         <section className="bg-gradient-to-br from-indigo-500/10 via-purple-500/5 to-transparent border border-border/10 rounded-[2.5rem] p-8 backdrop-blur-sm shadow-xl relative overflow-hidden">
           <h3 className="text-[10px] font-black uppercase tracking-[0.2em] text-foreground/30 mb-6 flex items-center gap-2">
-            <DownloadCloud className="w-4 h-4 text-primary" /> Verİ Aktarımı
+            <DownloadCloud className="w-4 h-4 text-primary" /> Data Export
           </h3>
 
           <div className="space-y-4 mb-6">
@@ -1791,21 +1799,25 @@ export default function DashboardClient() {
               checked={includeEmails}
               onChange={(e) => setIncludeEmails(e.target.checked)}
             />
-            Mailleri Dahil Et
+            Include Unlocked Emails
           </label>
+
+          <div className="mt-2 text-[10px] leading-4 text-foreground/40">
+            {exportEmailPolicyText}
+          </div>
 
           <div className="mt-4 space-y-1 text-[10px] font-black uppercase tracking-[0.18em] text-foreground/25">
             <div>
-              Liste export: {getStructuredExportCreditCost(filtered.length)}{" "}
-              kredi
-              {includeEmails ? ` | Toplam: ${exportCostPreview} kredi` : ""}
+              List export: {exportCostPreview} credits
             </div>
             <div>
-              Mail unlock: {getUnlockContactCreditCost(1)} kredi / kayit
+              Ready emails for export: {includeEmails ? exportReadyEmailCount : 0} records
             </div>
             <div>
-              Harita export: PNG {getVisualExportCreditCost("png")} kredi, PDF{" "}
-              {getVisualExportCreditCost("pdf")} kredi
+              Email unlock billed separately: {getUnlockContactCreditCost(1)} credits / record
+            </div>
+            <div>
+              All export formats: {getStandardExportCreditCost()} credits
             </div>
           </div>
 
@@ -1819,7 +1831,7 @@ export default function DashboardClient() {
                 <div className="flex items-center justify-between gap-4 w-full p-4 rounded-2xl bg-white/5 border border-border/10">
                   <div className="min-w-0">
                     <div className="text-[8px] font-black uppercase text-foreground/40 tracking-widest mb-1">
-                      {activeExportLabel} - Durum:{" "}
+                      {activeExportLabel} - Status:{" "}
                       <span className="text-primary">{activeExportStatus}</span>
                     </div>
                     <div className="text-[9px] font-mono text-foreground/30 truncate italic">
@@ -1872,7 +1884,7 @@ export default function DashboardClient() {
         <div className="absolute bottom-10 left-10 right-10 pointer-events-none">
           <div className="inline-flex items-center gap-4 px-8 py-4 rounded-full bg-black/60 backdrop-blur-sm border border-border/10 text-xs font-black uppercase tracking-[0.2em] text-foreground/80 shadow-2xl">
             <MapPin className="w-5 h-5 text-primary" /> {filtered.length}{" "}
-            İşletme Tespit Edildi
+            Businesses Detected
           </div>
         </div>
       </motion.div>
@@ -1884,15 +1896,15 @@ export default function DashboardClient() {
           <div className="p-12 border-b border-border/10 flex flex-col md:flex-row md:items-center justify-between gap-8 bg-white/[0.02]">
             <div>
               <h3 className="text-3xl font-black text-foreground italic tracking-tighter">
-                Kesfedİlen İsletmeler
+                Discovered Businesses
               </h3>
               <p className="text-base text-foreground/40 font-medium mt-1.5">
-                Kritik meta verileriyle zenginlestirilmis veri seti.
+                A dataset enriched with key metadata.
               </p>
             </div>
             <div className="flex items-center gap-5">
               <div className="text-[10px] font-black text-foreground/60 bg-white/5 px-6 py-3 rounded-full border border-border/10 tracking-[0.3em] uppercase">
-                {filtered.length} Bulunan Lead
+                {filtered.length} Leads Found
               </div>
             </div>
           </div>
@@ -1907,11 +1919,11 @@ export default function DashboardClient() {
             <table className="w-full text-left table-fixed">
               <thead className="text-[10px] font-black uppercase tracking-[0.35em] text-foreground/25 border-b border-border/10 bg-black/50">
                 <tr>
-                  <th className="px-12 py-8 w-[35%]">Isletme ProFİlİ</th>
-                  <th className="px-10 py-8 w-[15%]">Puan / Yorum</th>
-                  <th className="px-10 py-8 w-[20%]">İletİşim</th>
-                  <th className="px-10 py-8 w-[15%]">Verİ Zengİnlİğİ</th>
-                  <th className="px-12 py-8 text-right w-[15%]">Eylem</th>
+                  <th className="px-12 py-8 w-[35%]">Business Profile</th>
+                  <th className="px-10 py-8 w-[15%]">Rating / Reviews</th>
+                  <th className="px-10 py-8 w-[20%]">Contact</th>
+                  <th className="px-10 py-8 w-[15%]">Data Richness</th>
+                  <th className="px-12 py-8 text-right w-[15%]">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05]">
@@ -1946,24 +1958,24 @@ export default function DashboardClient() {
             {loadingMore ? (
               <RefreshCw className="w-6 h-6 animate-spin" />
             ) : (
-              "DAHA FAZLA VERİ YÜKLE"
+              "LOAD MORE RESULTS"
             )}
           </span>
         </button>
 
         <div className="text-[11px] font-black uppercase tracking-[0.4em] text-foreground/15 italic">
           {nextPageToken
-            ? "DERİN TARAMA VERİLERİYLE DEVAM ET"
-            : "BU ARAMA İÇİN TÜM VERİLER KESFEDİLDİ"}
+            ? "CONTINUE WITH DEEP SCAN RESULTS"
+            : "ALL DATA FOR THIS SEARCH HAS BEEN LOADED"}
         </div>
         {nextPageToken && loadMoreBlockedForCredits ? (
           <div className="rounded-xl border border-amber-400/20 bg-amber-500/10 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-amber-100">
-            Daha fazla sonuc icin en az {minimumPageLoadCredits} kredi gerekli.
+            You need at least {minimumPageLoadCredits} credits to load more results.
           </div>
         ) : null}
         {loadMoreEffectiveSource && loadMoreEffectiveSource !== "explore" ? (
           <div className="rounded-xl border border-blue-400/20 bg-blue-500/10 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-blue-100">
-            Optimize modunda standart maliyet uygulandı.
+            Standard pricing was applied in optimized mode.
           </div>
         ) : null}
       </div>
@@ -2050,7 +2062,7 @@ const DashboardResultRow = memo(function DashboardResultRow({
           <div className="text-xs text-foreground/70 font-bold flex items-center gap-2.5">
             <Phone className="w-3.5 h-3.5 text-primary" />{" "}
             {resolveVisiblePhone(item) || (
-              <span className="text-foreground/30 italic">Bilgi yok</span>
+              <span className="text-foreground/30 italic">No phone info</span>
             )}
           </div>
 {/* Website gizli */}
@@ -2078,10 +2090,10 @@ const DashboardResultRow = memo(function DashboardResultRow({
             )}
           >
             {item.emailUnlocked
-              ? "HAZIR"
+              ? "READY"
               : unlockActive
-                ? "İŞLENİYOR"
-                : "MAİL BUL"}
+                ? "PROCESSING"
+                : "FIND EMAIL"}
           </button>
         </div>
       </td>
@@ -2184,13 +2196,13 @@ function EmailCell({
       if (state === "queued")
         return (
           <span className="text-foreground/55 font-bold italic text-xs tracking-tight">
-            Sirada / Kuyrukta
+            Queued / In Line
           </span>
         );
       if (state === "no_record")
         return (
           <span className="text-foreground/45 font-bold italic text-xs tracking-tight">
-            Email Bulunamadi
+            Email not found
           </span>
         );
       if (state === "failed")
@@ -2214,8 +2226,8 @@ function EmailCell({
       return (
         <EnrichmentWaitBadge
           compact
-          label="Isleniyor..."
-          detail="Iletisim sayfalari taraniyor"
+          label="Processing..."
+          detail="Scanning contact pages"
           reducedMotion={reducedMotion}
         />
       );
@@ -2242,7 +2254,7 @@ function EmailCell({
   return (
     <div className="flex items-center gap-3">
       <div className="px-3 py-1.5 rounded-lg bg-white/5 border border-border/10 text-[10px] font-black text-foreground/30 uppercase tracking-[0.2em] italic">
-        {count > 0 ? `${count} ADET` : "MEVCUT"}
+        {count > 0 ? `${count} FOUND` : "AVAILABLE"}
       </div>
       <span className="text-foreground/10 select-none tracking-tighter italic">
         •••••••••••••
@@ -2250,3 +2262,5 @@ function EmailCell({
     </div>
   );
 }
+
+

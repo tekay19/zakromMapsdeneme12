@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -29,7 +29,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
   return Promise.race([
     promise,
     new Promise<T>((_, reject) => {
-      setTimeout(() => reject(new TimeoutError(`${label} zaman asimina ugradi.`)), timeoutMs);
+      setTimeout(() => reject(new TimeoutError(`${label} timed out.`)), timeoutMs);
     }),
   ]);
 }
@@ -41,9 +41,9 @@ function toUiError(error: unknown, fallback: string) {
 }
 
 function statusLabel(status: SearchReportHistoryItem["status"]) {
-  if (status === "READY") return "Hazir";
-  if (status === "SOURCE_EXPIRED") return "Kaynak suresi doldu";
-  return "Basarisiz";
+  if (status === "READY") return "Ready";
+  if (status === "SOURCE_EXPIRED") return "Source expired";
+  return "Failed";
 }
 
 function statusClass(status: SearchReportHistoryItem["status"]) {
@@ -100,9 +100,9 @@ export default function AnalyticsPage() {
       setRuntimeWarning(null);
 
       const [creditResult, leadsResult, analyticsResult] = await Promise.allSettled([
-        withTimeout(getCreditSummary(), CORE_LOAD_TIMEOUT_MS, "Kredi ozeti"),
-        withTimeout(getLeads({ limit: 150 }), CORE_LOAD_TIMEOUT_MS, "Lead seti"),
-        withTimeout(getAnalyticsSummaryCached(), CORE_LOAD_TIMEOUT_MS, "Analitik ozeti"),
+        withTimeout(getCreditSummary(), CORE_LOAD_TIMEOUT_MS, "Credit summary"),
+        withTimeout(getLeads({ limit: 150 }), CORE_LOAD_TIMEOUT_MS, "Lead list"),
+        withTimeout(getAnalyticsSummaryCached(), CORE_LOAD_TIMEOUT_MS, "Analytics summary"),
       ]);
 
       if (cancelled) return;
@@ -112,14 +112,14 @@ export default function AnalyticsPage() {
       if (creditResult.status === "fulfilled" && creditResult.value?.subscriptionTier) {
         setTier(resolveSubscriptionTier(creditResult.value.subscriptionTier));
       } else if (creditResult.status === "rejected") {
-        warnings.push(toUiError(creditResult.reason, "Kredi ozeti yuklenemedi."));
+        warnings.push(toUiError(creditResult.reason, "Credit summary could not be loaded."));
       }
 
       if (leadsResult.status === "fulfilled") {
         setLeads(Array.isArray(leadsResult.value) ? leadsResult.value : []);
       } else {
         setLeads([]);
-        warnings.push(toUiError(leadsResult.reason, "Lead seti yuklenemedi."));
+        warnings.push(toUiError(leadsResult.reason, "Lead list could not be loaded."));
       }
 
       if (analyticsResult.status === "fulfilled") {
@@ -128,7 +128,7 @@ export default function AnalyticsPage() {
         setSummarySchemaWarning(analyticsResult.value.schemaWarning || null);
       } else {
         setSummary(null);
-        setCoreError(toUiError(analyticsResult.reason, "Analitik ozeti gecici olarak yuklenemedi."));
+        setCoreError(toUiError(analyticsResult.reason, "Analytics summary is temporarily unavailable."));
       }
 
       setRuntimeWarning(warnings.length > 0 ? warnings.join(" ") : null);
@@ -151,7 +151,7 @@ export default function AnalyticsPage() {
         const result = await withTimeout(
           getSearchReportHistoryCached({ limit: HISTORY_PAGE_SIZE, offset: 0, query: historyQuery }),
           HISTORY_LOAD_TIMEOUT_MS,
-          "Rapor gecmisi"
+          "Report history"
         );
 
         if (cancelled) return;
@@ -167,7 +167,7 @@ export default function AnalyticsPage() {
         setHistoryTotal(0);
         setHistoryHasMore(false);
         setHistoryOffset(0);
-        setHistoryError(toUiError(error, "Rapor gecmisi yuklenemedi."));
+        setHistoryError(toUiError(error, "Report history could not be loaded."));
       } finally {
         if (!cancelled) {
           setHistoryLoading(false);
@@ -189,7 +189,7 @@ export default function AnalyticsPage() {
       const result = await withTimeout(
         getSearchReportHistoryCached({ limit: HISTORY_PAGE_SIZE, offset: historyOffset, query: historyQuery }),
         HISTORY_LOAD_TIMEOUT_MS,
-        "Rapor gecmisi"
+        "Report history"
       );
       setHistory((current) => [...current, ...result.items]);
       setHistoryHasMore(result.hasMore);
@@ -198,7 +198,7 @@ export default function AnalyticsPage() {
       setHistorySchemaReady(result.schemaReady);
       setHistorySchemaWarning(result.schemaWarning || null);
     } catch (error) {
-      setHistoryError(toUiError(error, "Rapor gecmisi genisletilemedi."));
+      setHistoryError(toUiError(error, "Report history could not be extended."));
     } finally {
       setHistoryLoadingMore(false);
     }
@@ -220,16 +220,16 @@ export default function AnalyticsPage() {
       <div>
         <h1 className="flex items-center gap-2 bg-gradient-to-r from-foreground to-gray-400 bg-clip-text text-3xl font-bold text-transparent">
           <BarChart3 className="h-7 w-7 text-primary" />
-          Analizler
+          Analytics
         </h1>
-        <p className="mt-1 text-muted-foreground">Kullanici analizi ve arama bazli rapor gecmisi.</p>
+        <p className="mt-1 text-muted-foreground">User analytics and search-based report history.</p>
       </div>
 
       <UsageView tier={tier} />
 
       {!schemaReady ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-          {schemaWarning || "Rapor gecmisi gecici olarak devre disi; migration bekleniyor."}
+          {schemaWarning || "Report history is temporarily unavailable while a migration is pending."}
         </div>
       ) : null}
 
@@ -244,7 +244,7 @@ export default function AnalyticsPage() {
           <div className="flex items-start gap-3">
             <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
-              <div className="font-semibold">Analitik ozeti su anda hazir degil.</div>
+              <div className="font-semibold">Analytics summary is not available right now.</div>
               <div className="mt-1 text-red-100/80">{coreError}</div>
             </div>
           </div>
@@ -252,9 +252,9 @@ export default function AnalyticsPage() {
       ) : (
         <>
           <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <MetricCard label="Toplam Arama" value={String(summary?.totalSearches ?? "--")} />
+            <MetricCard label="Total Searches" value={String(summary?.totalSearches ?? "--")} />
             <MetricCard
-              label="Hazir Rapor"
+              label="Ready Reports"
               value={
                 typeof summary?.readyReports === "number" && typeof summary?.totalReports === "number"
                   ? `${summary.readyReports} / ${summary.totalReports}`
@@ -263,19 +263,19 @@ export default function AnalyticsPage() {
               accent="text-emerald-300"
             />
             <MetricCard
-              label="Ort. Firsat Puani"
+              label="Avg. Opportunity Score"
               value={typeof summary?.averageOpportunityScore === "number" ? String(summary.averageOpportunityScore) : "--"}
               accent="text-primary"
             />
             <MetricCard
-              label="Son Rapor"
-              value={summary?.lastReportAt ? new Date(summary.lastReportAt).toLocaleString("tr-TR") : "Henuz rapor yok"}
+              label="Latest Report"
+              value={summary?.lastReportAt ? new Date(summary.lastReportAt).toLocaleString("en-US") : "No reports yet"}
             />
           </section>
 
           <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             <MetricCard
-              label="Scrape Basari"
+              label="Scrape Success"
               value={
                 typeof summary?.scrapeMetrics?.successRate === "number"
                   ? `${summary.scrapeMetrics.successRate}%`
@@ -285,24 +285,24 @@ export default function AnalyticsPage() {
               accent="text-emerald-300"
             />
             <MetricCard
-              label="Bos Completed"
+              label="Empty Completed"
               value={typeof summary?.scrapeMetrics?.emptyCompleted === "number" ? String(summary.scrapeMetrics.emptyCompleted) : "--"}
-              hint="E-posta cikmayan COMPLETED kayit"
+              hint="COMPLETED records without email"
               accent="text-amber-200"
             />
             <MetricCard
               label="Skipped"
               value={typeof summary?.scrapeMetrics?.skipped === "number" ? String(summary.scrapeMetrics.skipped) : "--"}
-              hint="Website olmayan veya atlanan kayit"
+              hint="Records without a website or skipped"
             />
             <MetricCard
-              label="Ort. Sure"
+              label="Avg. Duration"
               value={
                 typeof summary?.scrapeMetrics?.avgDurationMs === "number"
                   ? `${summary.scrapeMetrics.avgDurationMs} ms`
                   : "--"
               }
-              hint="Sadece COMPLETED kayitlar"
+              hint="COMPLETED records only"
               accent="text-primary"
             />
           </section>
@@ -310,28 +310,28 @@ export default function AnalyticsPage() {
       )}
 
       <div className="space-y-3">
-        <h2 className="text-lg font-bold text-foreground">Pazar Gorunumu (Unlocked Inventory)</h2>
+        <h2 className="text-lg font-bold text-foreground">Market Overview (Unlocked Inventory)</h2>
         {leads.length > 0 ? (
           <div className="h-[220px] overflow-hidden rounded-2xl border border-border/10 bg-white/5">
             <AnalyticsSlot results={leads} reportId={summary?.lastReadyReportId} />
           </div>
         ) : (
           <div className="rounded-2xl border border-border/10 bg-white/5 p-6 text-sm text-foreground/50">
-            Henuz unlocked lead yok. Once kesif yapip email kilidini acin.
+            There are no unlocked leads yet. Run a discovery search and unlock email first.
           </div>
         )}
       </div>
 
       <section className="space-y-4 rounded-2xl border border-border/10 bg-white/5 p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <h2 className="text-lg font-bold text-foreground">Rapor Gecmisi</h2>
+          <h2 className="text-lg font-bold text-foreground">Report History</h2>
           <div className="flex w-full items-center gap-2 md:w-auto">
             <div className="relative w-full md:w-80">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/40" />
               <input
                 value={historyQueryInput}
                 onChange={(event) => setHistoryQueryInput(event.target.value)}
-                placeholder="Sehir veya anahtar kelime ara..."
+                placeholder="Search by city or keyword..."
                 className="h-10 w-full rounded-xl border border-border/10 bg-black/30 pl-9 pr-3 text-sm text-foreground/80 outline-none focus:ring-2 focus:ring-primary/30 placeholder:text-foreground/30"
               />
             </div>
@@ -340,12 +340,12 @@ export default function AnalyticsPage() {
               onClick={() => setHistoryQuery(historyQueryInput.trim())}
               className="h-10 rounded-xl bg-foreground px-4 text-sm font-black text-black transition-all hover:bg-gray-200"
             >
-              Filtrele
+              Filter
             </button>
           </div>
         </div>
 
-        <div className="text-xs text-foreground/50">{historyTotal} rapor kaydi</div>
+        <div className="text-xs text-foreground/50">{historyTotal} report records</div>
 
         <div className="overflow-hidden rounded-2xl border border-border/10 bg-black/20">
           {historyLoading ? (
@@ -356,7 +356,7 @@ export default function AnalyticsPage() {
             <div className="p-8 text-sm text-red-200">{historyError}</div>
           ) : history.length === 0 ? (
             <div className="p-8 text-center text-sm text-foreground/40">
-              {historySchemaReady ? "Rapor kaydi bulunamadi." : "Rapor gecmisi veritabani guncellemesi sonrasi aktif olacak."}
+              {historySchemaReady ? "No report records found." : "Report history will be available after the database update."}
             </div>
           ) : (
             <div className="divide-y divide-border/10">
@@ -365,19 +365,19 @@ export default function AnalyticsPage() {
                   <div className="min-w-0">
                     <div className="line-clamp-1 text-sm font-black text-foreground">{item.keyword}</div>
                     <div className="mt-1 line-clamp-1 text-xs text-foreground/50">{item.city}</div>
-                    <div className="mt-1 text-[11px] text-foreground/30">{new Date(item.createdAt).toLocaleString("tr-TR")}</div>
+                    <div className="mt-1 text-[11px] text-foreground/30">{new Date(item.createdAt).toLocaleString("en-US")}</div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`rounded border px-2 py-1 text-[11px] ${statusClass(item.status)}`}>{statusLabel(item.status)}</span>
                     <span className="text-xs text-foreground/60">
-                      Firsat: {typeof item.opportunityScore === "number" ? item.opportunityScore.toFixed(1) : "-"}
+                      Opportunity: {typeof item.opportunityScore === "number" ? item.opportunityScore.toFixed(1) : "-"}
                     </span>
                     <Link
                       href={`/dashboard/analytics/report?reportId=${encodeURIComponent(item.id)}`}
                       className="rounded-lg bg-primary px-3 py-1.5 text-xs font-black text-foreground hover:bg-primary/90"
                     >
-                      Raporu ac
+                      Open report
                     </Link>
                   </div>
                 </div>
@@ -394,7 +394,7 @@ export default function AnalyticsPage() {
               disabled={historyLoadingMore}
               className="rounded-xl bg-foreground px-4 py-2 text-xs font-black text-black transition-all hover:bg-gray-200 disabled:opacity-60"
             >
-              {historyLoadingMore ? "Yukleniyor..." : "Daha fazla"}
+              {historyLoadingMore ? "Loading..." : "Load more"}
             </button>
           </div>
         ) : null}
@@ -402,3 +402,5 @@ export default function AnalyticsPage() {
     </div>
   );
 }
+
+

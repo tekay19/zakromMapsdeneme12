@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import type { PlaceResult } from "@/lib/types";
 import type {
@@ -181,9 +181,9 @@ export async function dashboardSearchRequest(payload: {
   });
   const data = (await parseJson(response)) as DashboardSearchApiResponse | null;
   if (!response.ok || (data && "ok" in data && data.ok === false)) {
-    throw toApiError(response, data as ErrorLikeResponse, "Arama başarısız.");
+    throw toApiError(response, data as ErrorLikeResponse, "Search failed.");
   }
-  return (data || { ok: false, error: "Arama başarısız." }) as DashboardSearchApiResponse;
+  return (data || { ok: false, error: "Search failed." }) as DashboardSearchApiResponse;
 }
 
 export async function dashboardUnlockRequest(placeIds: string[]): Promise<DashboardUnlockApiResponse> {
@@ -195,7 +195,7 @@ export async function dashboardUnlockRequest(placeIds: string[]): Promise<Dashbo
   });
   const data = (await response.json()) as DashboardUnlockApiResponse;
   if (!response.ok || !data?.ok) {
-    throw toApiError(response, data as ErrorLikeResponse, "Mail kilidi açılamadı.");
+    throw toApiError(response, data as ErrorLikeResponse, "Email unlock failed.");
   }
   return data;
 }
@@ -209,7 +209,7 @@ export async function dashboardEnrichedRequest(placeIds: string[]): Promise<Part
   });
   const data = await response.json();
   if (!response.ok || !data?.ok) {
-    throw toApiError(response, data as ErrorLikeResponse, "Zenginleştirilmiş kayıtlar alınamadı.");
+    throw toApiError(response, data as ErrorLikeResponse, "Enriched records could not be loaded.");
   }
   return (Array.isArray(data.updates) ? data.updates : []) as Partial<PlaceResult>[];
 }
@@ -229,16 +229,16 @@ export async function dashboardWideSearchRequest(payload: {
   });
   const data = (await parseJson(response)) as DashboardWideSearchApiResponse | null;
   if (!response.ok || (data && "ok" in data && data.ok === false)) {
-    throw toApiError(response, data as ErrorLikeResponse, "Geniş keşif başlatılamadı.");
+    throw toApiError(response, data as ErrorLikeResponse, "Wide search could not be started.");
   }
-  return (data || { ok: false, error: "Geniş keşif başlatılamadı." }) as DashboardWideSearchApiResponse;
+  return (data || { ok: false, error: "Wide search could not be started." }) as DashboardWideSearchApiResponse;
 }
 
 export async function dashboardCreditSummaryRequest(): Promise<DashboardCreditSummary> {
   return requestEnvelope<DashboardCreditSummary>(
     "/api/dashboard/credit-summary",
     { method: "GET" },
-    "Kredi özeti yüklenemedi."
+    "Credit summary could not be loaded."
   );
 }
 
@@ -247,7 +247,7 @@ export async function dashboardLeadsRequest(limit = 150): Promise<PlaceResult[]>
   return requestEnvelope<PlaceResult[]>(
     `/api/dashboard/leads?limit=${safeLimit}`,
     { method: "GET" },
-    "Lead listesi yüklenemedi."
+    "Lead list could not be loaded."
   );
 }
 
@@ -260,7 +260,7 @@ export async function dashboardSearchHistoryRequest(args?: {
   return requestEnvelope<DashboardSearchHistoryPage>(
     `/api/dashboard/search-history?limit=${safeLimit}&offset=${safeOffset}`,
     { method: "GET" },
-    "Arama geçmişi yüklenemedi."
+    "Search history could not be loaded."
   );
 }
 
@@ -268,7 +268,7 @@ export async function dashboardSearchHistoryResultsRequest(historyId: string): P
   return requestEnvelope<DashboardSearchHistoryResultsResponse>(
     `/api/dashboard/search-history/${encodeURIComponent(historyId)}/results`,
     { method: "GET" },
-    "Arama sonucu yüklenemedi."
+    "Search result could not be loaded."
   );
 }
 
@@ -284,7 +284,7 @@ export async function dashboardStartExportRequest(args: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(args),
     },
-    "Export başlatılamadı."
+    "Export could not be started."
   );
 }
 
@@ -299,7 +299,7 @@ export async function dashboardStartVisualExportRequest(args: {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(args),
     },
-    "Gorsel export baslatilamadi."
+    "Visual export could not be started."
   );
 }
 
@@ -308,7 +308,7 @@ export async function dashboardCreditHistoryRequest(limit = 50): Promise<Dashboa
   return requestEnvelope<DashboardCreditHistoryItem[]>(
     `/api/dashboard/credit-history?limit=${safeLimit}`,
     { method: "GET" },
-    "Kredi geçmişi yüklenemedi."
+    "Credit history could not be loaded."
   );
 }
 
@@ -320,7 +320,7 @@ export async function dashboardCheckoutRequest(tier: "FREE" | "STARTER" | "PRO" 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tier }),
     },
-    "Ödeme oturumu başlatılamadı."
+    "Checkout session could not be started."
   );
 }
 
@@ -332,7 +332,7 @@ export async function dashboardTopupRequest(packId: "pack_1000" | "pack_5000" | 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ packId }),
     },
-    "Kredi yükleme oturumu başlatılamadı."
+    "Top-up session could not be started."
   );
 }
 
@@ -340,7 +340,7 @@ export async function dashboardPortalRequest(): Promise<{ url?: string }> {
   return requestEnvelope<{ url?: string }>(
     "/api/dashboard/billing/portal",
     { method: "POST" },
-    "Müşteri portalı açılamadı."
+    "Customer portal could not be opened."
   );
 }
 
@@ -348,7 +348,7 @@ export async function dashboardAnalyticsSummaryRequest(): Promise<DashboardAnaly
   return requestEnvelope<DashboardAnalyticsSummary>(
     "/api/dashboard/analytics/summary",
     { method: "GET" },
-    "Analiz özeti yüklenemedi."
+    "Analytics summary could not be loaded."
   );
 }
 
@@ -364,7 +364,7 @@ export async function dashboardReportsHistoryRequest(args?: {
   return requestEnvelope<DashboardSearchReportHistoryResult>(
     `/api/dashboard/reports/history?${params.toString()}`,
     { method: "GET" },
-    "Rapor geçmişi yüklenemedi."
+    "Report history could not be loaded."
   );
 }
 
@@ -372,6 +372,8 @@ export async function dashboardReportDetailRequest(reportId: string): Promise<Da
   return requestEnvelope<DashboardSearchReportDetail>(
     `/api/dashboard/reports/${encodeURIComponent(reportId)}`,
     { method: "GET" },
-    "Rapor yüklenemedi."
+    "Report could not be loaded."
   );
 }
+
+

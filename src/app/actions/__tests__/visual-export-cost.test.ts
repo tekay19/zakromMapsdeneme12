@@ -39,7 +39,7 @@ describe("Visual Export Credit Cost", () => {
     (assertWorkerOnline as any).mockResolvedValue(undefined);
   });
 
-  it("should decrement credits for PNG export and enqueue job", async () => {
+  it("should charge the standard export cost for PNG export and enqueue job", async () => {
     (prisma.user.findUnique as any).mockResolvedValue({
       subscriptionTier: "PRO",
       credits: 30,
@@ -51,7 +51,7 @@ describe("Visual Export Credit Cost", () => {
 
     const txCalls = (prisma.creditTransaction.create as any).mock.calls;
     expect(txCalls.length).toBe(1);
-    expect(txCalls[0][0].data.amount).toBe(-20);
+    expect(txCalls[0][0].data.amount).toBe(-10);
     expect(txCalls[0][0].data.type).toBe("VISUAL_EXPORT");
   });
 

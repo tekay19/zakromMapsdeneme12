@@ -1,19 +1,19 @@
-const CREDIT_TRANSACTION_TYPE_LABELS: Record<string, string> = {
-  SEARCH: "Standart Arama",
-  DEEP_SEARCH: "Derin Arama",
-  PAGE_LOAD: "Sayfa Yukleme",
-  DEEP_PAGE_LOAD: "Derin Sayfa Yukleme",
-  CACHE_HIT: "Onbellek Arama",
-  API_CACHE_HIT: "Public API Onbellek",
-  EXPORT: "Disa Aktarma",
-  VISUAL_EXPORT: "Gorsel Export",
-  EMAIL_UNLOCK: "Mail Kilidi Acma",
-  EMAIL_UNLOCK_REFUND: "Mail Kilidi Iadesi",
-  PURCHASE: "Kredi Satin Alma",
-  SUBSCRIPTION_RENEWAL: "Abonelik Yenileme",
-  BONUS: "Bonus Kredi",
-  ADMIN_DEDUCTION: "Admin Dusumu",
-  ADMIN_ADJUSTMENT: "Admin Ayari",
+﻿const CREDIT_TRANSACTION_TYPE_LABELS: Record<string, string> = {
+  SEARCH: "Standard Search",
+  DEEP_SEARCH: "Deep Search",
+  PAGE_LOAD: "Page Load",
+  DEEP_PAGE_LOAD: "Derin Page Load",
+  CACHE_HIT: "Cache Search",
+  API_CACHE_HIT: "Public API Cache",
+  EXPORT: "Export",
+  VISUAL_EXPORT: "Visual Export",
+  EMAIL_UNLOCK: "Email Unlock",
+  EMAIL_UNLOCK_REFUND: "Email Unlock Refund",
+  PURCHASE: "Credit Purchase",
+  SUBSCRIPTION_RENEWAL: "Subscription Renewal",
+  BONUS: "Bonus Credit",
+  ADMIN_DEDUCTION: "Admin Deduction",
+  ADMIN_ADJUSTMENT: "Admin Adjustment",
 };
 
 export const ADMIN_CREDIT_TRANSACTION_FILTER_TYPES = [
@@ -30,6 +30,7 @@ export const ADMIN_CREDIT_TRANSACTION_FILTER_TYPES = [
   "PURCHASE",
   "SUBSCRIPTION_RENEWAL",
   "BONUS",
+  "ADMIN_ADJUSTMENT",
   "ADMIN_DEDUCTION",
 ] as const;
 
@@ -49,7 +50,7 @@ const ADMIN_CREDIT_TRANSACTION_QUERY_TYPES = new Set<string>([
 export function formatCreditTransactionType(type: string | null | undefined) {
   const normalized = String(type || "").trim();
   if (!normalized) {
-    return "Bilinmeyen Islem";
+    return "Unknown Transaction";
   }
 
   return CREDIT_TRANSACTION_TYPE_LABELS[normalized] || normalized.replace(/_/g, " ");
@@ -74,3 +75,4 @@ export function resolveAdminCreditTransactionFilterValues(value: unknown): strin
 
   return Array.from(new Set([canonical, raw]));
 }
+

@@ -10,8 +10,8 @@ type EnrichmentWaitBadgeProps = {
 };
 
 export function EnrichmentWaitBadge({
-  label = "Isleniyor...",
-  detail = "Iletisim verileri zenginlestiriliyor",
+  label = "Processing...",
+  detail = "Contact data is being enriched",
   compact = false,
   reducedMotion = false,
   className,

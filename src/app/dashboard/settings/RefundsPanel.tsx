@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, RotateCcw } from "lucide-react";
@@ -12,7 +12,7 @@ import {
 } from "./refunds-api";
 
 function formatMoney(amount: number, currency: string) {
-  return new Intl.NumberFormat("tr-TR", {
+  return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: String(currency || "usd").toUpperCase(),
   }).format((amount || 0) / 100);
@@ -21,17 +21,17 @@ function formatMoney(amount: number, currency: string) {
 function statusMessage(status: string) {
   switch (status) {
     case "PENDING":
-      return "Talebiniz inceleme sirasinda.";
+      return "Your request is under review.";
     case "APPROVED":
-      return "Talebiniz onaylandi ve refund baslatilmayi bekliyor.";
+      return "Your request was approved and is waiting for the refund to start.";
     case "REJECTED":
-      return "Talebiniz reddedildi.";
+      return "Your request was rejected.";
     case "PROCESSING":
-      return "Stripe refund islemi devam ediyor.";
+      return "The Stripe refund is in progress.";
     case "COMPLETED":
-      return "Refund tamamlandi.";
+      return "Refund completed.";
     case "FAILED":
-      return "Refund islemi basarisiz oldu.";
+      return "The refund failed.";
     default:
       return status;
   }
@@ -56,7 +56,7 @@ export function RefundsPanel() {
       setRequests(data.requests || []);
       setSelectedPaymentId((current) => current || data.payments?.find((payment) => payment.canRequestRefund)?.id || "");
     } catch (refreshError) {
-      setError(refreshError instanceof Error ? refreshError.message : "Iade verileri yuklenemedi.");
+      setError(refreshError instanceof Error ? refreshError.message : "Refund data could not be loaded.");
     } finally {
       setLoading(false);
     }
@@ -93,7 +93,7 @@ export function RefundsPanel() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedPaymentId || reason.trim().length < 10) {
-      setError("Odeme secin ve en az 10 karakterlik bir neden yazin.");
+      setError("Select a payment and enter a reason with at least 10 characters.");
       return;
     }
 
@@ -107,10 +107,10 @@ export function RefundsPanel() {
         reason: reason.trim(),
       });
       setReason("");
-      setNotice("Iade talebiniz olusturuldu.");
+      setNotice("Your refund request has been created.");
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Iade talebi olusturulamadi.");
+      setError(submitError instanceof Error ? submitError.message : "Refund request could not be created.");
     } finally {
       setSubmitting(false);
     }
@@ -120,37 +120,37 @@ export function RefundsPanel() {
     <div className="rounded-2xl border border-border/10 bg-card p-6 backdrop-blur-md">
       <div className="flex items-center gap-2">
         <RotateCcw className="h-5 w-5 text-primary" />
-        <h3 className="text-lg font-bold text-foreground">Refund Talebi</h3>
+        <h3 className="text-lg font-bold text-foreground">Refund Request</h3>
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
-        Uygun odemenizi secip nedeninizi iletebilirsiniz. Stripe refund islemi yalnizca backend uzerinden baslatilir.
+        Select an eligible payment and submit your reason. The Stripe refund is only started from the backend.
       </p>
 
       <form onSubmit={handleSubmit} className="mt-5 space-y-4">
         <div>
-          <label className="text-xs font-bold uppercase tracking-wider text-foreground/65">Uygun Odeme</label>
+          <label className="text-xs font-bold uppercase tracking-wider text-foreground/65">Eligible Payment</label>
           <select
             value={selectedPaymentId}
             onChange={(event) => setSelectedPaymentId(event.target.value)}
             disabled={loading || submitting || selectablePayments.length === 0}
             className="mt-2 h-11 w-full rounded-xl border border-border/10 bg-muted/20 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
           >
-            {selectablePayments.length === 0 ? <option value="">Refund talebine uygun odeme bulunamadi.</option> : null}
+            {selectablePayments.length === 0 ? <option value="">No payment is eligible for a refund request.</option> : null}
             {selectablePayments.map((payment) => (
               <option key={payment.id} value={payment.id}>
-                {payment.kind} · {formatMoney(payment.remainingAmount, payment.currency)} · {new Date(payment.createdAt).toLocaleDateString("tr-TR")}
+                {payment.kind} · {formatMoney(payment.remainingAmount, payment.currency)} · {new Date(payment.createdAt).toLocaleDateString("en-US")}
               </option>
             ))}
           </select>
         </div>
 
         <div>
-          <label className="text-xs font-bold uppercase tracking-wider text-foreground/65">Talep Nedeni</label>
+          <label className="text-xs font-bold uppercase tracking-wider text-foreground/65">Reason for Request</label>
           <textarea
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             rows={4}
-            placeholder="Neden refund talep ettiginizi aciklayin..."
+            placeholder="Explain why you are requesting a refund..."
             className="mt-2 w-full rounded-xl border border-border/10 bg-muted/20 px-3 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
           />
         </div>
@@ -164,19 +164,19 @@ export function RefundsPanel() {
           className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition-all hover:bg-primary/90 disabled:opacity-60"
         >
           {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-          Refund Talebi Olustur
+          Create Refund Request
         </button>
       </form>
 
       <div className="mt-8 space-y-3">
-        <h4 className="text-sm font-bold uppercase tracking-[0.18em] text-foreground/60">Talep Durumu</h4>
+        <h4 className="text-sm font-bold uppercase tracking-[0.18em] text-foreground/60">Request Status</h4>
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-foreground/50">
             <Loader2 className="h-4 w-4 animate-spin" />
-            Yukleniyor...
+            Loading...
           </div>
         ) : requests.length === 0 ? (
-          <p className="text-sm text-foreground/45">Henuz refund talebiniz bulunmuyor.</p>
+          <p className="text-sm text-foreground/45">You do not have any refund requests yet.</p>
         ) : (
           requests.map((request) => (
             <div key={request.id} className="rounded-xl border border-border/10 bg-foreground/[0.02] p-4">
@@ -186,7 +186,7 @@ export function RefundsPanel() {
                     {request.paymentRecord.kind} · {formatMoney(request.requestedAmount, request.paymentRecord.currency)}
                   </div>
                   <div className="mt-1 text-xs text-foreground/50" suppressHydrationWarning>
-                    {new Date(request.createdAt).toLocaleString("tr-TR")}
+                    {new Date(request.createdAt).toLocaleString("en-US")}
                   </div>
                 </div>
                 <span className="rounded-full bg-primary/10 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-primary">
@@ -196,7 +196,7 @@ export function RefundsPanel() {
               <p className="mt-3 text-sm text-foreground/70">{statusMessage(request.status)}</p>
               <p className="mt-2 text-xs text-foreground/55">{request.reason}</p>
               {request.adminDecisionNote ? (
-                <p className="mt-2 text-xs text-foreground/50">Admin notu: {request.adminDecisionNote}</p>
+                <p className="mt-2 text-xs text-foreground/50">Admin note: {request.adminDecisionNote}</p>
               ) : null}
               {request.refundRecords[0]?.lastError ? (
                 <p className="mt-2 text-xs text-red-300">{request.refundRecords[0].lastError}</p>
@@ -208,3 +208,5 @@ export function RefundsPanel() {
     </div>
   );
 }
+
+

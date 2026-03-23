@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import type { QualityOpportunityPoint } from "@/lib/analysis/strategy-engine";
 import { cn } from "@/lib/utils";
@@ -30,28 +30,28 @@ const SEGMENT_META: Record<
     { label: string; color: string; bg: string; border: string; icon: React.ReactNode; desc: string }
 > = {
     DIJITAL_BOSLUK: {
-        label: "Dijital Boşluk",
+        label: "Digital Gap",
         color: "#22d3ee",
         bg: "bg-cyan-500/10",
         border: "border-cyan-500/20",
         icon: <Globe className="w-5 h-5 text-cyan-400" />,
-        desc: "Puanı yüksek ama web/sosyal medya varlığı zayıf işletmeler. Dijital pazarlama hizmeti satışı için yüksek potansiyel.",
+        desc: "Businesses with strong ratings but weak web or social presence. High potential for digital marketing services.",
     },
     ITIBAR_REHAB: {
-        label: "İtibar Rehabilitasyonu",
+        label: "Reputation Recovery",
         color: "#f43f5e",
         bg: "bg-rose-500/10",
         border: "border-rose-500/20",
         icon: <AlertTriangle className="w-5 h-5 text-rose-400" />,
-        desc: "Yorum sayısı yüksek ama puanı düşük işletmeler. Yorum yönetimi ve müşteri deneyimi danışmanlığı satışı için uygun.",
+        desc: "Businesses with many reviews but low ratings. Good candidates for review management and CX consulting.",
     },
     HIZLI_KAZANC: {
-        label: "Hızlı Kazanım",
+        label: "Quick Win",
         color: "#10b981",
         bg: "bg-emerald-500/10",
         border: "border-emerald-500/20",
         icon: <Zap className="w-5 h-5 text-emerald-400" />,
-        desc: "Hem dijital hem kalite skoru düşük işletmeler. Paket teklif (web + SEO + yorum) ile dönüşüm şansı en yüksek segment.",
+        desc: "Businesses with low digital and quality scores. Best-fit segment for bundled offers like web, SEO, and review services.",
     },
 };
 
@@ -113,7 +113,7 @@ function PieTooltip({ active, payload }: { active?: boolean; payload?: Array<{ n
     if (!active || !payload?.[0]) return null;
     return (
         <div className="bg-white/5 bg-black/80 backdrop-blur-md border border-border/10 rounded-lg px-3 py-2 text-xs text-foreground shadow-xl">
-            <span className="font-bold">{payload[0].name}</span>: {payload[0].value} işletme
+            <span className="font-bold">{payload[0].name}</span>: {payload[0].value} businesses
         </div>
     );
 }
@@ -123,7 +123,7 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
     if (!items || items.length === 0) {
         return (
             <div className="rounded-xl border border-border/10 bg-white/5 bg-black/20 p-6 text-sm text-foreground/50 text-center">
-                Segment analizi oluşturulamadı — henüz yeterli veri yok.
+                Segment analysis could not be generated yet because there is not enough data.
             </div>
         );
     }
@@ -139,8 +139,8 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
 
     const barData = activeSegments.map((s) => ({
         name: SEGMENT_META[s.tag].label,
-        dijital: s.avgDigitalScore,
-        kalite: s.avgQualityScore,
+        digital: s.avgDigitalScore,
+        quality: s.avgQualityScore,
         color: SEGMENT_META[s.tag].color,
     }));
 
@@ -152,14 +152,14 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                     <Layers className="w-6 h-6 text-primary shrink-0" />
                     <div>
                         <p className="text-2xl font-black text-foreground">{items.length}</p>
-                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">Toplam Analiz Edilen</p>
+                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">Total Analyzed</p>
                     </div>
                 </div>
                 <div className="flex items-center gap-3 bg-white/5 rounded-2xl border border-border/10 p-4">
                     <Users className="w-6 h-6 text-purple-400 shrink-0" />
                     <div>
                         <p className="text-2xl font-black text-foreground">{activeSegments.length}</p>
-                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">Aktif Segment</p>
+                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">Active Segments</p>
                     </div>
                 </div>
                 <div className="flex items-center gap-3 bg-white/5 rounded-2xl border border-border/10 p-4">
@@ -169,14 +169,14 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                             {activeSegments.length > 0
                                 ? activeSegments.reduce((best, s) => (s.count > best.count ? s : best), activeSegments[0]).tag ===
                                     "DIJITAL_BOSLUK"
-                                    ? "Dijital"
+                                    ? "Digital"
                                     : activeSegments.reduce((best, s) => (s.count > best.count ? s : best), activeSegments[0]).tag ===
                                         "ITIBAR_REHAB"
-                                        ? "İtibar"
-                                        : "Hızlı"
+                                        ? "Reputation"
+                                        : "Quick Win"
                                 : "—"}
                         </p>
-                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">En Büyük Segment</p>
+                        <p className="text-[11px] text-foreground/40 uppercase tracking-wider">Largest Segment</p>
                     </div>
                 </div>
             </div>
@@ -186,7 +186,7 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                 {/* Pie Chart */}
                 <div className="bg-white/5 bg-black/20 rounded-2xl border border-border/10 p-5">
                     <h4 className="text-sm font-bold text-foreground/80 mb-4 flex items-center gap-2">
-                        <Users className="w-4 h-4 text-foreground/50" /> Segment Dağılımı
+                        <Users className="w-4 h-4 text-foreground/50" /> Segment Distribution
                     </h4>
                     <div className="h-[220px]">
                         <ResponsiveContainer width="100%" height="100%">
@@ -221,10 +221,10 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                     </div>
                 </div>
 
-                {/* Bar Chart: Dijital vs Kalite per segment */}
+                {/* Bar Chart: Digital vs Kalite per segment */}
                 <div className="bg-white/5 bg-black/20 rounded-2xl border border-border/10 p-5">
                     <h4 className="text-sm font-bold text-foreground/80 mb-4 flex items-center gap-2">
-                        <Star className="w-4 h-4 text-foreground/50" /> Segment Ortalamaları
+                        <Star className="w-4 h-4 text-foreground/50" /> Segment Averages
                     </h4>
                     <div className="h-[220px]">
                         <ResponsiveContainer width="100%" height="100%">
@@ -242,8 +242,8 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                                     itemStyle={{ color: "#fff" }}
                                     cursor={{ fill: "rgba(255,255,255,0.05)" }}
                                 />
-                                <Bar dataKey="dijital" name="Dijital Skor" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={24} />
-                                <Bar dataKey="kalite" name="Kalite Skor" fill="#a855f7" radius={[4, 4, 0, 0]} barSize={24} />
+                                <Bar dataKey="digital" name="Digital Score" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={24} />
+                                <Bar dataKey="quality" name="Quality Score" fill="#a855f7" radius={[4, 4, 0, 0]} barSize={24} />
                             </BarChart>
                         </ResponsiveContainer>
                     </div>
@@ -275,7 +275,7 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                                 </div>
                                 <div className="text-right shrink-0">
                                     <span className="text-2xl font-black text-foreground">{seg.count}</span>
-                                    <span className="text-sm text-foreground/40 ml-1">işletme</span>
+                                    <span className="text-sm text-foreground/40 ml-1">businesses</span>
                                     <p className="text-xs text-foreground/40">%{seg.percentage}</p>
                                 </div>
                             </div>
@@ -283,18 +283,18 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                             {/* Metrics */}
                             <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                                 <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Ort. Puan</p>
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Avg. Rating</p>
                                     <p className="text-lg font-black text-foreground flex items-center gap-1">
                                         {seg.avgRating}
                                         <Star className="w-3.5 h-3.5 text-yellow-500 fill-yellow-500" />
                                     </p>
                                 </div>
                                 <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Ort. Yorum</p>
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Avg. Reviews</p>
                                     <p className="text-lg font-black text-foreground">{seg.avgReviews}</p>
                                 </div>
                                 <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Dijital Skor</p>
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Digital Score</p>
                                     <div className="flex items-center gap-2">
                                         <p className="text-lg font-black text-blue-400">{seg.avgDigitalScore}%</p>
                                         <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
@@ -306,7 +306,7 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                                     </div>
                                 </div>
                                 <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Kalite Skor</p>
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Quality Score</p>
                                     <div className="flex items-center gap-2">
                                         <p className="text-lg font-black text-purple-400">{seg.avgQualityScore}%</p>
                                         <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
@@ -318,7 +318,7 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
                                     </div>
                                 </div>
                                 <div className="bg-white/5 bg-black/20 rounded-xl px-3 py-2.5">
-                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Fırsat Açığı</p>
+                                    <p className="text-[10px] text-foreground/40 uppercase font-bold">Opportunity Gap</p>
                                     <p className="text-lg font-black text-amber-400 flex items-center gap-1">
                                         <TrendingUp className="w-4 h-4" />
                                         {seg.avgOpportunityGap}
@@ -332,3 +332,6 @@ export function MarketSegmentAnalysis({ items }: { items: QualityOpportunityPoin
         </div>
     );
 }
+
+
+

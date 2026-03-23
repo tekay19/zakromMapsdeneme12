@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { memo, useCallback, useEffect } from "react";
 import Link from "next/link";
@@ -110,14 +110,14 @@ export const Sidebar = memo(function Sidebar({ collapsed, onToggleCollapsed }: S
             <div className="mt-auto border-t border-white/10 pt-6">
                 <button
                     onClick={handleSignOut}
-                    title={collapsed ? "Çıkış Yap" : undefined}
+                    title={collapsed ? "Sign Out" : undefined}
                     className={cn(
                         "flex w-full items-center gap-3 rounded-2xl px-4 py-4 text-sm font-black text-red-400/80 hover:text-red-400 hover:bg-red-500/10 transition-all group",
                         collapsed ? "justify-center px-0" : ""
                     )}
                 >
                     <LogOut className="h-5 w-5 group-hover:scale-110 transition-transform" />
-                    {!collapsed ? <span>Çıkış Yap</span> : null}
+                    {!collapsed ? <span>Sign Out</span> : null}
                 </button>
             </div>
 
@@ -132,3 +132,5 @@ export const Sidebar = memo(function Sidebar({ collapsed, onToggleCollapsed }: S
 });
 
 Sidebar.displayName = "Sidebar";
+
+

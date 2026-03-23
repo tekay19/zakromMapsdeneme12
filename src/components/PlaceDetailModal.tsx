@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useId, useRef } from "react";
 import { Clock, Globe, MapPin, Phone, Star, X } from "lucide-react";
@@ -86,7 +86,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
       <button
         type="button"
-        aria-label="Detay penceresini kapat"
+        aria-label="Close details dialog"
         className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
         onClick={onClose}
       />
@@ -129,7 +129,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
                       : "border-red-500/20 bg-red-500/10 text-red-400"
                   )}
                 >
-                  {place.business_status === "OPERATIONAL" ? "Faal Isletme" : "Kapali / Bilinmiyor"}
+                  {place.business_status === "OPERATIONAL" ? "Open Business" : "Closed / Unknown"}
                 </span>
               ) : null}
               {place.types?.slice(0, 3).map((type) => (
@@ -145,7 +145,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
 
           <div className="mb-8 grid grid-cols-1 gap-6 md:grid-cols-2">
             <div className="space-y-4">
-              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Iletisim</h3>
+              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Contact</h3>
 
               <div className="flex items-start gap-3 text-sm text-foreground/90">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -160,7 +160,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
                   </div>
                   {place.phones && place.phones.length > 0 ? (
                     <div className="text-xs text-muted-foreground">
-                      Bulunan telefonlar: {place.phones.slice(0, 3).join(", ")}
+                      Found phones: {place.phones.slice(0, 3).join(", ")}
                       {place.phones.length > 3 ? ` +${place.phones.length - 3}` : ""}
                     </div>
                   ) : null}
@@ -168,7 +168,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
               ) : (
                 <div className="flex items-center gap-3 text-sm text-muted-foreground">
                   <Phone className="h-4 w-4 shrink-0 opacity-50" />
-                  <span>Telefon yok</span>
+                  <span>No phone</span>
                 </div>
               )}
 
@@ -176,19 +176,19 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
             </div>
 
             <div className="space-y-4">
-              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Performans</h3>
+              <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Performance</h3>
 
               <div className="flex items-center gap-4">
                 <div className="flex flex-col">
                   <span className="flex items-center gap-2 text-3xl font-bold text-foreground">
                     {place.rating || "-"} <Star className="h-6 w-6 fill-current text-yellow-500" />
                   </span>
-                  <span className="text-xs text-muted-foreground">Ortalama puan</span>
+                  <span className="text-xs text-muted-foreground">Average rating</span>
                 </div>
                 <div className="h-10 w-px bg-white/10" />
                 <div className="flex flex-col">
                   <span className="text-3xl font-bold text-foreground">{place.user_ratings_total || 0}</span>
-                  <span className="text-xs text-muted-foreground">Toplam yorum</span>
+                  <span className="text-xs text-muted-foreground">Total reviews</span>
                 </div>
               </div>
 
@@ -196,7 +196,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
                 <div className="mt-4 flex items-center gap-2">
                   <Clock className="h-4 w-4 text-muted-foreground" />
                   <span className={cn("text-sm font-medium", place.opening_hours.open_now ? "text-green-400" : "text-red-400")}>
-                    Su an {place.opening_hours.open_now ? "Acik" : "Kapali"}
+                    Currently {place.opening_hours.open_now ? "Open" : "Closed"}
                   </span>
                 </div>
               ) : null}
@@ -204,7 +204,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
 
             {place.scrapeStatus && place.scrapeStatus !== "PENDING" ? (
               <div className="col-span-full space-y-2">
-                <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Kazima Durumu</h3>
+                <h3 className="mb-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">Scrape Status</h3>
                 <div className="flex items-center gap-2 text-sm">
                   <span
                     className={cn(
@@ -217,15 +217,15 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
                     )}
                   >
                     {place.scrapeStatus === "COMPLETED"
-                      ? "Tamamlandi"
+                      ? "Completed"
                       : place.scrapeStatus === "PROCESSING"
-                        ? "Isleniyor"
+                        ? "Processing"
                         : place.scrapeStatus === "QUEUED"
-                          ? "Kuyrukta"
+                          ? "Queued"
                           : place.scrapeStatus === "FAILED"
-                            ? "Basarisiz"
+                            ? "Failed"
                             : place.scrapeStatus === "SKIPPED"
-                              ? "Atlandi"
+                              ? "Skipped"
                               : place.scrapeStatus}
                   </span>
                   {place.scrapeFailureCode && place.scrapeFailureCode !== "NONE" ? (
@@ -244,7 +244,7 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
                 rel="noopener noreferrer"
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-border/10 bg-white/5 py-3 font-medium text-foreground transition-all hover:bg-white/10"
               >
-                <MapPin className="h-4 w-4" /> Google Maps'te Ac
+                <MapPin className="h-4 w-4" /> Open in Google Maps
               </a>
             ) : null}
           </div>
@@ -253,3 +253,4 @@ export function PlaceDetailModal({ isOpen, onClose, place }: PlaceDetailModalPro
     </div>
   );
 }
+

@@ -4,7 +4,7 @@ import "@testing-library/jest-dom";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 
-const getCreditSummaryMock = jest.fn(() => new Promise(() => { }));
+const getCreditSummaryMock = jest.fn(() => new Promise(() => {}));
 const invalidateMock = jest.fn();
 
 jest.mock("next/link", () => ({
@@ -24,9 +24,10 @@ jest.mock("next/navigation", () => ({
 
 jest.mock("next/dynamic", () => ({
   __esModule: true,
-  default: () => function DynamicStub() {
-    return null;
-  },
+  default: () =>
+    function DynamicStub() {
+      return null;
+    },
 }));
 
 jest.mock("framer-motion", () => {
@@ -91,7 +92,7 @@ jest.mock("@/components/dashboard/DashboardDataProvider", () => ({
 }));
 
 jest.mock("@/app/dashboard/dashboard-api", () => ({
-  DashboardApiError: class DashboardApiError extends Error { },
+  DashboardApiError: class DashboardApiError extends Error {},
   dashboardEnrichedRequest: jest.fn(async () => []),
   dashboardSearchRequest: jest.fn(async () => ({ ok: false })),
   dashboardSearchHistoryResultsRequest: jest.fn(async () => ({ success: false })),
@@ -145,6 +146,6 @@ describe("DashboardClient unlock progress seed", () => {
 
     expect(screen.getByText("%40")).toBeInTheDocument();
     expect(screen.queryByText("%0")).not.toBeInTheDocument();
-    expect(screen.getByText("E-Posta Kazıma")).toBeInTheDocument();
+    expect(screen.getByText("Email Enrichment")).toBeInTheDocument();
   });
 });

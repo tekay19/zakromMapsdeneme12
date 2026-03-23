@@ -325,6 +325,22 @@ describe("admin user mutation routes", () => {
         }),
       })
     );
+    expect(prismaMock.creditTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: "user-2",
+          amount: 7450,
+          type: "ADMIN_ADJUSTMENT",
+          metadata: expect.objectContaining({
+            source: "admin_tier_change",
+            previousValue: "FREE",
+            newValue: "BUSINESS",
+            previousCredits: 50,
+            newCredits: 7500,
+          }),
+        }),
+      })
+    );
     expect(invalidateUserSessionsMock).toHaveBeenCalledWith("user-2", { rotateSessionNonce: true });
   });
 });

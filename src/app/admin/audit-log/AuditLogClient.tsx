@@ -5,7 +5,9 @@ import { Fragment, useCallback, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
 
+import { ActivityDetailGrid } from "@/components/admin/ActivityDetailGrid";
 import { hasAdminCapability } from "@/lib/admin/access";
+import { getAuditLogDetailItems } from "@/lib/admin/activity-details";
 
 type AuditEntry = {
   id: string;
@@ -203,30 +205,18 @@ export function AuditLogClient({ adminRole, logs, pagination, filters }: Props) 
                   {expandedId === log.id ? (
                     <tr>
                       <td colSpan={6} className="bg-foreground/[0.02] p-4">
-                        <div className="grid gap-4 md:grid-cols-2">
-                          <div>
-                            <div className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-foreground/55">Diff</div>
-                            <pre className="overflow-x-auto whitespace-pre-wrap text-xs text-foreground/60">
-                              {JSON.stringify(log.diff, null, 2)}
-                            </pre>
-                          </div>
-                          <div>
-                            <div className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-foreground/55">Metadata</div>
-                            <pre className="overflow-x-auto whitespace-pre-wrap text-xs text-foreground/60">
-                              {JSON.stringify(
-                                {
-                                  ip: log.ip,
-                                  userAgent: log.userAgent,
-                                  route: log.route,
-                                  requestId: log.requestId,
-                                  metadata: log.metadata,
-                                },
-                                null,
-                                2
-                              )}
-                            </pre>
-                          </div>
-                        </div>
+                        <ActivityDetailGrid
+                          items={getAuditLogDetailItems(log)}
+                          rawData={{
+                            diff: log.diff,
+                            ip: log.ip,
+                            userAgent: log.userAgent,
+                            route: log.route,
+                            requestId: log.requestId,
+                            metadata: log.metadata,
+                          }}
+                          rawLabel="Audit payload"
+                        />
                       </td>
                     </tr>
                   ) : null}

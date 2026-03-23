@@ -1,4 +1,4 @@
-export type UnlockProgressShape = {
+﻿export type UnlockProgressShape = {
   totalTargets: number;
   processed: number;
   completed: number;
@@ -88,12 +88,12 @@ export function resolveUnlockPhase(
 }
 
 function formatEta(etaSec: number | null | undefined): string {
-  if (etaSec === null || etaSec === undefined) return "ETA: hesaplanıyor";
-  if (etaSec <= 0) return "ETA: tamamlandı";
+  if (etaSec === null || etaSec === undefined) return "ETA: calculating";
+  if (etaSec <= 0) return "ETA: completed";
   const minutes = Math.floor(etaSec / 60);
   const seconds = etaSec % 60;
-  if (minutes <= 0) return `ETA: ~${seconds} sn`;
-  return `ETA: ~${minutes} dk ${seconds.toString().padStart(2, "0")} sn`;
+  if (minutes <= 0) return `ETA: ~${seconds}s`;
+  return `ETA: ~${minutes}m ${seconds.toString().padStart(2, "0")}s`;
 }
 
 export function formatUnlockStatusText(
@@ -101,14 +101,14 @@ export function formatUnlockStatusText(
   phase: UnlockPhase,
   etaSec: number | null
 ): string {
-  if (!progress) return "E-posta kazıma kuyruğa alındı, sonuçlar hazırlanıyor.";
+  if (!progress) return "Email enrichment was queued. Results are being prepared.";
   const normalized = normalizeProgress(progress);
-  const core = `${normalized.processed}/${normalized.totalTargets} işlendi • ${normalized.withEmail} e-posta bulunan kayıt`;
-  if (phase === "queued") return `Kuyruğa alındı • ${core}`;
-  if (phase === "stalled") return `Derin tarama sürüyor • ${core} • ${formatEta(etaSec)}`;
+  const core = `${normalized.processed}/${normalized.totalTargets} processed • ${normalized.withEmail} records with email`;
+  if (phase === "queued") return `Queued • ${core}`;
+  if (phase === "stalled") return `Deep scan in progress • ${core} • ${formatEta(etaSec)}`;
   if (phase === "running") return `${core} • ${formatEta(etaSec)}`;
-  if (phase === "failed") return `İşlem tamamlanamadı • ${core}`;
-  return `Tamamlandı • ${core}`;
+  if (phase === "failed") return `Process failed • ${core}`;
+  return `Completed • ${core}`;
 }
 
 export function resolveUnlockPercent(progress: UnlockProgressShape | null | undefined): number {
@@ -127,3 +127,5 @@ export function secondsSinceLastProgress(
   if (updatedAtMs <= 0) return null;
   return Math.max(0, Math.floor((nowMs - updatedAtMs) / 1000));
 }
+
+

@@ -18,8 +18,10 @@ import {
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import SiteHeader from "@/components/marketing/SiteHeader";
 import { useMotionBudget } from "@/hooks/useMotionBudget";
+import { toPublicAppUrl } from "@/lib/public-app-url";
 
 const VP = { once: true, amount: 0.15 } as const;
+const guideSignupHref = toPublicAppUrl("/auth/signup");
 
 const QUICK_START_GUIDES = [
     {
@@ -408,7 +410,7 @@ export default function GuidesPageClient() {
                         </p>
                         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
                             <Link
-                                href="/auth/signup"
+                                href={guideSignupHref}
                                 className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-8 py-4 text-sm font-bold text-black transition-transform hover:scale-[1.02]"
                             >
                                 Ucretsiz Dene

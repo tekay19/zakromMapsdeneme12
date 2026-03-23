@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useMemo } from "react";
 import dynamic from "next/dynamic";
@@ -58,7 +58,7 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
         <div className="h-[450px] w-full relative">
           <div className="absolute top-4 left-4 z-10 bg-white/5 bg-black/60 backdrop-blur-md border border-border/10 px-4 py-2 rounded-xl">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <BarChart className="w-4 h-4 text-primary" /> İş Haritası (Heatmap)
+              <BarChart className="w-4 h-4 text-primary" /> Business Heatmap
             </h3>
           </div>
           <AnalyticsMap results={mapResults} />
@@ -68,21 +68,21 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
       {/* 2. METRICS GRID */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white/5 p-5 rounded-2xl border border-border/10 hover:bg-white/10 transition-colors group">
-          <div className="text-foreground/40 text-xs mb-2 font-bold uppercase tracking-widest group-hover:text-foreground/60">ORT. PUAN</div>
+          <div className="text-foreground/40 text-xs mb-2 font-bold uppercase tracking-widest group-hover:text-foreground/60">AVG. RATING</div>
           <div className="text-3xl font-black text-foreground flex items-center gap-2">
             {stats.avgRating.toFixed(1)} <Star className="w-5 h-5 text-yellow-500 fill-yellow-500" />
           </div>
         </div>
         <div className="bg-white/5 p-5 rounded-2xl border border-border/10 hover:bg-white/10 transition-colors group">
-          <div className="text-foreground/40 text-xs mb-2 font-bold uppercase tracking-widest group-hover:text-foreground/60">TOPLAM YORUM</div>
+          <div className="text-foreground/40 text-xs mb-2 font-bold uppercase tracking-widest group-hover:text-foreground/60">TOTAL REVIEWS</div>
           <div className="text-3xl font-black text-foreground">{stats.totalReviews.toLocaleString()}</div>
         </div>
         <div className="bg-white/5 p-5 rounded-2xl border border-border/10 hover:bg-white/10 transition-colors group">
-          <div className="text-foreground/40 text-xs mb-2 font-bold uppercase tracking-widest group-hover:text-foreground/60">TELEFON VAR</div>
+          <div className="text-foreground/40 text-xs mb-2 font-bold uppercase tracking-widest group-hover:text-foreground/60">HAS PHONE</div>
           <div className="text-3xl font-black text-emerald-400">{stats.withPhone}</div>
         </div>
         <div className="bg-white/5 p-5 rounded-2xl border border-border/10 hover:bg-white/10 transition-colors group">
-          <div className="text-foreground/40 text-xs mb-2 font-bold uppercase tracking-widest group-hover:text-foreground/60">WEB SİTESİ VAR</div>
+          <div className="text-foreground/40 text-xs mb-2 font-bold uppercase tracking-widest group-hover:text-foreground/60">HAS WEBSITE</div>
           <div className="text-3xl font-black text-blue-400">{stats.withWebsite}</div>
         </div>
       </div>
@@ -96,11 +96,11 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
             <div className="p-2 rounded-lg bg-indigo-500/20 border border-indigo-500/30">
               <Star className="w-5 h-5 text-indigo-300 fill-indigo-300" />
             </div>
-            <span className="text-sm font-bold text-indigo-200 uppercase tracking-widest">PAZAR FIRSATI ÖZETİ</span>
+            <span className="text-sm font-bold text-indigo-200 uppercase tracking-widest">MARKET OPPORTUNITY SUMMARY</span>
           </div>
 
           <p className="text-2xl md:text-3xl font-bold text-foreground leading-tight max-w-4xl">
-            {topOpportunity?.title || "Pazar dengeli görünüyor."}
+            {topOpportunity?.title || "The market looks balanced."}
           </p>
 
           {topOpportunity ? (
@@ -128,7 +128,7 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
                   : "bg-white/5 border-border/10 text-foreground/50"
               )}
             >
-              {strategy.digitalMaturity.level === "UNDERSERVED" ? "Dijital Açlık Var" : "Dijital Olgunluk Yüksek"}
+              {strategy.digitalMaturity.level === "UNDERSERVED" ? "Digital Gap Exists" : "Digital Maturity Is High"}
             </span>
           </div>
         </div>
@@ -140,7 +140,7 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
         {/* Rating Distribution (Full Width) */}
         <div className="bg-white/5 p-6 rounded-3xl border border-border/10">
           <h3 className="text-lg font-bold text-foreground mb-6 flex items-center gap-2">
-            <Users className="w-5 h-5 text-purple-400" /> Puan Dağılımı
+            <Users className="w-5 h-5 text-purple-400" /> Rating Distribution
           </h3>
           <div className="h-[300px] w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -162,10 +162,10 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
         {/* Market Segment Analysis (Full Width) */}
         <div className="bg-white/5 p-6 rounded-3xl border border-border/10">
           <h3 className="text-lg font-bold text-foreground mb-2 flex items-center gap-2">
-            <BarChart className="w-5 h-5 text-indigo-400" /> Pazar Segment Analizi
+            <BarChart className="w-5 h-5 text-indigo-400" /> Market Segment Analysis
           </h3>
           <p className="text-xs text-foreground/40 mb-6">
-            İşletmelerin dijital olgunluk, itibar ve potansiyel kazanım segmentlerine göre dağılımı.
+            Distribution of businesses by digital maturity, reputation, and potential opportunity segments.
           </p>
           <MarketSegmentAnalysis items={qualityData} />
         </div>
@@ -177,7 +177,7 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
           <div className="p-2 bg-cyan-500/10 rounded-lg">
             <Users className="w-5 h-5 text-cyan-300" />
           </div>
-          SWOT Analizi
+          SWOT Analysis
         </h3>
         <SwotMatrix strategy={strategy} />
       </div>
@@ -185,7 +185,7 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
       {/* 6. ACTION PLAN */}
       {strategy.actionPlan.length > 0 ? (
         <div className="bg-gradient-to-b from-foreground/5 to-transparent p-8 rounded-3xl border border-border/10">
-          <h3 className="text-xl font-bold text-foreground mb-6">Aksiyon Planı</h3>
+          <h3 className="text-xl font-bold text-foreground mb-6">Action Plan</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {strategy.actionPlan.map((plan, index) => (
               <article key={`${plan.title}-${index}`} className="group rounded-2xl border border-border/10 bg-white/5 bg-black/40 p-6 space-y-4 hover:border-border/20 transition-all">
@@ -211,3 +211,6 @@ export function AnalyticsReportView({ snapshot }: { snapshot: SearchReportSnapsh
     </div>
   );
 }
+
+
+

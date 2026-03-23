@@ -44,7 +44,7 @@ import { addExportJob } from "@/lib/queue/export-queue";
 import { assertWorkerOnline } from "@/lib/queue/worker-health";
 import { startExport } from "../start-export";
 
-describe("Export Is Free But Email Unlock Is Charged", () => {
+describe("Export uses the standard credit policy", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (auth as any).mockResolvedValue({ user: { id: "u1" } });
@@ -52,24 +52,22 @@ describe("Export Is Free But Email Unlock Is Charged", () => {
     (assertWorkerOnline as any).mockResolvedValue(undefined);
   });
 
-  it("should charge export rows plus unlockCost when includeEmails=true", async () => {
+  it("should charge only the standard export cost when includeEmails=true", async () => {
     (prisma.user.findUnique as any).mockResolvedValue({
       id: "u1",
       subscriptionTier: "PRO",
       credits: 100,
     });
-    // 2 rows export => 2 credits, 2 locked leads => 2 * 15 = 30 credits
-    (prisma.lead.findMany as any).mockResolvedValue([{ id: "l1" }, { id: "l2" }]);
 
     const res = await startExport({ placeIds: ["g1", "g2"], format: "csv", includeEmails: true });
     expect(res.jobId).toBe("export-job-1");
     expect(addExportJob).toHaveBeenCalled();
 
     const tx = (prisma.creditTransaction.create as any).mock.calls[0][0].data;
-    expect(tx.amount).toBe(-32);
+    expect(tx.amount).toBe(-10);
     expect(tx.type).toBe("EXPORT");
-    expect(tx.metadata.unlockCost).toBe(30);
-    expect(tx.metadata.exportCost).toBe(2);
+    expect(tx.metadata.exportCost).toBe(10);
+    expect(tx.metadata.emailPolicy).toBe("existing_unlocked_only");
   });
 
   it("should fail fast when worker is offline", async () => {

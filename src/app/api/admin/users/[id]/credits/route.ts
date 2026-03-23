@@ -73,8 +73,12 @@ export async function POST(
 
         // Audit log (non-blocking)
         void logAuditEvent({
-            userId: admin.userId,
+            actorUserId: admin.userId,
+            actorRole: admin.role,
             action: "ADMIN_CREDIT_ADJUST",
+            targetType: "user",
+            targetId: targetUserId,
+            result: "success",
             metadata: {
                 targetUserId,
                 targetEmail: targetUser.email,

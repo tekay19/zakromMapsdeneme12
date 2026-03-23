@@ -48,7 +48,7 @@ describe("SearchForm recent searches", () => {
     );
 
     const replayButton = await screen.findByRole("button", {
-      name: /istanbul, tr icin cafe aramasini tekrar ac/i,
+      name: /re-run cafe for istanbul, tr/i,
     });
     fireEvent.click(replayButton);
 
@@ -82,7 +82,7 @@ describe("SearchForm recent searches", () => {
     );
 
     const deleteButton = await screen.findByRole("button", {
-      name: /istanbul, tr ve dentist aramasini sil/i,
+      name: /delete dentist for istanbul, tr/i,
     });
     fireEvent.click(deleteButton);
 
@@ -90,7 +90,7 @@ describe("SearchForm recent searches", () => {
     await waitFor(() => {
       expect(
         screen.queryByRole("button", {
-          name: /istanbul, tr icin dentist aramasini tekrar ac/i,
+          name: /re-run dentist for istanbul, tr/i,
         }),
       ).not.toBeInTheDocument();
     });

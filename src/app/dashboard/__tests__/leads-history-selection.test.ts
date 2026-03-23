@@ -15,7 +15,7 @@ describe("leads history selection state", () => {
     expect(selected).toBe("h1");
   });
 
-  it("returns 'Bir arama seçin.' when nothing is selected", () => {
+  it("returns 'Select a search.' when nothing is selected", () => {
     const state = resolveHistoryResultsBodyState({
       loading: false,
       error: null,
@@ -23,10 +23,10 @@ describe("leads history selection state", () => {
       resultCount: 0,
     });
     expect(state).toBe("no_selection");
-    expect(resolveHistoryResultsEmptyMessage(state)).toBe("Bir arama seçin.");
+    expect(resolveHistoryResultsEmptyMessage(state)).toBe("Select a search.");
   });
 
-  it("returns 'Bu aramada sonuç bulunamadı.' when selected search has no results", () => {
+  it("returns 'No results were found for this search.' when selected search has no results", () => {
     const state = resolveHistoryResultsBodyState({
       loading: false,
       error: null,
@@ -34,6 +34,6 @@ describe("leads history selection state", () => {
       resultCount: 0,
     });
     expect(state).toBe("empty");
-    expect(resolveHistoryResultsEmptyMessage(state)).toBe("Bu aramada sonuç bulunamadı.");
+    expect(resolveHistoryResultsEmptyMessage(state)).toBe("No results were found for this search.");
   });
 });

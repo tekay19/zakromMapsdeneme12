@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { createContext, useCallback, useContext, useMemo, useRef } from "react";
 import { DashboardDataCache, parsePositiveInt } from "@/components/dashboard/dashboard-data-cache";
@@ -130,7 +130,7 @@ export function DashboardDataProvider({ children }: { children: React.ReactNode 
         async (reportId: string, options?: FetchOptions) => {
             const normalizedId = reportId.trim();
             if (!normalizedId) {
-                throw new Error("Rapor kimligi gerekli.");
+                throw new Error("Report ID is required.");
             }
             const key = `searchReportDetail:${normalizedId}`;
             reportDetailKeysRef.current.add(key);
@@ -232,3 +232,4 @@ export function useDashboardData() {
     }
     return context;
 }
+

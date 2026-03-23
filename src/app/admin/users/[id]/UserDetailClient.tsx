@@ -15,13 +15,20 @@ import {
   Shield,
 } from "lucide-react";
 
+import { ActivityDetailGrid } from "@/components/admin/ActivityDetailGrid";
 import { AdminStepUpDialog } from "@/components/admin/AdminStepUpDialog";
 import { useRemoteVersionSync } from "@/hooks/use-remote-version-sync";
 import { formatUserRoleLabel, hasAdminCapability } from "@/lib/admin/access";
+import {
+  getAuditLogDetailItems,
+  getCreditTransactionDetailItems,
+  hasAdminRawData,
+} from "@/lib/admin/activity-details";
 import { getAdminMutationError, isAdminStepUpErrorCode } from "@/lib/admin/client-step-up";
 import { adminMutationFetch, withAdminStepUp } from "@/lib/admin/client-fetch";
 import { type AdminStepUpPayload } from "@/lib/admin/mutation-security";
 import { redirectForAdminSyncError } from "@/lib/panel-sync";
+import { formatCreditTransactionType } from "@/lib/billing/credit-transaction-types";
 
 type Props = {
   user: any;
@@ -436,6 +443,11 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
               <InfoField label="2FA TOTP" value={user.twoFactorTotpEnabled ? "Aktif" : "Kapali"} />
               <InfoField label="2FA Email" value={user.twoFactorEmailEnabled ? "Aktif" : "Kapali"} />
               <InfoField label="Stripe Customer" value={user.stripeCustomerId || "-"} mono />
+              <InfoField label="Stripe Subscription" value={user.stripeSubscriptionId || "-"} mono />
+              <InfoField
+                label="Abonelik Donemi Sonu"
+                value={user.stripeCurrentPeriodEnd ? new Date(user.stripeCurrentPeriodEnd).toLocaleString("tr-TR") : "-"}
+              />
               <InfoField
                 label="Son Giris"
                 value={user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString("tr-TR") : "-"}
@@ -549,23 +561,39 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
             <div>
               <h3 className="mb-3 text-sm font-bold">Kredi Gecmisi</h3>
               <div className="space-y-2">
-                {transactions.map((transaction: any) => (
-                  <div key={transaction.id} className="flex items-center justify-between border-b border-border/10 py-2">
-                    <div>
-                      <p className="text-sm font-semibold">{transaction.type}</p>
-                      <p className="text-xs text-foreground/40">{transaction.description || "-"}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className={`text-sm font-bold ${transaction.amount >= 0 ? "text-green-500" : "text-red-500"}`}>
-                        {transaction.amount >= 0 ? "+" : ""}
-                        {transaction.amount}
-                      </p>
-                      <p className="text-xs text-foreground/30">
-                        {new Date(transaction.createdAt).toLocaleString("tr-TR")}
-                      </p>
-                    </div>
-                  </div>
-                ))}
+                {transactions.map((transaction: any) => {
+                  const detailItems = getCreditTransactionDetailItems(transaction);
+                  const hasDetails = detailItems.length > 0 || hasAdminRawData(transaction.metadata);
+
+                  return (
+                    <details
+                      key={transaction.id}
+                      className="rounded-2xl border border-border/20 bg-foreground/[0.02] p-4"
+                    >
+                      <summary className="flex cursor-pointer list-none items-start justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">{formatCreditTransactionType(transaction.type)}</p>
+                          <p className="text-xs text-foreground/40">{transaction.description || "-"}</p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className={`text-sm font-bold ${transaction.amount >= 0 ? "text-green-500" : "text-red-500"}`}>
+                            {transaction.amount >= 0 ? "+" : ""}
+                            {transaction.amount}
+                          </p>
+                          <p className="text-xs text-foreground/30">
+                            {new Date(transaction.createdAt).toLocaleString("tr-TR")}
+                          </p>
+                        </div>
+                      </summary>
+
+                      {hasDetails ? (
+                        <div className="mt-4 border-t border-border/20 pt-4">
+                          <ActivityDetailGrid items={detailItems} rawData={transaction.metadata} rawLabel="Transaction metadata" />
+                        </div>
+                      ) : null}
+                    </details>
+                  );
+                })}
                 {transactions.length === 0 && (
                   <p className="py-4 text-center text-sm text-foreground/40">Kredi hareketi yok.</p>
                 )}
@@ -637,18 +665,40 @@ export function UserDetailClient({ user, transactions, searchHistory, apiKeys, a
 
         {activeTab === "audit" && (
           <div className="space-y-2">
-            {auditLogs.map((auditLog: any) => (
-              <div key={auditLog.id} className="flex items-center justify-between border-b border-border/10 py-2">
-                <div>
-                  <p className="text-sm font-semibold">{auditLog.action}</p>
-                  <p className="text-xs text-foreground/40">{auditLog.route || "-"}</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-mono text-xs text-foreground/40">{auditLog.ip || "-"}</p>
-                  <p className="text-xs text-foreground/30">{new Date(auditLog.createdAt).toLocaleString("tr-TR")}</p>
-                </div>
-              </div>
-            ))}
+            {auditLogs.map((auditLog: any) => {
+              const detailItems = getAuditLogDetailItems(auditLog);
+              const rawData = mergeAuditRawData(auditLog.metadata, auditLog.diff);
+              const hasDetails = detailItems.length > 0 || hasAdminRawData(rawData);
+              const involvement =
+                auditLog.actorUserId === user.id ? "Kullanici aksiyonu" : "Kullaniciyi hedefleyen olay";
+
+              return (
+                <details
+                  key={auditLog.id}
+                  className="rounded-2xl border border-border/20 bg-foreground/[0.02] p-4"
+                >
+                  <summary className="flex cursor-pointer list-none items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold">{auditLog.action}</p>
+                      <p className="text-xs text-foreground/40">
+                        {involvement}
+                        {auditLog.route ? ` · ${auditLog.route}` : ""}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="font-mono text-xs text-foreground/40">{auditLog.ip || "-"}</p>
+                      <p className="text-xs text-foreground/30">{new Date(auditLog.createdAt).toLocaleString("tr-TR")}</p>
+                    </div>
+                  </summary>
+
+                  {hasDetails ? (
+                    <div className="mt-4 border-t border-border/20 pt-4">
+                      <ActivityDetailGrid items={detailItems} rawData={rawData} rawLabel="Audit payload" />
+                    </div>
+                  ) : null}
+                </details>
+              );
+            })}
             {auditLogs.length === 0 && <p className="py-4 text-center text-sm text-foreground/40">Audit log kaydi yok.</p>}
           </div>
         )}
@@ -674,4 +724,22 @@ function InfoField({ label, value, mono }: { label: string; value: any; mono?: b
       <p className={`truncate text-sm font-semibold ${mono ? "font-mono text-xs" : ""}`}>{value ?? "-"}</p>
     </div>
   );
+}
+
+function mergeAuditRawData(metadata: unknown, diff: unknown) {
+  const hasMetadata =
+    metadata !== null &&
+    metadata !== undefined &&
+    (!(typeof metadata === "object" && !Array.isArray(metadata)) || Object.keys(metadata as Record<string, unknown>).length > 0);
+  const hasDiff =
+    diff !== null &&
+    diff !== undefined &&
+    (!(typeof diff === "object" && !Array.isArray(diff)) || Object.keys(diff as Record<string, unknown>).length > 0);
+
+  if (hasMetadata && hasDiff) {
+    return { metadata, diff };
+  }
+  if (hasMetadata) return metadata;
+  if (hasDiff) return diff;
+  return null;
 }

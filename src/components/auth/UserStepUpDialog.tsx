@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState, type HTMLAttributes } from "react";
 import { KeyRound, Mail, ShieldCheck, X } from "lucide-react";
@@ -31,22 +31,22 @@ const METHOD_COPY: Record<
   }
 > = {
   email: {
-    label: "E-posta",
-    helper: "E-posta adresinize gonderilen 6 haneli kodu girin.",
+    label: "Email",
+    helper: "Enter the 6-digit code sent to your email.",
     placeholder: "000000",
     inputMode: "numeric",
     icon: Mail,
   },
   totp: {
     label: "Authenticator",
-    helper: "Authenticator uygulamanizdaki 6 haneli kodu girin.",
+    helper: "Enter the 6-digit code from your authenticator app.",
     placeholder: "000000",
     inputMode: "numeric",
     icon: ShieldCheck,
   },
   recovery_code: {
     label: "Recovery Code",
-    helper: "Kaydettiginiz tek kullanimlik recovery code'u girin.",
+    helper: "Enter the one-time recovery code you saved.",
     placeholder: "ABCD-EFGH",
     icon: KeyRound,
   },
@@ -113,7 +113,7 @@ export function UserStepUpDialog({
             onClick={onCancel}
             disabled={busy}
             className="rounded-xl border border-zinc-800 bg-zinc-900 p-2 text-zinc-400 transition-colors hover:text-white disabled:opacity-50"
-            aria-label="Kapat"
+            aria-label="Close"
           >
             <X className="h-4 w-4" />
           </button>
@@ -121,7 +121,7 @@ export function UserStepUpDialog({
 
         {challenge.requiresPassword ? (
           <label className="block space-y-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Mevcut Sifre</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">Current Password</span>
             <div className="relative">
               <KeyRound className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
               <input
@@ -129,7 +129,7 @@ export function UserStepUpDialog({
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="Mevcut sifreniz"
+                placeholder="Your current password"
                 className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/70 py-3 pl-11 pr-4 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-amber-400/30"
               />
             </div>
@@ -169,7 +169,7 @@ export function UserStepUpDialog({
 
             <label className="block space-y-2">
               <span className="text-xs font-bold uppercase tracking-wider text-zinc-500">
-                {activeCopy?.label || "Dogrulama"}
+                {activeCopy?.label || "Verification"}
               </span>
               <div className="relative">
                 {ActiveIcon ? (
@@ -181,7 +181,7 @@ export function UserStepUpDialog({
                   inputMode={activeCopy?.inputMode}
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
-                  placeholder={activeCopy?.placeholder || "Dogrulama degeri"}
+                  placeholder={activeCopy?.placeholder || "Verification value"}
                   className="w-full rounded-2xl border border-zinc-800 bg-zinc-900/70 py-3 pl-11 pr-4 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-amber-400/30"
                 />
               </div>
@@ -190,7 +190,7 @@ export function UserStepUpDialog({
 
             {activeMethod === "email" && challenge.emailSent ? (
               <div className="rounded-2xl border border-blue-500/20 bg-blue-500/10 px-4 py-3 text-sm text-blue-100">
-                Hesabiniza guvenlik kodu gonderildi.
+                A security code was sent to your account.
               </div>
             ) : null}
           </div>
@@ -222,10 +222,12 @@ export function UserStepUpDialog({
             disabled={busy || !canSubmit}
             className="rounded-2xl bg-amber-400 px-4 py-3 text-sm font-bold text-zinc-950 transition-colors hover:bg-amber-300 disabled:opacity-60"
           >
-            Dogrula ve Devam Et
+            Verify and Continue
           </button>
         </div>
       </div>
     </div>
   );
 }
+
+

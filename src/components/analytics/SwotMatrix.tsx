@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import type { StrategyReport, SwotImpact } from "@/lib/analysis/strategy-engine";
 import { cn } from "@/lib/utils";
@@ -41,7 +41,7 @@ export function SwotMatrix({ strategy }: { strategy: StrategyReport }) {
           <div className="flex items-center justify-between gap-3">
             <h4 className="text-sm font-black uppercase tracking-wide text-foreground">{quadrantTitle(key)}</h4>
             <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-white/5 bg-black/30 border border-border/10 text-foreground/90">
-              Skor: {strategy.quadrantScores[key]}
+              Score: {strategy.quadrantScores[key]}
             </span>
           </div>
 
@@ -56,7 +56,7 @@ export function SwotMatrix({ strategy }: { strategy: StrategyReport }) {
                 </div>
                 <p className="text-xs text-foreground/65 mt-2">{item.evidence}</p>
                 <p className="text-xs text-foreground/80 mt-2">
-                  <span className="text-foreground/50">Aksiyon:</span> {item.action}
+                  <span className="text-foreground/50">Action:</span> {item.action}
                 </p>
                 <span
                   className={cn(
@@ -74,3 +74,4 @@ export function SwotMatrix({ strategy }: { strategy: StrategyReport }) {
     </div>
   );
 }
+

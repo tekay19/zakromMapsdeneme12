@@ -119,6 +119,7 @@ export async function POST(
     const shouldAlignCreditsToPlan = resetCreditsToPlanDefault !== false;
     const planCredits = getDefaultCreditsForTier(tier);
     const { nextCredits } = applyPlanCreditFloor(user.credits, planCredits);
+    const creditDelta = shouldAlignCreditsToPlan ? nextCredits - user.credits : 0;
     const nextTwoFactorState =
       user.twoFactorEmailEnabled || user.twoFactorTotpEnabled
         ? null
@@ -136,11 +137,34 @@ export async function POST(
           ...(nextTwoFactorState ?? {}),
         },
       }),
+      prisma.creditTransaction.create({
+        data: {
+          userId: id,
+          amount: creditDelta,
+          type: "ADMIN_ADJUSTMENT",
+          description: `Admin paket degisimi: ${user.subscriptionTier} -> ${tier}`,
+          metadata: {
+            source: "admin_tier_change",
+            targetUserId: id,
+            targetEmail: user.email,
+            adminId: admin.userId,
+            adminEmail: admin.email,
+            previousValue: user.subscriptionTier,
+            newValue: tier,
+            previousCredits: user.credits,
+            newCredits: shouldAlignCreditsToPlan ? nextCredits : user.credits,
+            grantedCredits: creditDelta,
+            creditAlignmentMode: shouldAlignCreditsToPlan ? "PLAN_FLOOR" : "PRESERVE_BALANCE",
+            enabledEmailTwoFactor: Boolean(nextTwoFactorState?.twoFactorEmailEnabled),
+          },
+        },
+      }),
       prisma.auditLog.create({
         data: {
           actorUserId: admin.userId,
           actorRole: admin.role,
           action: "ADMIN_TIER_CHANGE",
+          result: "success",
           ip: request.headers.get("x-forwarded-for") || "",
           targetType: "user",
           targetId: id,

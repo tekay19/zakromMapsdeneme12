@@ -7,6 +7,7 @@ import { MarketingBreadcrumbs } from "@/components/marketing/MarketingBreadcrumb
 import { PageBackground } from "@/components/marketing/SectionVisuals";
 import SiteHeader from "@/components/marketing/SiteHeader";
 import { SOLUTION_PAGES } from "@/lib/marketing/site-structure";
+import { toPublicAppUrl } from "@/lib/public-app-url";
 import { toAbsoluteUrl } from "@/lib/seo/site-url";
 
 const title = "Çözümler ve Kullanım Senaryoları";
@@ -14,6 +15,7 @@ const description =
     "Zakrom'un satış ekipleri, ajanslar ve operasyon odaklı ekipler için hazırladığı kullanım senaryoları.";
 const canonicalUrl = toAbsoluteUrl("/solutions");
 const ogImageUrl = toAbsoluteUrl("/dashboard-preview.png");
+const solutionsSignupHref = toPublicAppUrl("/auth/signup");
 
 export const metadata: Metadata = {
     title,
@@ -83,7 +85,7 @@ export default function SolutionsPage() {
                                         <ArrowRight className="h-4 w-4" />
                                     </Link>
                                     <Link
-                                        href="/auth/signup"
+                                        href={solutionsSignupHref}
                                         className="public-reveal inline-flex items-center justify-center gap-2 rounded-full border border-white/10 bg-transparent px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-white/5 sm:justify-start"
                                         style={{ animationDelay: "450ms" }}
                                     >

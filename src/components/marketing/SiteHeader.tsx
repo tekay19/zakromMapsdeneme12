@@ -11,6 +11,7 @@ import {
     RESOURCE_MENU_ITEMS,
     USE_CASE_ITEMS,
 } from "@/lib/marketing/landing-content";
+import { toPublicAppUrl } from "@/lib/public-app-url";
 import { cn } from "@/lib/utils";
 
 type MenuKey = "product" | "solutions" | "resources" | null;
@@ -55,6 +56,9 @@ const MOBILE_MENU_SECTIONS = [
         })),
     },
 ];
+
+const signInHref = toPublicAppUrl("/auth/signin");
+const signUpHref = toPublicAppUrl("/auth/signup");
 
 function DesktopDropdown({
     activeMenu,
@@ -259,13 +263,13 @@ export default function SiteHeader() {
 
                 <div className="flex items-center gap-2 sm:gap-4">
                     <Link
-                        href="/auth/signin"
+                        href={signInHref}
                         className="hidden text-sm font-medium text-zinc-300 transition-colors hover:text-white lg:block"
                     >
                         Giriş Yap
                     </Link>
                     <Link
-                        href="/auth/signup"
+                        href={signUpHref}
                         className="hidden items-center justify-center rounded-full bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-[0_14px_32px_rgba(79,70,229,0.3)] transition-all hover:scale-105 hover:bg-indigo-700 lg:inline-flex"
                     >
                         Ücretsiz Dene
@@ -397,14 +401,14 @@ export default function SiteHeader() {
                                 <div className="grid grid-cols-2 gap-3">
                                     <Link
                                         onClick={() => setMobileMenuOpen(false)}
-                                        href="/auth/signin"
+                                        href={signInHref}
                                         className="inline-flex items-center justify-center rounded-full border border-white/12 bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/[0.08]"
                                     >
                                         Giriş Yap
                                     </Link>
                                     <Link
                                         onClick={() => setMobileMenuOpen(false)}
-                                        href="/auth/signup"
+                                        href={signUpHref}
                                         className="inline-flex items-center justify-center gap-2 rounded-full bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_32px_rgba(79,70,229,0.28)] transition hover:bg-indigo-700"
                                     >
                                         Ücretsiz Dene

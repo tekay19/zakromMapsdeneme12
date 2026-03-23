@@ -1,4 +1,4 @@
-import {
+﻿import {
   readClientErrorMessage,
   type ClientErrorLikeResponse,
 } from "@/lib/api/client-errors";
@@ -56,7 +56,7 @@ export async function fetchRefundDashboard() {
   });
   const payload = await readJson(response);
   if (!response.ok) {
-    throw new Error(getErrorMessage(payload, "Iade verileri yuklenemedi."));
+    throw new Error(getErrorMessage(payload, "Refund data could not be loaded."));
   }
   return payload.data as {
     payments: RefundPayment[];
@@ -75,7 +75,8 @@ export async function createDashboardRefundRequest(args: {
   });
   const payload = await readJson(response);
   if (!response.ok) {
-    throw new Error(getErrorMessage(payload, "Iade talebi olusturulamadi."));
+    throw new Error(getErrorMessage(payload, "Refund request could not be created."));
   }
   return payload.data as RefundRequestRecord;
 }
+

@@ -24,6 +24,8 @@ jest.mock("next/dynamic", () => ({
 jest.mock("@/components/dashboard/DashboardDataProvider", () => ({
   useDashboardData: () => ({
     getLeads: getLeadsMock,
+    getSearchHistory: (...args: unknown[]) =>
+      dashboardSearchHistoryRequestMock(...args),
     invalidate: invalidateMock,
   }),
 }));
@@ -103,9 +105,9 @@ describe("LeadsPage unlock restore UI", () => {
     render(<LeadsPage />);
 
     expect(
-      await screen.findByText("Arka plan e-posta kazıma işlemi geri yüklendi."),
+      await screen.findByText("Background email enrichment was restored."),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Durum: running/)).toBeInTheDocument();
+    expect(screen.getByText(/Status: running/)).toBeInTheDocument();
     expect(screen.getByText(/%40/)).toBeInTheDocument();
     expect(screen.queryByText(/^%0$/)).not.toBeInTheDocument();
   });
@@ -135,16 +137,16 @@ describe("LeadsPage unlock restore UI", () => {
     render(<LeadsPage />);
 
     expect(
-      await screen.findByText("Arka plan e-posta kazıma işlemi geri yüklendi."),
+      await screen.findByText("Background email enrichment was restored."),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Durum: running/)).toBeInTheDocument();
-    expect(screen.getByText(/Son güncelleme 0 sn önce/)).toBeInTheDocument();
+    expect(screen.getByText(/Status: running/)).toBeInTheDocument();
+    expect(screen.getByText(/Updated 0s ago/)).toBeInTheDocument();
 
-    await act(async () => {
+    act(() => {
       jest.advanceTimersByTime(46_000);
     });
 
-    expect(screen.getByText(/Durum: stalled/)).toBeInTheDocument();
-    expect(screen.getByText(/Son güncelleme 46 sn önce/)).toBeInTheDocument();
+    expect(screen.getByText(/Status: stalled/)).toBeInTheDocument();
+    expect(screen.getByText(/Updated 46s ago/)).toBeInTheDocument();
   });
 });

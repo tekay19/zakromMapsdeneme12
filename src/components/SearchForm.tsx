@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { Search, Loader2, History, X } from "lucide-react";
 import {
@@ -236,10 +236,10 @@ export function SearchForm({
                 setSelectedStateCode("");
                 setSelectedCityName("");
               }}
-              aria-label="Kita"
+              aria-label="Continent"
               className="themed-native-select select-field"
             >
-              <option value="">Tumu</option>
+              <option value="">All</option>
               {CONTINENTS.map((continent) => (
                 <option key={continent.code} value={continent.code}>
                   {continent.name}
@@ -256,11 +256,11 @@ export function SearchForm({
                 setSelectedStateCode("");
                 setSelectedCityName("");
               }}
-              aria-label="Ulke"
+              aria-label="Country"
               className="themed-native-select select-field"
               required
             >
-              <option value="">Ulke sec</option>
+              <option value="">Select country</option>
               {countries.map((country) => (
                 <option key={country.isoCode} value={country.isoCode}>
                   {country.name} {country.flag}
@@ -276,11 +276,11 @@ export function SearchForm({
                 setSelectedStateCode(event.target.value);
                 setSelectedCityName("");
               }}
-              aria-label="Bolge"
+              aria-label="Region"
               className="themed-native-select select-field"
               disabled={!selectedCountryCode || states.length === 0}
             >
-              <option value="">Bolge sec</option>
+              <option value="">Select region</option>
               {states.map((state) => (
                 <option key={state.isoCode} value={state.isoCode}>
                   {state.name}
@@ -293,12 +293,12 @@ export function SearchForm({
             <select
               value={selectedCityName}
               onChange={(event) => setSelectedCityName(event.target.value)}
-              aria-label="Ilce"
+              aria-label="City"
               className="themed-native-select select-field"
               disabled={!selectedCountryCode || cities.length === 0}
             >
               <option value="">
-                {selectedStateCode ? "Ilce sec" : "Sehir sec"}
+                {selectedStateCode ? "Select city" : "Select city"}
               </option>
               {cities.map((city) => (
                 <option key={`${city.name}-${city.latitude}`} value={city.name}>
@@ -314,7 +314,7 @@ export function SearchForm({
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Hangi sektoru kazimak istersin?"
+              placeholder="Which industry do you want to search?"
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
               className="input-field h-11 !pl-11 pr-3"
@@ -336,7 +336,7 @@ export function SearchForm({
             ) : (
               <>
                 <Search className="mr-2 h-4 w-4" />
-                <span>Ara</span>
+                <span>Search</span>
               </>
             )}
           </button>
@@ -355,7 +355,7 @@ export function SearchForm({
           className="animate-in fade-in slide-in-from-top-2 flex flex-wrap items-center justify-center gap-2 md:justify-start"
         >
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <History className="h-3 w-3" /> Son aramalar:
+            <History className="h-3 w-3" /> Recent searches:
           </span>
           {history.map((item) => (
             <div
@@ -373,7 +373,7 @@ export function SearchForm({
                 disabled={disabled}
                 onClick={() => handleHistoryClick(item)}
                 className="rounded-btn px-2 py-1 text-left transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:cursor-not-allowed"
-                aria-label={`${item.location} icin ${item.keyword} aramasini tekrar ac`}
+                aria-label={`Re-run ${item.keyword} for ${item.location}`}
               >
                 {item.location} <span className="text-muted-foreground">•</span>{" "}
                 {item.keyword}
@@ -382,7 +382,7 @@ export function SearchForm({
                 type="button"
                 onClick={(event) => deleteHistoryItem(event, item.id)}
                 className="rounded-full p-1 text-muted-foreground transition-colors hover:text-red-400 focus:outline-none focus:ring-2 focus:ring-primary/40"
-                aria-label={`${item.location} ve ${item.keyword} aramasini sil`}
+                aria-label={`Delete ${item.keyword} for ${item.location}`}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -393,3 +393,4 @@ export function SearchForm({
     </div>
   );
 }
+

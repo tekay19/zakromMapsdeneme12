@@ -53,6 +53,11 @@ import {
 } from "@/app/dashboard/place-utils";
 import { useEnrichmentSSE } from "@/app/dashboard/use-enrichment-sse";
 import { useJobStatusPolling } from "@/app/dashboard/use-job-status-polling";
+import {
+  getExportEmailPolicyText,
+  getStandardExportCreditCost,
+  getUnlockContactCreditCost,
+} from "@/lib/constants/pricing";
 import type { DashboardSearchHistoryItem } from "@/lib/dashboard/types";
 import { resolveFailureLabel } from "@/lib/ui/failure-labels";
 import { useNowTick } from "@/hooks/use-now-tick";
@@ -111,18 +116,24 @@ function resolveUnlockPollTimeoutMs(totalTargets?: number): number {
 }
 
 function formatEtaLabel(etaSec: number | null): string {
-  if (etaSec === null) return "ETA hesaplanıyor";
-  if (etaSec <= 0) return "ETA tamamlandı";
+  if (etaSec === null) return "ETA calculating";
+  if (etaSec <= 0) return "ETA complete";
   const minutes = Math.floor(etaSec / 60);
   const seconds = etaSec % 60;
-  if (minutes <= 0) return `ETA ~${seconds} sn`;
-  return `ETA ~${minutes} dk ${seconds.toString().padStart(2, "0")} sn`;
+  if (minutes <= 0) return `ETA ~${seconds}s`;
+  return `ETA ~${minutes}m ${seconds.toString().padStart(2, "0")}s`;
 }
 
 function resolveWebsiteDisplay(website?: string): string | null {
   const raw = (website || "").trim();
   if (!raw) return null;
   return raw.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+}
+
+function resolveReadyEmailCount(places: PlaceResult[]): number {
+  return places.filter(
+    (place) => Boolean(place.emailUnlocked) && Array.isArray(place.emails) && place.emails.length > 0,
+  ).length;
 }
 
 const AnalyticsMap = dynamic(
@@ -250,6 +261,17 @@ export default function LeadsPage() {
     [leads],
   );
   const inventoryPreview = useMemo(() => leads.slice(0, 8), [leads]);
+  const snapshotReadyEmailCount = useMemo(
+    () => resolveReadyEmailCount(historyResults),
+    [historyResults],
+  );
+  const inventoryReadyEmailCount = useMemo(
+    () => resolveReadyEmailCount(leads),
+    [leads],
+  );
+  const exportCreditCost = getStandardExportCreditCost();
+  const unlockCreditCost = getUnlockContactCreditCost(1);
+  const exportEmailPolicyText = getExportEmailPolicyText();
   const reducedWaitMotion = Boolean(unlockJobId) && historyResults.length > 30;
   const filteredHistory = useMemo(() => {
     const q = historyFilter.trim().toLowerCase();
@@ -357,7 +379,7 @@ export default function LeadsPage() {
       clearUnlockJobSession(unlockJobId!);
       setUnlockNotice({
         kind: "success",
-        text: "E-posta kazıma tamamlandı.",
+        text: "Email enrichment completed.",
         jobId: unlockJobId,
         updatedAtMs: Date.now(),
       });
@@ -376,8 +398,8 @@ export default function LeadsPage() {
         kind: "info",
         text:
           refundAmount > 0
-            ? `İşlem iptal edildi. ${refundedPlaces} site için ${refundAmount} kredi iade edildi.`
-            : "İşlem iptal edildi.",
+            ? `The job was canceled. ${refundAmount} credits were refunded for ${refundedPlaces} sites.`
+            : "The job was canceled.",
         jobId: unlockJobId,
         updatedAtMs: Date.now(),
       });
@@ -430,7 +452,7 @@ export default function LeadsPage() {
     }
     setUnlockNotice({
       kind: "info",
-      text: "Arka plan e-posta kazıma işlemi geri yüklendi.",
+      text: "Background email enrichment was restored.",
       jobId: restored.jobId,
       updatedAtMs: Date.now(),
     });
@@ -452,13 +474,13 @@ export default function LeadsPage() {
     if (polledExportStatus === "completed") {
       setActionNotice({
         kind: "success",
-        text: "Export hazir. Indirme baglantisi aktif.",
+        text: "Data export is ready. Only already unlocked and existing emails were included in the file.",
         updatedAtMs: Date.now(),
       });
     } else if (polledExportStatus === "failed") {
       setActionNotice({
         kind: "error",
-        text: polledExportError || "Export tamamlanamadi.",
+        text: polledExportError || "Export could not be completed.",
         updatedAtMs: Date.now(),
       });
     }
@@ -470,13 +492,13 @@ export default function LeadsPage() {
     if (polledVisualExportStatus === "completed") {
       setActionNotice({
         kind: "success",
-        text: "Gorsel export hazir. Indirme baglantisi aktif.",
+        text: "Visual export is ready. The download link is active.",
         updatedAtMs: Date.now(),
       });
     } else if (polledVisualExportStatus === "failed") {
       setActionNotice({
         kind: "error",
-        text: polledVisualExportError || "Gorsel export tamamlanamadi.",
+        text: polledVisualExportError || "Visual export could not be completed.",
         updatedAtMs: Date.now(),
       });
     }
@@ -510,7 +532,7 @@ export default function LeadsPage() {
         if (Date.now() - startedAt >= timeoutMs) {
           setUnlockNotice({
             kind: "info",
-            text: "İşlem sürüyor, sonuçlar arka planda işleniyor. Biraz sonra sayfayı yenileyin.",
+            text: "The job is still running and results are processing in the background. Refresh the page shortly.",
             jobId: unlockJobId,
             updatedAtMs: Date.now(),
           });
@@ -582,7 +604,7 @@ export default function LeadsPage() {
             invalidate(["creditSummary", "analyticsSummary"]);
             setUnlockNotice({
               kind: "success",
-              text: "E-posta kazıma tamamlandı.",
+              text: "Email enrichment completed.",
               jobId: unlockJobId,
               updatedAtMs: Date.now(),
             });
@@ -597,7 +619,7 @@ export default function LeadsPage() {
           if (data.status === "failed" || data.status === "missing") {
             setUnlockNotice({
               kind: "error",
-              text: data.error || "E-posta kazıma işlemi tamamlanamadı.",
+              text: data.error || "Email enrichment could not be completed.",
               jobId: unlockJobId,
               updatedAtMs: Date.now(),
             });
@@ -613,7 +635,7 @@ export default function LeadsPage() {
           if (consecutivePollErrors >= 3) {
             setUnlockNotice({
               kind: "error",
-              text: "Bağlantı dalgalanıyor. İşlem arka planda devam ediyor, tekrar deniyoruz.",
+              text: "Connection is unstable. The job is still running in the background and we are retrying.",
               jobId: unlockJobId,
               updatedAtMs: Date.now(),
             });
@@ -665,7 +687,7 @@ export default function LeadsPage() {
     } catch (e: any) {
       setActionNotice({
         kind: "error",
-        text: e?.message || "Export baslatilamadi.",
+        text: e?.message || "Export could not be started.",
         updatedAtMs: Date.now(),
       });
     } finally {
@@ -696,7 +718,7 @@ export default function LeadsPage() {
     } catch (e: any) {
       setActionNotice({
         kind: "error",
-        text: e?.message || "Gorsel export baslatilamadi.",
+        text: e?.message || "Visual export could not be started.",
         updatedAtMs: Date.now(),
       });
     } finally {
@@ -726,15 +748,15 @@ export default function LeadsPage() {
         setHistoryResults([]);
         setHistoryResultsError(
           (res as any).message ||
-            "Arama cache'i süresi dolmuş. Yeniden arama yapmanız gerekiyor.",
+            "Search cache expired. Please run the search again.",
         );
       } else {
         setHistoryResults([]);
-        setHistoryResultsError("Arama sonucu yuklenemedi.");
+        setHistoryResultsError("Search result could not be loaded.");
       }
     } catch (e: any) {
       setHistoryResults([]);
-      setHistoryResultsError(e?.message || "Arama sonucu yuklenemedi.");
+      setHistoryResultsError(e?.message || "Search result could not be loaded.");
     } finally {
       setHistoryResultsLoading(false);
     }
@@ -771,7 +793,7 @@ export default function LeadsPage() {
     if (unlockJobId) {
       setUnlockNotice({
         kind: "info",
-        text: "Önce devam eden e-posta kazıma işlemini tamamlayın.",
+        text: "Finish the current email enrichment job first.",
         jobId: unlockJobId,
         updatedAtMs: Date.now(),
       });
@@ -785,7 +807,7 @@ export default function LeadsPage() {
       if (!res.ok || res.error) {
         setUnlockNotice({
           kind: "error",
-          text: res.error || "Mail kilidi açılamadı.",
+          text: res.error || "Email unlock could not be completed.",
           updatedAtMs: Date.now(),
         });
         return;
@@ -805,7 +827,7 @@ export default function LeadsPage() {
         setUnlockStartedAt(Date.now());
         setUnlockNotice({
           kind: "info",
-          text: "E-posta kazıma kuyruğa alındı. Sonuçlar geldikçe listede güncellenecek.",
+          text: "Email enrichment was queued. The list will update as results arrive.",
           jobId: res.jobId,
           updatedAtMs: Date.now(),
         });
@@ -824,14 +846,14 @@ export default function LeadsPage() {
         clearUnlockJobSession();
         setUnlockNotice({
           kind: "success",
-          text: "E-posta kazıma tamamlandı.",
+          text: "Email enrichment completed.",
           updatedAtMs: Date.now(),
         });
       }
     } catch (e: any) {
       setUnlockNotice({
         kind: "error",
-        text: e?.message || "Mail kilidi açılamadı.",
+        text: e?.message || "Email unlock could not be completed.",
         updatedAtMs: Date.now(),
       });
     } finally {
@@ -841,24 +863,24 @@ export default function LeadsPage() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+      <div className="hidden flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold bg-gradient-to-r from-foreground to-gray-400 bg-clip-text text-transparent">
-            Potansiyel Müşteriler
+            Potential Customers
           </h1>
           <p className="text-muted-foreground mt-1">
-            Geçmiş aramalarınız ve kilidi açılmış lead'ler.
+            Your search history and unlocked leads.
           </p>
           <p className="mt-1 text-xs text-foreground/50">
-            Unlocked inventory ve arama snapshot sonuclari artik ayri ele
-            alinir.
+            Unlocked inventory and search snapshot results are now handled
+            separately.
           </p>
         </div>
 
         <div className="flex flex-col items-end gap-2">
           <div className="text-xs text-foreground/50 flex items-center gap-2">
             <Mail className="w-4 h-4 text-primary" />
-            {historyResults.length} kayıt
+            {historyResults.length} records
             <span className="ml-2 rounded-full border border-border/10 bg-white/5 px-2 py-1">
               inventory {inventoryPlaceIds.length}
             </span>
@@ -954,7 +976,7 @@ export default function LeadsPage() {
                   rel="noopener noreferrer"
                   download
                 >
-                  indir
+                  download
                 </a>
               ) : null}
             </div>
@@ -962,7 +984,7 @@ export default function LeadsPage() {
 
           {visualExportJobId ? (
             <div className="text-xs text-foreground/50">
-              Harita Export:{" "}
+              Map Export:{" "}
               <span className="font-mono">{visualExportJobId}</span> (
               {visualExportStatus})
               {visualExportStatus === "completed" ? (
@@ -973,11 +995,208 @@ export default function LeadsPage() {
                   rel="noopener noreferrer"
                   download
                 >
-                  indir
+                  download
                 </a>
               ) : null}
             </div>
           ) : null}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
+        <div className="max-w-2xl">
+          <h1 className="bg-gradient-to-r from-foreground to-gray-400 bg-clip-text text-3xl font-bold text-transparent">
+            Potential Customers
+          </h1>
+          <p className="mt-1 text-muted-foreground">
+            Your search history and unlocked leads are shown on one screen.
+          </p>
+          <p className="mt-1 text-xs text-foreground/50">
+            Snapshot results and unlocked inventory are shown separately. Export does not search for new emails; it only downloads existing data.
+          </p>
+        </div>
+
+        <div className="w-full max-w-5xl space-y-3">
+          <div className="flex flex-wrap justify-end gap-2 text-xs text-foreground/60">
+            <span className="rounded-full border border-border/10 bg-white/5 px-3 py-1">
+              snapshot {historyResults.length}
+            </span>
+            <span className="rounded-full border border-border/10 bg-white/5 px-3 py-1">
+              inventory {inventoryPlaceIds.length}
+            </span>
+            <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-emerald-200">
+              ready emails {snapshotReadyEmailCount}
+            </span>
+          </div>
+
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div className="rounded-2xl border border-border/10 bg-black/20 p-4 backdrop-blur-md">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-sm font-black text-foreground">Data Export</div>
+                  <p className="mt-1 text-xs text-foreground/55">
+                    Downloads the selected snapshot records as CSV, Excel, or JSON.
+                  </p>
+                  <p className="mt-1 text-xs text-foreground/40">{exportEmailPolicyText}</p>
+                </div>
+                <span className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+                  {exportCreditCost} credits
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-foreground/55">
+                <span className="rounded-full border border-border/10 bg-white/5 px-2 py-1">
+                  {placeIds.length} records
+                </span>
+                <span className="rounded-full border border-border/10 bg-white/5 px-2 py-1">
+                  {snapshotReadyEmailCount} emails included in file
+                </span>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  onClick={() => handleExport("csv", placeIds, "snapshot")}
+                  disabled={busy !== null || placeIds.length === 0}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all",
+                    "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
+                  )}
+                >
+                  {busy === "export:snapshot:csv" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  CSV
+                </button>
+                <button
+                  onClick={() => handleExport("xlsx", placeIds, "snapshot")}
+                  disabled={busy !== null || placeIds.length === 0}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all",
+                    "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
+                  )}
+                >
+                  {busy === "export:snapshot:xlsx" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileSpreadsheet className="h-4 w-4" />
+                  )}
+                  Excel
+                </button>
+                <button
+                  onClick={() => handleExport("json", placeIds, "snapshot")}
+                  disabled={busy !== null || placeIds.length === 0}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all",
+                    "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
+                  )}
+                >
+                  {busy === "export:snapshot:json" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileJson className="h-4 w-4" />
+                  )}
+                  JSON
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-border/10 bg-black/20 p-4 backdrop-blur-md">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-sm font-black text-foreground">Map Export</div>
+                  <p className="mt-1 text-xs text-foreground/55">
+                    Downloads a PNG or PDF heatmap for the selected snapshot.
+                  </p>
+                  <p className="mt-1 text-xs text-foreground/40">
+                    Map export only uses location data. It does not search for emails or trigger unlocks.
+                  </p>
+                </div>
+                <span className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+                  {exportCreditCost} credits
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-foreground/55">
+                <span className="rounded-full border border-border/10 bg-white/5 px-2 py-1">
+                  {placeIds.length} points
+                </span>
+                <span className="rounded-full border border-border/10 bg-white/5 px-2 py-1">
+                  standard export cost
+                </span>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  onClick={() => handleVisualExport("png", placeIds, "snapshot")}
+                  disabled={busy !== null || placeIds.length === 0}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all",
+                    "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
+                  )}
+                >
+                  {busy === "visual:snapshot:png" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  PNG
+                </button>
+                <button
+                  onClick={() => handleVisualExport("pdf", placeIds, "snapshot")}
+                  disabled={busy !== null || placeIds.length === 0}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all",
+                    "bg-foreground text-background hover:opacity-90 disabled:opacity-60",
+                  )}
+                >
+                  {busy === "visual:snapshot:pdf" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <FileText className="h-4 w-4" />
+                  )}
+                  PDF
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-3 text-xs text-foreground/50">
+            {exportJobId ? (
+              <div>
+                Data Export: <span className="font-mono">{exportJobId}</span> ({exportStatus})
+                {exportStatus === "completed" ? (
+                  <a
+                    className="ml-2 font-bold text-primary hover:underline"
+                    href={`/api/exports/${exportJobId}?download=true`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    download
+                  >
+                    download
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+
+            {visualExportJobId ? (
+              <div>
+                Map Export: <span className="font-mono">{visualExportJobId}</span> ({visualExportStatus})
+                {visualExportStatus === "completed" ? (
+                  <a
+                    className="ml-2 font-bold text-primary hover:underline"
+                    href={`/api/visual-exports/${visualExportJobId}?download=true`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    download
+                  >
+                    download
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -1007,9 +1226,9 @@ export default function LeadsPage() {
               <span>{unlockNotice.text}</span>
               {unlockJobId ? (
                 <span className="text-[11px] opacity-80">
-                  Durum: {unlockPhase} • %{unlockProgressPercent}
+                  Status: {unlockPhase} • %{unlockProgressPercent}
                   {unlockLastUpdateSec !== null
-                    ? ` • Son güncelleme ${unlockLastUpdateSec} sn önce`
+                    ? ` • Updated ${unlockLastUpdateSec}s ago`
                     : ""}
                   {` • ${formatEtaLabel(unlockEtaSec)}`}
                 </span>
@@ -1024,8 +1243,8 @@ export default function LeadsPage() {
               <button
                 onClick={() => setUnlockNotice(null)}
                 className="h-7 w-7 rounded-lg border border-red-300/30 text-red-100/80 hover:bg-red-500/20 flex items-center justify-center"
-                aria-label="Kapat"
-                title="Kapat"
+                aria-label="Close"
+                title="Close"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1059,8 +1278,8 @@ export default function LeadsPage() {
           <button
             onClick={() => setActionNotice(null)}
             className="h-7 w-7 rounded-lg border border-white/15 text-current/80 hover:bg-white/10 flex items-center justify-center"
-            aria-label="Kapat"
-            title="Kapat"
+            aria-label="Close"
+            title="Close"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1076,8 +1295,11 @@ export default function LeadsPage() {
                 Unlocked Inventory
               </div>
               <p className="mt-2 text-sm text-foreground/60">
-                Bu alan sadece kilidi acilmis lead'leri gosterir. Snapshot
-                sonuclari gecmis arama alaninda ayrica kalir.
+                This section only shows unlocked leads. Snapshot
+                results remain separately in search history.
+              </p>
+              <p className="mt-1 text-xs text-foreground/45">
+                {inventoryReadyEmailCount} records have email ready. Unlocking a new record costs {unlockCreditCost} credits per record.
               </p>
             </div>
 
@@ -1147,7 +1369,7 @@ export default function LeadsPage() {
               ))
             ) : (
               <div className="md:col-span-2 xl:col-span-4 rounded-2xl border border-border/10 bg-white/5 px-4 py-6 text-sm text-foreground/45">
-                Henuz unlocked inventory kaydi yok.
+                There are no unlocked inventory records yet.
               </div>
             )}
           </div>
@@ -1158,12 +1380,12 @@ export default function LeadsPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-bold text-foreground">
               <Search className="w-4 h-4 text-primary" />
-              Gecmis Aramalar
+              Search History
             </div>
             <div className="text-xs text-foreground/50 font-mono">
               {historyLoading
-                ? "yukleniyor"
-                : `${history.length} / ${historyTotal} kayit`}
+                ? "loading"
+                : `${history.length} / ${historyTotal} records`}
             </div>
           </div>
 
@@ -1171,7 +1393,7 @@ export default function LeadsPage() {
             <input
               value={historyFilter}
               onChange={(e) => setHistoryFilter(e.target.value)}
-              placeholder="Ara: sehir veya kelime..."
+              placeholder="Search: city or keyword..."
               className="w-full h-10 rounded-xl bg-black/30 border border-border/10 px-3 text-sm text-foreground/80 placeholder:text-foreground/40 outline-none focus:ring-2 focus:ring-primary/30 shadow-sm"
             />
           </div>
@@ -1179,18 +1401,18 @@ export default function LeadsPage() {
           <div className="mt-4 overflow-hidden rounded-2xl border border-border/10 bg-black/25">
             {historyLoading ? (
               <div className="px-4 py-6 text-sm text-foreground/40">
-                Yukleniyor...
+                Loading...
               </div>
             ) : filteredHistory.length === 0 ? (
               <div className="px-4 py-6 text-sm text-foreground/40">
-                Kayit yok.
+                No records.
               </div>
             ) : (
               <>
                 <div className="hidden grid-cols-[minmax(0,1.5fr)_90px_180px] gap-3 border-b border-border/10 px-4 py-3 text-[11px] font-black uppercase tracking-[0.18em] text-foreground/45 md:grid">
-                  <span>Arama</span>
-                  <span>Sonuc</span>
-                  <span>Tarih</span>
+                  <span>Search</span>
+                  <span>Results</span>
+                  <span>Date</span>
                 </div>
 
                 <div className="divide-y divide-border/10">
@@ -1206,11 +1428,11 @@ export default function LeadsPage() {
                           ? "bg-primary/8 ring-1 ring-inset ring-primary/25"
                           : "hover:bg-white/5",
                       )}
-                      title="Cache'den acilir, kredi dusmez."
+                      title="Opens from cache, no credits are charged."
                     >
                       <div className="min-w-0">
                         <div className="text-[11px] font-black uppercase tracking-[0.18em] text-foreground/40 md:hidden">
-                          Arama
+                          Search
                         </div>
                         <div className="truncate text-sm font-black text-foreground">
                           {h.keyword}
@@ -1226,7 +1448,7 @@ export default function LeadsPage() {
                       </div>
                       <div className="text-sm text-foreground/55">
                         {h.createdAt
-                          ? new Date(h.createdAt).toLocaleString()
+                          ? new Date(h.createdAt).toLocaleString("en-US")
                           : "-"}
                       </div>
                     </button>
@@ -1245,8 +1467,8 @@ export default function LeadsPage() {
                 className="rounded-xl border border-border/10 bg-white/5 px-4 py-2 text-xs font-bold text-foreground transition-all hover:bg-white/10 disabled:opacity-60"
               >
                 {historyLoadingMore
-                  ? "Yukleniyor..."
-                  : "Daha fazla gecmis yukle"}
+                  ? "Loading..."
+                  : "Load more history"}
               </button>
             </div>
           ) : null}
@@ -1257,7 +1479,7 @@ export default function LeadsPage() {
           <div className="bg-black/20 border border-border/10 rounded-2xl p-5 backdrop-blur-md shadow-sm">
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-bold text-foreground">
-                Is Haritasi (Heatmap)
+                Business Heatmap
               </div>
               <div className="text-xs text-foreground/50 font-mono">
                 {selectedQuery
@@ -1279,7 +1501,7 @@ export default function LeadsPage() {
                 </div>
               ) : historyResultsBodyState === "error" ? (
                 <div className="h-[420px] rounded-2xl border border-red-500/20 bg-red-500/10 flex items-center justify-center text-sm text-red-200 px-4 text-center">
-                  {historyResultsError || "Arama sonucu yuklenemedi."}
+                  {historyResultsError || "Search result could not be loaded."}
                 </div>
               ) : historyResultsBodyState === "no_selection" ||
                 historyResultsBodyState === "empty" ? (
@@ -1297,7 +1519,7 @@ export default function LeadsPage() {
           <div className="bg-black/20 border border-border/10 rounded-2xl backdrop-blur-md shadow-sm overflow-hidden">
             <div className="p-4 bg-white/5 flex items-center justify-between gap-3 border-b border-border/5">
               <div className="text-sm font-bold text-foreground">
-                Arama Snapshot Sonuclari
+                Search Snapshot Results
               </div>
               <div className="text-xs text-foreground/50 font-mono">
                 {historyResultsCountLabel}
@@ -1309,7 +1531,7 @@ export default function LeadsPage() {
                 <LeadSkeletonList count={4} />
               ) : historyResultsBodyState === "error" ? (
                 <div className="p-6 text-sm text-red-200">
-                  {historyResultsError || "Arama sonucu yuklenemedi."}
+                  {historyResultsError || "Search result could not be loaded."}
                 </div>
               ) : historyResultsBodyState === "no_selection" ||
                 historyResultsBodyState === "empty" ? (
@@ -1337,7 +1559,7 @@ export default function LeadsPage() {
                         <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-foreground/60">
                           <span className="inline-flex items-center gap-1.5">
                             <Phone className="w-3 h-3 text-primary" />
-                            {resolveVisiblePhone(p) || "Telefon yok"}
+                            {resolveVisiblePhone(p) || "No phone"}
                           </span>
 {/* Website gizli */}
                         </div>
@@ -1366,15 +1588,15 @@ export default function LeadsPage() {
                               ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 cursor-default"
                               : "bg-primary text-foreground hover:bg-primary/90 disabled:opacity-60",
                           )}
-                          title={p.emailUnlocked ? "Acik" : "3 kredi"}
+                          title={p.emailUnlocked ? "Unlocked" : `${unlockCreditCost} credits`}
                         >
                           {p.emailUnlocked
-                            ? "Acik"
+                            ? "Unlocked"
                             : unlockJobPlaceIds.includes(p.place_id)
-                              ? "Isleniyor"
+                              ? "Processing"
                               : unlockJobId
-                                ? "Sirada"
-                                : "Mail Ac"}
+                                ? "Queued"
+                                : "Unlock Email"}
                         </button>
                       </div>
                     </div>
@@ -1435,7 +1657,7 @@ function LeadEmailCell({
         </span>
       );
     }
-    return <span className="text-foreground/40 italic">kilitli</span>;
+    return <span className="text-foreground/40 italic">locked</span>;
   }
 
   const emails = place.emails || [];
@@ -1448,15 +1670,15 @@ function LeadEmailCell({
     return (
       <EnrichmentWaitBadge
         compact
-        label="Kaziliyor..."
-        detail="Iletisim sayfalari taraniyor"
+        label="Scanning..."
+        detail="Scanning contact pages"
         reducedMotion={reducedMotion}
         className="border-primary/30 bg-primary/10 text-primary"
       />
     );
   }
   if (state === "queued")
-    return <span className="text-foreground/50">Sirada / Kuyrukta</span>;
+    return <span className="text-foreground/50">Queued / In Line</span>;
   if (state === "failed")
     return (
       <span className="text-amber-300" title={place.scrapeFailureCode || ""}>
@@ -1472,5 +1694,6 @@ function LeadEmailCell({
         {resolveFailureLabel(place.scrapeFailureCode)}
       </span>
     );
-  return <span className="text-foreground/40">Bulunamadi</span>;
+  return <span className="text-foreground/40">Not found</span>;
 }
+

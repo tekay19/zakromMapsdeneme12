@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
@@ -13,9 +13,9 @@ import type {
 } from "@/lib/dashboard/types";
 
 function statusLabel(status: SearchReportHistoryItem["status"]) {
-  if (status === "READY") return "Hazır";
-  if (status === "SOURCE_EXPIRED") return "Kaynak Süresi Doldu";
-  return "Başarısız";
+  if (status === "READY") return "Ready";
+  if (status === "SOURCE_EXPIRED") return "Source Expired";
+  return "Failed";
 }
 
 function statusClass(status: SearchReportHistoryItem["status"]) {
@@ -55,7 +55,7 @@ function AnalyticsReportPageContent() {
         const initial = queryInList || fallback;
         setSelectedReportId(initial?.id || null);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "Rapor geçmişi yüklenemedi."))
+      .catch((e) => setError(e instanceof Error ? e.message : "Report history could not be loaded."))
       .finally(() => setLoadingHistory(false));
   }, [getSearchReportHistoryCached, reportIdFromQuery]);
 
@@ -69,7 +69,7 @@ function AnalyticsReportPageContent() {
     getSearchReportDetailCached(selectedReportId)
       .then((report) => setSelectedReport(report))
       .catch((e) => {
-        setError(e instanceof Error ? e.message : "Rapor yüklenemedi.");
+        setError(e instanceof Error ? e.message : "Report could not be loaded.");
       })
       .finally(() => setLoadingDetail(false));
   }, [getSearchReportDetailCached, selectedReportId]);
@@ -110,26 +110,26 @@ function AnalyticsReportPageContent() {
           <div>
             <h1 className="text-xl font-bold bg-gradient-to-r from-foreground to-gray-400 bg-clip-text text-transparent flex items-center gap-2">
               <BarChart3 className="w-5 h-5 text-primary" />
-              Detaylı Pazar Raporu
+              Detailed Market Report
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {selectedHistory ? `${selectedHistory.keyword} • ${selectedHistory.city}` : "Rapor görüntüleniyor"}
+              {selectedHistory ? `${selectedHistory.keyword} • ${selectedHistory.city}` : "Viewing report"}
             </p>
           </div>
         </div>
 
         {/* Report Selector (Replaces Sidebar) */}
         <div className="flex items-center gap-3">
-          <span className="text-xs text-foreground/40 font-medium hidden md:inline-block">Rapor Geçmişi:</span>
+          <span className="text-xs text-foreground/40 font-medium hidden md:inline-block">Report History:</span>
           <select
             className="bg-black/40 border border-border/10 text-foreground text-sm rounded-xl px-3 py-2 min-w-[200px] outline-none focus:border-primary/50"
             value={selectedReportId || ""}
             onChange={(e) => handleSelect(e.target.value)}
           >
-            {history.length === 0 ? <option value="">Kayıt Yok</option> : null}
+            {history.length === 0 ? <option value="">No Records</option> : null}
             {history.map(item => (
               <option key={item.id} value={item.id}>
-                {item.keyword} - {item.city} ({new Date(item.createdAt).toLocaleDateString()})
+                {item.keyword} - {item.city} ({new Date(item.createdAt).toLocaleDateString("en-US")})
               </option>
             ))}
           </select>
@@ -144,7 +144,7 @@ function AnalyticsReportPageContent() {
 
       {!historySchemaReady ? (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-          {historySchemaWarning || "Rapor ekranı veritabanı güncellemesi sonrası aktif olacak."}
+          {historySchemaWarning || "The report screen will become available after the database update."}
         </div>
       ) : null}
 
@@ -152,18 +152,18 @@ function AnalyticsReportPageContent() {
       <div className="relative min-h-[600px]">
         {!historySchemaReady && history.length === 0 ? (
           <div className="h-[60vh] flex items-center justify-center text-sm text-foreground/60 bg-white/5 border border-border/10 rounded-2xl p-6">
-            Rapor ekranı veritabanı güncellemesi sonrası aktif olacak.
+            The report screen will become available after the database update.
           </div>
         ) : !selectedReport ? (
           <div className="h-[60vh] flex items-center justify-center text-sm text-foreground/50 bg-white/5 border border-border/10 rounded-2xl p-6">
-            Görüntülemek için bir rapor seçin.
+            Select a report to view it.
           </div>
         ) : selectedReport.status !== "READY" || !selectedReport.snapshot ? (
           <div className="h-[60vh] flex items-center justify-center bg-white/5 border border-border/10 rounded-2xl p-8">
             <div className="max-w-xl text-center">
               <h3 className="text-xl font-black text-foreground">{statusLabel(selectedReport.status)}</h3>
               <p className="text-sm text-foreground/60 mt-2">
-                {selectedReport.errorReason || "Bu rapor için snapshot üretilemedi. Aynı sorguyu yeniden çalıştırarak güncel rapor oluşturabilirsiniz."}
+                {selectedReport.errorReason || "A snapshot could not be generated for this report. Re-run the same search to create an updated report."}
               </p>
             </div>
           </div>
@@ -175,7 +175,7 @@ function AnalyticsReportPageContent() {
           <div className="absolute inset-0 rounded-2xl bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center">
             <div className="inline-flex items-center gap-2 rounded-xl bg-black/80 border border-border/15 px-4 py-3 text-sm font-bold text-foreground shadow-2xl">
               <Loader2 className="w-5 h-5 animate-spin text-primary" />
-              Rapor yükleniyor...
+              Loading report...
             </div>
           </div>
         ) : null}
@@ -197,3 +197,5 @@ export default function AnalyticsReportPage() {
     </Suspense>
   );
 }
+
+

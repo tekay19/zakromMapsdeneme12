@@ -9,13 +9,15 @@ import MarketingFooter from "@/components/marketing/MarketingFooter";
 import SiteHeader from "@/components/marketing/SiteHeader";
 import { useMotionBudget } from "@/hooks/useMotionBudget";
 import {
+    getExportEmailPolicyText,
     getSearchCreditCost,
     getSearchPageCreditCost,
+    getStandardExportCreditCost,
     getStructuredExportCreditCost,
     getUnlockContactCreditCost,
-    getVisualExportCreditCost,
     SUBSCRIPTION_PLANS,
 } from "@/lib/constants/pricing";
+import { toPublicAppUrl } from "@/lib/public-app-url";
 import { cn } from "@/lib/utils";
 
 const VP = { once: true, amount: 0.15 } as const;
@@ -53,7 +55,7 @@ export default function PricingPageClient() {
         `${getSearchPageCreditCost()} kredi`,
         `${getUnlockContactCreditCost(1)} kredi`,
         `${getStructuredExportCreditCost(1)} kredi`,
-        `${getVisualExportCreditCost("png")} / ${getVisualExportCreditCost("pdf")}`,
+        `${getStandardExportCreditCost()} kredi`,
     ];
 
     return (
@@ -210,7 +212,11 @@ export default function PricingPageClient() {
 
                                             <div className="mt-8 pt-6 border-t border-white/10">
                                                 <Link
-                                                    href={plan.price === 0 ? "/auth/signup" : `/dashboard/settings?upgrade=${plan.id}`}
+                                                    href={
+                                                        plan.price === 0
+                                                            ? toPublicAppUrl("/auth/signup")
+                                                            : toPublicAppUrl(`/dashboard/settings?upgrade=${plan.id}`)
+                                                    }
                                                     className={cn(
                                                         "flex w-full items-center justify-center gap-2 rounded-full py-4 text-sm font-bold transition-all",
                                                         plan.highlight 
@@ -263,6 +269,9 @@ export default function PricingPageClient() {
                                 </motion.div>
                             ))}
                         </div>
+                        <p className="mx-auto mt-4 max-w-4xl text-center text-sm text-zinc-400">
+                            {getExportEmailPolicyText()}
+                        </p>
                     </div>
                 </section>
 

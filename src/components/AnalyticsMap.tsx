@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useRef } from "react";
 import { APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
@@ -72,7 +72,7 @@ export function AnalyticsMap({ results }: AnalyticsMapProps) {
     if (!apiKey) {
         return (
             <div className="w-full h-[300px] bg-white/5 rounded-2xl border border-border/5 flex items-center justify-center text-muted-foreground p-4 text-center">
-                Harita görüntülemek için Google Maps API Anahtarı gerekli.
+                A Google Maps API key is required to display the map.
             </div>
         );
     }
@@ -158,3 +158,5 @@ function HeatmapLayer({ points, pointSignature }: { points: MapPoint[]; pointSig
 
     return null;
 }
+
+

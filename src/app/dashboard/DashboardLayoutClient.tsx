@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -123,7 +123,7 @@ export default function DashboardLayoutClient({
                             className="inline-flex items-center gap-2 rounded-xl border border-border/10 bg-white/5 px-3 py-2 text-xs font-bold text-foreground/80"
                         >
                             <LogOut className="h-4 w-4" />
-                            Cikis
+                            Sign out
                         </button>
                     </div>
                 </div>
@@ -168,3 +168,4 @@ export default function DashboardLayoutClient({
         </div>
     );
 }
+

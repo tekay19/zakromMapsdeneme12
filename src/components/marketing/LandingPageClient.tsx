@@ -9,9 +9,11 @@ import { ArrowRight, Database, Mail, Map, Workflow, Users, Building2, Rocket, Tr
 import SiteHeader from "@/components/marketing/SiteHeader";
 import MarketingFooter from "@/components/marketing/MarketingFooter";
 import { LANDING_FAQ_ITEMS } from "@/lib/marketing/landing-content";
+import { toPublicAppUrl } from "@/lib/public-app-url";
 import { cn } from "@/lib/utils";
 
 const VP = { once: true, amount: 0.15 } as const;
+const landingSignupHref = toPublicAppUrl("/auth/signup");
 
 type FlowPoint = {
     x: number;
@@ -164,7 +166,7 @@ export default function LandingPageClient() {
                             transition={{ duration: 0.8, delay: 0.3, ease: [0.16, 1, 0.3, 1] }}
                             className="mt-2 flex w-full max-w-sm flex-col items-center justify-center gap-3 sm:mt-4 sm:max-w-none sm:flex-row sm:gap-4"
                         >
-                            <Link href="/auth/signup" className="group relative inline-flex w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-white px-8 py-4 text-sm font-bold text-black transition-all hover:scale-105 hover:bg-zinc-100 focus:outline-none sm:w-auto">
+                            <Link href={landingSignupHref} className="group relative inline-flex w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-white px-8 py-4 text-sm font-bold text-black transition-all hover:scale-105 hover:bg-zinc-100 focus:outline-none sm:w-auto">
                                 <span className="relative z-10 flex items-center gap-2">Ücretsiz Başla <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" /></span>
                                 <div className="absolute inset-0 z-0 bg-gradient-to-r from-transparent via-white/50 to-transparent -translate-x-full animate-[shimmer_2s_infinite]" />
                             </Link>
@@ -295,7 +297,7 @@ export default function LandingPageClient() {
                             Binlerce satış temsilcisi ve ajans 50 kredi ile platformu keşfetti. 
                             Kredi kartı gerekmez.
                         </p>
-                        <Link href="/auth/signup" className="mt-4 group relative inline-flex items-center justify-center overflow-hidden rounded-full bg-white px-10 py-5 text-base font-bold text-black transition-transform hover:scale-105">
+                        <Link href={landingSignupHref} className="mt-4 group relative inline-flex items-center justify-center overflow-hidden rounded-full bg-white px-10 py-5 text-base font-bold text-black transition-transform hover:scale-105">
                             <span className="relative z-10">Şimdi Ücretsiz Başla</span>
                             <div className="absolute inset-0 bg-zinc-200/50 opacity-0 group-hover:opacity-100 transition-opacity" />
                         </Link>
@@ -505,7 +507,7 @@ function SolutionsShowcaseSlider() {
 
                         <div className="mt-6 flex w-full max-w-sm flex-col gap-3 sm:mt-8 sm:max-w-none sm:flex-row sm:flex-wrap">
                             <Link
-                                href="/auth/signup"
+                                href={landingSignupHref}
                                 className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-white px-8 py-4 text-sm font-bold text-black transition-all hover:scale-[1.02] hover:bg-zinc-100 sm:w-auto"
                             >
                                 Ucretsiz dene
@@ -1367,7 +1369,7 @@ const SLIDER_SLIDES = [
             query: 'SELECT * FROM maps WHERE query="Restoran İstanbul"',
             stat: "240 rows/sec"
         },
-        cta: { label: "Keşfet", href: "/auth/signup" },
+        cta: { label: "Keşfet", href: landingSignupHref },
         accentColor: "indigo",
     },
     {
@@ -1377,7 +1379,7 @@ const SLIDER_SLIDES = [
         title: "Derin\nZenginleştirme.",
         description: "Web sitelerini otomatik tarayarak e-posta ve telefon numaralarını doğrulayın. Her kayıt, satışa hazır hale gelsin.",
         terminal: null,
-        cta: { label: "Keşfet", href: "/auth/signup" },
+        cta: { label: "Keşfet", href: landingSignupHref },
         accentColor: "emerald",
     },
     {
@@ -1387,7 +1389,7 @@ const SLIDER_SLIDES = [
         title: "Coğrafi\nAnalitik.",
         description: "Rakiplerin ve fırsatların nerede kümelendiğini görsel heat-map üzerinden inceleyin. Pazar boşluklarını anında tespit edin.",
         terminal: null,
-        cta: { label: "Keşfet", href: "/auth/signup" },
+        cta: { label: "Keşfet", href: landingSignupHref },
         accentColor: "amber",
     },
 ];

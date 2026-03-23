@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ShieldCheck, KeyRound, Mail, LogOut, Smartphone, Lock, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { KeyRound, Mail, LogOut, Smartphone, Lock, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { signOut } from "next-auth/react";
 
@@ -11,7 +11,6 @@ interface SecurityTabProps {
 }
 
 export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps) {
-    // Password State
     const [currentPassword, setCurrentPassword] = useState("");
     const [newPassword, setNewPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
@@ -19,28 +18,26 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
     const [passwordError, setPasswordError] = useState("");
     const [passwordSuccess, setPasswordSuccess] = useState("");
 
-    // 2FA State
     const [email2faLoading, setEmail2faLoading] = useState(false);
 
-    // TOTP State
     const [totpSetup, setTotpSetup] = useState<any>(null);
     const [totpCode, setTotpCode] = useState("");
     const [totpLoading, setTotpLoading] = useState(false);
     const [totpError, setTotpError] = useState("");
 
-    // Account Deletion
     const [deleteConfirm, setDeleteConfirm] = useState("");
     const [deletePassword, setDeletePassword] = useState("");
     const [deleteCode, setDeleteCode] = useState("");
     const [deleteLoading, setDeleteLoading] = useState(false);
     const [deleteError, setDeleteError] = useState("");
 
-    const handlePasswordChange = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handlePasswordChange = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
         if (newPassword !== confirmPassword) {
-            setPasswordError("Yeni şifreler eşleşmiyor.");
+            setPasswordError("New passwords do not match.");
             return;
         }
+
         setPasswordLoading(true);
         setPasswordError("");
         setPasswordSuccess("");
@@ -54,7 +51,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
             const data = await res.json();
             if (!res.ok) throw new Error(data.error);
 
-            setPasswordSuccess("Şifreniz başarıyla güncellendi.");
+            setPasswordSuccess("Your password was updated successfully.");
             setCurrentPassword("");
             setNewPassword("");
             setConfirmPassword("");
@@ -73,7 +70,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ enabled: !userProfile?.twoFactorEnabled }),
             });
-            if (!res.ok) throw new Error("İşlem başarısız.");
+            if (!res.ok) throw new Error("Action failed.");
             onUpdate();
         } catch (error) {
             console.error(error);
@@ -95,8 +92,8 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
         }
     };
 
-    const handleTotpVerify = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleTotpVerify = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
         setTotpLoading(true);
         setTotpError("");
         try {
@@ -106,7 +103,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                 body: JSON.stringify({ token: totpCode, secret: totpSetup.secret }),
             });
 
-            if (!res.ok) throw new Error("Doğrulama başarısız. Kodu kontrol edin.");
+            if (!res.ok) throw new Error("Verification failed. Check the code.");
 
             setTotpSetup(null);
             setTotpCode("");
@@ -119,21 +116,25 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
     };
 
     const handleTotpDisable = async () => {
-        if (!confirm("Authenticator'ı devre dışı bırakmak istediğinize emin misiniz?")) return;
+        if (!confirm("Are you sure you want to disable the authenticator app?")) return;
         setTotpLoading(true);
         try {
             await fetch("/api/account/2fa/totp/disable", { method: "POST" });
             onUpdate();
-        } catch (e) { console.error(e); }
-        finally { setTotpLoading(false); }
+        } catch (error) {
+            console.error(error);
+        } finally {
+            setTotpLoading(false);
+        }
     };
 
-    const handleAccountDelete = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleAccountDelete = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
         if (deleteConfirm !== "DELETE") {
-            setDeleteError("Onay metnini doğru girmediniz.");
+            setDeleteError("The confirmation text did not match.");
             return;
         }
+
         setDeleteLoading(true);
         setDeleteError("");
 
@@ -143,18 +144,17 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     password: deletePassword,
-                    code: deleteCode
-                })
+                    code: deleteCode,
+                }),
             });
+
             if (!res.ok) {
                 const data = await res.json();
-                // Basic error handling logic for 2FA requirement
                 if (res.status === 403 && data.requires2fa) {
-                    setDeleteError("Güvenlik nedeniyle 2FA kodu gereklidir.");
-                    // Logic to show 2FA input could be added here, simplified for now
+                    setDeleteError("A 2FA code is required for security.");
                     return;
                 }
-                throw new Error(data.error || "Hesap silinemedi.");
+                throw new Error(data.error || "The account could not be deleted.");
             }
 
             void signOut({ callbackUrl: "/auth/signin", redirect: true }).then(() => {
@@ -169,37 +169,38 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
 
     return (
         <div className="space-y-8">
-            {/* Password Section */}
             <div className="glass-card rounded-3xl p-8 border border-border/10">
                 <div className="flex items-center gap-4 mb-6">
-                    <div className="p-3 bg-primary/10 rounded-xl text-primary"><KeyRound className="w-6 h-6" /></div>
+                    <div className="p-3 bg-primary/10 rounded-xl text-primary">
+                        <KeyRound className="w-6 h-6" />
+                    </div>
                     <div>
-                        <h3 className="text-xl font-bold text-foreground">Şifre Değiştir</h3>
-                        <p className="text-sm text-foreground/70">Hesabınızın şifresini düzenli olarak güncellemeniz önerilir.</p>
+                        <h3 className="text-xl font-bold text-foreground">Change Password</h3>
+                        <p className="text-sm text-foreground/70">It is recommended to update your password regularly.</p>
                     </div>
                 </div>
 
                 <form onSubmit={handlePasswordChange} className="space-y-4 max-w-xl">
                     <input
                         type="password"
-                        placeholder="Mevcut Şifre"
+                        placeholder="Current Password"
                         value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        onChange={(event) => setCurrentPassword(event.target.value)}
                         className="w-full h-12 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                     />
                     <div className="grid grid-cols-2 gap-4">
                         <input
                             type="password"
-                            placeholder="Yeni Şifre"
+                            placeholder="New Password"
                             value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
+                            onChange={(event) => setNewPassword(event.target.value)}
                             className="w-full h-12 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                         />
                         <input
                             type="password"
-                            placeholder="Yeni Şifre (Tekrar)"
+                            placeholder="Confirm New Password"
                             value={confirmPassword}
-                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            onChange={(event) => setConfirmPassword(event.target.value)}
                             className="w-full h-12 rounded-xl bg-black/25 border border-border/15 px-3 text-foreground placeholder:text-foreground/45 focus:border-primary focus:outline-none"
                         />
                     </div>
@@ -212,36 +213,36 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                         disabled={passwordLoading}
                         className="px-6 py-3 bg-muted/30 hover:bg-muted/50 text-foreground rounded-xl font-bold transition-all disabled:opacity-50"
                     >
-                        {passwordLoading ? "Güncelleniyor..." : "Şifreyi Güncelle"}
+                        {passwordLoading ? "Updating..." : "Update Password"}
                     </button>
                 </form>
             </div>
 
-            {/* 2FA Section */}
             <div className="glass-card rounded-3xl p-8 border border-border/10">
                 <div className="flex items-center gap-4 mb-8">
-                    <div className="p-3 bg-emerald-500/10 rounded-xl text-emerald-400"><Smartphone className="w-6 h-6" /></div>
+                    <div className="p-3 bg-emerald-500/10 rounded-xl text-emerald-400">
+                        <Smartphone className="w-6 h-6" />
+                    </div>
                     <div>
-                        <h3 className="text-xl font-bold text-foreground">İki Adımlı Doğrulama (2FA)</h3>
-                        <p className="text-sm text-foreground/70">Hesabınızı ekstra güvenlik katmanı ile koruyun.</p>
+                        <h3 className="text-xl font-bold text-foreground">Two-Factor Authentication (2FA)</h3>
+                        <p className="text-sm text-foreground/70">Protect your account with an extra layer of security.</p>
                     </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {/* Email 2FA */}
                     <div className="p-6 rounded-2xl border border-border/5 bg-muted/20 flex flex-col justify-between">
                         <div>
                             <div className="flex items-center gap-3 mb-2">
                                 <Mail className="w-5 h-5 text-foreground/60" />
-                                <h4 className="font-bold text-foreground">E-posta Doğrulama</h4>
+                                <h4 className="font-bold text-foreground">Email Verification</h4>
                             </div>
                             <p className="text-xs text-foreground/65 mb-6 group-hover:text-foreground/60 transition-colors">
-                                Giriş yaparken e-posta adresinize gönderilen kodu girmeniz gerekir.
+                                You must enter the code sent to your email when signing in.
                             </p>
                         </div>
                         <div className="flex items-center justify-between mt-auto">
                             <span className={cn("text-xs font-bold uppercase", userProfile?.twoFactorEnabled ? "text-emerald-400" : "text-foreground/55")}>
-                                {userProfile?.twoFactorEnabled ? "Aktif" : "Pasif"}
+                                {userProfile?.twoFactorEnabled ? "Active" : "Inactive"}
                             </span>
                             <button
                                 onClick={handleToggleEmail2fa}
@@ -253,27 +254,26 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                                         : "bg-muted/30 ring-border/40 text-foreground hover:bg-muted/50"
                                 )}
                             >
-                                {userProfile?.twoFactorEnabled ? "Devre Dışı Bırak" : "Etkinleştir"}
+                                {userProfile?.twoFactorEnabled ? "Disable" : "Enable"}
                             </button>
                         </div>
                     </div>
 
-                    {/* TOTP */}
                     <div className="p-6 rounded-2xl border border-border/5 bg-muted/20 flex flex-col justify-between">
                         <div>
                             <div className="flex items-center gap-3 mb-2">
                                 <Lock className="w-5 h-5 text-foreground/60" />
-                                <h4 className="font-bold text-foreground">Authenticator Uygulaması</h4>
+                                <h4 className="font-bold text-foreground">Authenticator App</h4>
                             </div>
                             <p className="text-xs text-foreground/65 mb-6">
-                                Google Authenticator veya Authy gibi uygulamalarla kod üretin.
+                                Generate codes with apps like Google Authenticator or Authy.
                             </p>
                         </div>
 
                         {!totpSetup ? (
                             <div className="flex items-center justify-between mt-auto">
                                 <span className={cn("text-xs font-bold uppercase", userProfile?.totpEnabled ? "text-emerald-400" : "text-foreground/55")}>
-                                    {userProfile?.totpEnabled ? "Aktif" : "Pasif"}
+                                    {userProfile?.totpEnabled ? "Active" : "Inactive"}
                                 </span>
                                 <button
                                     onClick={userProfile?.totpEnabled ? handleTotpDisable : handleTotpSetup}
@@ -285,7 +285,7 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                                             : "bg-muted/30 ring-border/40 text-foreground hover:bg-muted/50"
                                     )}
                                 >
-                                    {userProfile?.totpEnabled ? "Kaldır" : "Kur"}
+                                    {userProfile?.totpEnabled ? "Remove" : "Set Up"}
                                 </button>
                             </div>
                         ) : (
@@ -299,10 +299,10 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                                         placeholder="000000"
                                         maxLength={6}
                                         value={totpCode}
-                                        onChange={(e) => setTotpCode(e.target.value)}
+                                        onChange={(event) => setTotpCode(event.target.value)}
                                     />
                                     <button type="submit" className="px-3 bg-primary text-foreground rounded-lg text-xs font-bold">
-                                        Onayla
+                                        Confirm
                                     </button>
                                 </form>
                                 {totpError && <p className="text-red-400 text-[10px] mt-2">{totpError}</p>}
@@ -312,34 +312,44 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                 </div>
             </div>
 
-            {/* Delete Account */}
             <div className="glass-card rounded-3xl p-8 border border-red-500/20 bg-red-500/5">
                 <div className="flex items-center gap-4 mb-6">
-                    <div className="p-3 bg-red-500/10 rounded-xl text-red-500"><LogOut className="w-6 h-6" /></div>
+                    <div className="p-3 bg-red-500/10 rounded-xl text-red-500">
+                        <LogOut className="w-6 h-6" />
+                    </div>
                     <div>
-                        <h3 className="text-xl font-bold text-foreground">Hesabı Sil</h3>
-                        <p className="text-sm text-red-200/60">Bu işlem geri alınamaz ve tüm verileriniz kalıcı olarak silinir.</p>
+                        <h3 className="text-xl font-bold text-foreground">Delete Account</h3>
+                        <p className="text-sm text-red-200/60">This action cannot be undone and will permanently remove all of your data.</p>
                     </div>
                 </div>
 
-                <form onSubmit={handleAccountDelete} className="flex flex-col md:flex-row gap-4 items-end">
-                    <div className="w-full md:w-auto flex-1 space-y-2">
-                        <label className="text-xs uppercase font-bold text-red-300/50">Onaylamak için "DELETE" yazın</label>
+                <form onSubmit={handleAccountDelete} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                    <div className="space-y-2">
+                        <label className="text-xs uppercase font-bold text-red-300/50">Type "DELETE" to confirm</label>
                         <input
                             className="w-full bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-foreground placeholder:text-red-300/60 focus:outline-none focus:border-red-500/50"
                             placeholder="DELETE"
                             value={deleteConfirm}
-                            onChange={(e) => setDeleteConfirm(e.target.value)}
+                            onChange={(event) => setDeleteConfirm(event.target.value)}
                         />
                     </div>
-                    <div className="w-full md:w-auto flex-1 space-y-2">
-                        <label className="text-xs uppercase font-bold text-red-300/50">Mevcut Şifre</label>
+                    <div className="space-y-2">
+                        <label className="text-xs uppercase font-bold text-red-300/50">Current Password</label>
                         <input
                             type="password"
                             className="w-full bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-foreground placeholder:text-red-300/60 focus:outline-none focus:border-red-500/50"
-                            placeholder="••••••••"
+                            placeholder="........"
                             value={deletePassword}
-                            onChange={(e) => setDeletePassword(e.target.value)}
+                            onChange={(event) => setDeletePassword(event.target.value)}
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <label className="text-xs uppercase font-bold text-red-300/50">2FA Code (optional)</label>
+                        <input
+                            className="w-full bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3 text-foreground placeholder:text-red-300/60 focus:outline-none focus:border-red-500/50"
+                            placeholder="123456"
+                            value={deleteCode}
+                            onChange={(event) => setDeleteCode(event.target.value)}
                         />
                     </div>
                     <button
@@ -347,10 +357,14 @@ export default function SecurityTab({ userProfile, onUpdate }: SecurityTabProps)
                         disabled={deleteLoading || deleteConfirm !== "DELETE"}
                         className="w-full md:w-auto px-6 py-3 bg-red-600 hover:bg-red-700 text-foreground font-bold rounded-xl disabled:opacity-50 transition-all"
                     >
-                        {deleteLoading ? "Siliniyor..." : "Hesabı Sil"}
+                        {deleteLoading ? "Deleting..." : "Delete Account"}
                     </button>
                 </form>
-                {deleteError && <p className="mt-4 text-red-400 text-sm flex items-center gap-2"><AlertTriangle className="w-4 h-4" /> {deleteError}</p>}
+                {deleteError && (
+                    <p className="mt-4 text-red-400 text-sm flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4" /> {deleteError}
+                    </p>
+                )}
             </div>
         </div>
     );

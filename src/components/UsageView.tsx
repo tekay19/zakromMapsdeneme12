@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import { getCreditHistory, getCreditSummary, CreditHistoryItem } from "@/app/actions/get-credit-history";
@@ -47,7 +47,7 @@ const TYPE_COLORS: Record<string, string> = {
 };
 
 function formatDate(date: Date) {
-    return new Intl.DateTimeFormat("tr-TR", {
+    return new Intl.DateTimeFormat("en-US", {
         day: "2-digit",
         month: "short",
         hour: "2-digit",
@@ -102,10 +102,10 @@ export function UsageView({ tier }: UsageViewProps) {
                         <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center">
                             <Coins className="w-5 h-5 text-primary" />
                         </div>
-                        <span className="text-xs font-bold text-foreground/50 uppercase">Mevcut Bakiye</span>
+                        <span className="text-xs font-bold text-foreground/50 uppercase">Current Balance</span>
                     </div>
                     <div className="text-3xl font-black text-foreground">{summary?.currentCredits?.toLocaleString() || 0}</div>
-                    <div className="text-xs text-foreground/40 mt-1">Kredi</div>
+                    <div className="text-xs text-foreground/40 mt-1">Credits</div>
                 </div>
 
                 <div className="bg-white/5 rounded-2xl p-5 border border-border/5">
@@ -113,10 +113,10 @@ export function UsageView({ tier }: UsageViewProps) {
                         <div className="w-10 h-10 rounded-xl bg-red-500/20 flex items-center justify-center">
                             <TrendingDown className="w-5 h-5 text-red-400" />
                         </div>
-                        <span className="text-xs font-bold text-foreground/50 uppercase">Bu Ay Harcanan</span>
+                        <span className="text-xs font-bold text-foreground/50 uppercase">Spent This Month</span>
                     </div>
                     <div className="text-3xl font-black text-foreground">{summary?.monthlyUsage?.totalSpent || 0}</div>
-                    <div className="text-xs text-foreground/40 mt-1">{summary?.monthlyUsage?.transactionCount || 0} işlem</div>
+                    <div className="text-xs text-foreground/40 mt-1">{summary?.monthlyUsage?.transactionCount || 0} transactions</div>
                 </div>
 
                 <div className="bg-white/5 rounded-2xl p-5 border border-border/5">
@@ -124,10 +124,10 @@ export function UsageView({ tier }: UsageViewProps) {
                         <div className="w-10 h-10 rounded-xl bg-blue-500/20 flex items-center justify-center">
                             <Search className="w-5 h-5 text-blue-400" />
                         </div>
-                        <span className="text-xs font-bold text-foreground/50 uppercase">Arama Başına</span>
+                        <span className="text-xs font-bold text-foreground/50 uppercase">Per Search</span>
                     </div>
                     <div className="text-3xl font-black text-foreground">{plan.resultsPerSearch}</div>
-                    <div className="text-xs text-foreground/40 mt-1">Sonuç Limiti</div>
+                    <div className="text-xs text-foreground/40 mt-1">Result Limit</div>
                 </div>
 
                 <div className="bg-white/5 rounded-2xl p-5 border border-border/5">
@@ -138,7 +138,7 @@ export function UsageView({ tier }: UsageViewProps) {
                         <span className="text-xs font-bold text-foreground/50 uppercase">Plan</span>
                     </div>
                     <div className="text-2xl font-black text-foreground">{tier}</div>
-                    <div className="text-xs text-foreground/40 mt-1">{plan.credits.toLocaleString()} Kredi/Ay</div>
+                    <div className="text-xs text-foreground/40 mt-1">{plan.credits.toLocaleString()} Credits / Month</div>
                 </div>
             </div>
 
@@ -147,7 +147,7 @@ export function UsageView({ tier }: UsageViewProps) {
                 {/* Pie Chart */}
                 <div className="bg-white/5 rounded-2xl p-6 border border-border/5">
                     <h3 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
-                        <Activity className="w-5 h-5 text-primary" /> Kullanım Dağılımı
+                        <Activity className="w-5 h-5 text-primary" /> Usage Breakdown
                     </h3>
                     {pieData.length > 0 ? (
                         <div className="h-48">
@@ -175,7 +175,7 @@ export function UsageView({ tier }: UsageViewProps) {
                         </div>
                     ) : (
                         <div className="h-48 flex items-center justify-center text-foreground/30 text-sm">
-                            Henüz kullanım verisi yok
+                            No usage data yet
                         </div>
                     )}
                     <div className="grid grid-cols-2 gap-2 mt-4">
@@ -192,19 +192,19 @@ export function UsageView({ tier }: UsageViewProps) {
                 <div className="lg:col-span-2 bg-white/5 rounded-2xl border border-border/5 overflow-hidden">
                     <div className="p-4 border-b border-border/5 flex items-center justify-between">
                         <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-                            <Clock className="w-5 h-5 text-primary" /> İşlem Geçmişi
+                            <Clock className="w-5 h-5 text-primary" /> Transaction History
                         </h3>
-                        <span className="text-xs text-foreground/40">{history.length} kayıt</span>
+                        <span className="text-xs text-foreground/40">{history.length} records</span>
                     </div>
 
                     <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
                         <table className="w-full">
                             <thead className="bg-white/5 sticky top-0">
                                 <tr className="text-left text-xs text-foreground/50 uppercase">
-                                    <th className="p-3">Tür</th>
-                                    <th className="p-3">Açıklama</th>
-                                    <th className="p-3 text-center">Miktar</th>
-                                    <th className="p-3 text-right">Tarih</th>
+                                    <th className="p-3">Type</th>
+                                    <th className="p-3">Description</th>
+                                    <th className="p-3 text-center">Amount</th>
+                                    <th className="p-3 text-right">Date</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-white/5">
@@ -251,7 +251,7 @@ export function UsageView({ tier }: UsageViewProps) {
                                 {history.length === 0 && (
                                     <tr>
                                         <td colSpan={4} className="p-8 text-center text-foreground/30 text-sm">
-                                            Henüz işlem geçmişi bulunmuyor.
+                                            No transaction history yet.
                                         </td>
                                     </tr>
                                 )}
@@ -263,3 +263,6 @@ export function UsageView({ tier }: UsageViewProps) {
         </div>
     );
 }
+
+
+

@@ -63,6 +63,15 @@ describe("stripe webhook services", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.STRIPE_PRO_PRICE_ID = "price_pro_test";
+    prismaMock.$transaction.mockImplementation(async (input: any) => {
+      if (typeof input === "function") {
+        return input({
+          user: prismaMock.user,
+          creditTransaction: prismaMock.creditTransaction,
+        });
+      }
+      return Promise.all(input);
+    });
     (prismaMock.user.findUnique as any).mockResolvedValue({ credits: 0 });
     (prismaMock.user.findFirst as any).mockResolvedValue({ id: "user-1", subscriptionTier: "PRO", credits: 0 });
     (prismaMock.user.update as any).mockResolvedValue({ id: "user-1" });
@@ -76,9 +85,95 @@ describe("stripe webhook services", () => {
     (stripeMock.subscriptions.retrieve as any).mockResolvedValue({
       id: "sub_123",
       customer: "cus_123",
+      current_period_start: 1_757_408_000,
       current_period_end: 1_760_000_000,
-      items: { data: [{ price: { id: "price_pro_test" } }] },
+      items: {
+        data: [{ price: { id: "price_pro_test", recurring: { interval: "month", interval_count: 1 } } }],
+      },
     });
+  });
+
+  it("records initial subscription activations as credit transactions with period metadata", async () => {
+    await processStripeEvent({
+      id: "evt_checkout",
+      type: "checkout.session.completed",
+      livemode: false,
+      data: {
+        object: {
+          id: "cs_test_123",
+          mode: "subscription",
+          subscription: "sub_123",
+          metadata: { userId: "user-1", tier: "PRO" },
+        },
+      },
+    } as any);
+
+    expect(prismaMock.creditTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: "user-1",
+          amount: 2500,
+          type: "SUBSCRIPTION_RENEWAL",
+          metadata: expect.objectContaining({
+            source: "checkout_session_completed",
+            stripeCheckoutSessionId: "cs_test_123",
+            tier: "PRO",
+            currentPeriodStart: expect.any(String),
+            currentPeriodEnd: expect.any(String),
+            billingInterval: "month",
+            billingIntervalCount: 1,
+          }),
+        }),
+      })
+    );
+    expect(logAuditEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "BILLING_SUBSCRIPTION_ACTIVATED",
+        targetId: "user-1",
+      })
+    );
+  });
+
+  it("records subscription renewals with period metadata", async () => {
+    await processStripeEvent(
+      {
+        id: "evt_invoice",
+        type: "invoice.payment_succeeded",
+        livemode: false,
+        data: {
+          object: {
+            id: "in_123",
+            subscription: "sub_123",
+          },
+        },
+      } as any,
+      { requestId: "req-invoice-1" }
+    );
+
+    expect(prismaMock.creditTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: "user-1",
+          amount: 2500,
+          type: "SUBSCRIPTION_RENEWAL",
+          description: "Abonelik kredi yenilemesi (+2500)",
+          metadata: expect.objectContaining({
+            source: "invoice_payment_succeeded",
+            stripeInvoiceId: "in_123",
+            billingInterval: "month",
+            billingIntervalCount: 1,
+            currentPeriodStart: expect.any(String),
+            currentPeriodEnd: expect.any(String),
+          }),
+        }),
+      })
+    );
+    expect(logAuditEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "BILLING_SUBSCRIPTION_RENEWED",
+        requestId: "req-invoice-1",
+      })
+    );
   });
 
   it("processes refund.updated via the shared refund sync service", async () => {

@@ -8,11 +8,14 @@ import { MarketingBreadcrumbs } from "@/components/marketing/MarketingBreadcrumb
 import { PageBackground } from "@/components/marketing/SectionVisuals";
 import SiteHeader from "@/components/marketing/SiteHeader";
 import { getSolutionBySlug, SOLUTION_PAGES } from "@/lib/marketing/site-structure";
+import { toPublicAppUrl } from "@/lib/public-app-url";
 import { toAbsoluteUrl } from "@/lib/seo/site-url";
 
 type SolutionPageProps = {
     params: Promise<{ slug: string }>;
 };
+
+const solutionDetailSignupHref = toPublicAppUrl("/auth/signup");
 
 export function generateStaticParams() {
     return SOLUTION_PAGES.map((solution) => ({ slug: solution.slug }));
@@ -101,7 +104,7 @@ export default async function SolutionDetailPage({ params }: SolutionPageProps) 
                                 </p>
                                 <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                                     <Link
-                                        href="/auth/signup"
+                                        href={solutionDetailSignupHref}
                                         className="public-reveal inline-flex items-center justify-center gap-2 rounded-full bg-white px-6 py-3.5 text-sm font-semibold text-black shadow-[0_24px_50px_-24px_rgba(255,255,255,0.65)] transition-all hover:-translate-y-0.5 hover:bg-zinc-200 sm:justify-start"
                                         style={{ animationDelay: "400ms" }}
                                     >

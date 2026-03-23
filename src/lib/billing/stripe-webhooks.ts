@@ -28,6 +28,24 @@ function toWebhookErrorMessage(error: unknown) {
   return String((error as Error | null)?.message || "Webhook processing failed").slice(0, 1000);
 }
 
+function getSubscriptionPeriodData(subscription: any) {
+  const recurring = subscription?.items?.data?.[0]?.price?.recurring;
+
+  return {
+    currentPeriodStart:
+      typeof subscription?.current_period_start === "number"
+        ? new Date(subscription.current_period_start * 1000).toISOString()
+        : null,
+    currentPeriodEnd:
+      typeof subscription?.current_period_end === "number"
+        ? new Date(subscription.current_period_end * 1000).toISOString()
+        : null,
+    billingInterval: typeof recurring?.interval === "string" ? recurring.interval : null,
+    billingIntervalCount:
+      typeof recurring?.interval_count === "number" ? recurring.interval_count : null,
+  };
+}
+
 async function processCheckoutCompleted(event: Stripe.Event, stripe: Stripe) {
   const session = event.data.object as Stripe.Checkout.Session;
   const userId = session.metadata?.userId;
@@ -43,26 +61,84 @@ async function processCheckoutCompleted(event: Stripe.Event, stripe: Stripe) {
     const priceId = sub?.items?.data?.[0]?.price?.id as string | undefined;
     const tierFromMeta = session.metadata?.tier as SubscriptionTier | undefined;
     const resolvedTier = tierFromMeta || tierFromPriceId(priceId) || "FREE";
+    const periodData = getSubscriptionPeriodData(sub);
     const currentUser = await prisma.user.findUnique({
       where: { id: userId },
       select: { credits: true },
     });
-    const { nextCredits } = applyPlanCreditFloor(
+    const { currentCredits, nextCredits, grantedCredits } = applyPlanCreditFloor(
       currentUser?.credits,
       PLANS[resolvedTier]?.credits ?? PLANS.FREE.credits
     );
 
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        subscriptionTier: resolvedTier,
-        stripeSubscriptionId: sub.id,
-        stripeCustomerId: sub.customer as string,
-        stripePriceId: priceId || null,
-        stripeCurrentPeriodEnd: new Date(sub.current_period_end * 1000),
-        credits: nextCredits,
+    const alreadyApplied = await prisma.creditTransaction.findFirst({
+      where: {
+        userId,
+        type: "SUBSCRIPTION_RENEWAL",
+        metadata: {
+          path: ["stripeCheckoutSessionId"],
+          equals: session.id,
+        },
       },
+      select: { id: true },
     });
+
+    await prisma.$transaction(async (tx: any) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          subscriptionTier: resolvedTier,
+          stripeSubscriptionId: sub.id,
+          stripeCustomerId: sub.customer as string,
+          stripePriceId: priceId || null,
+          stripeCurrentPeriodEnd: new Date(sub.current_period_end * 1000),
+          credits: nextCredits,
+        },
+      });
+
+      if (!alreadyApplied) {
+        await tx.creditTransaction.create({
+          data: {
+            userId,
+            amount: grantedCredits,
+            type: "SUBSCRIPTION_RENEWAL",
+            description: `Abonelik aktivasyonu: ${PLANS[resolvedTier]?.name || resolvedTier} (+${grantedCredits} kredi)`,
+            metadata: {
+              source: "checkout_session_completed",
+              stripeCheckoutSessionId: session.id,
+              stripeSubscriptionId: sub.id,
+              stripeCustomerId: sub.customer as string,
+              stripePriceId: priceId || null,
+              tier: resolvedTier,
+              previousCredits: currentCredits,
+              nextCredits,
+              grantedCredits,
+              planCredits: PLANS[resolvedTier]?.credits ?? null,
+              ...periodData,
+            },
+          },
+        });
+      }
+    });
+
+    if (!alreadyApplied) {
+      await logAuditEvent({
+        actorUserId: userId,
+        action: "BILLING_SUBSCRIPTION_ACTIVATED",
+        targetType: "user",
+        targetId: userId,
+        metadata: {
+          source: "checkout_session_completed",
+          tier: resolvedTier,
+          previousCredits: currentCredits,
+          nextCredits,
+          grantedCredits,
+          stripeCheckoutSessionId: session.id,
+          stripeSubscriptionId: sub.id,
+          ...periodData,
+        },
+      });
+    }
     return;
   }
 
@@ -112,9 +188,26 @@ async function processCheckoutCompleted(event: Stripe.Event, stripe: Stripe) {
       },
     });
   });
+
+  await logAuditEvent({
+    actorUserId: userId,
+    action: "BILLING_CREDIT_TOPUP_COMPLETED",
+    targetType: "user",
+    targetId: userId,
+    metadata: {
+      credits,
+      packId: session.metadata?.packId || null,
+      stripeSessionId: session.id,
+      stripeCustomerId: session.customer ? String(session.customer) : null,
+    },
+  });
 }
 
-async function processInvoicePaymentSucceeded(event: Stripe.Event, stripe: Stripe) {
+async function processInvoicePaymentSucceeded(
+  event: Stripe.Event,
+  stripe: Stripe,
+  options: { requestId?: string | null } = {}
+) {
   const invoice = event.data.object as any;
   const invoiceId = invoice?.id as string | undefined;
   const subId = invoice?.subscription as string | undefined;
@@ -133,6 +226,7 @@ async function processInvoicePaymentSucceeded(event: Stripe.Event, stripe: Strip
   const plan = PLANS[tier] || PLANS.FREE;
   const refill = plan.credits;
   const { currentCredits, nextCredits, grantedCredits } = applyPlanCreditFloor(user.credits, refill);
+  const periodData = getSubscriptionPeriodData(sub);
 
   const alreadyApplied = await prisma.creditTransaction.findFirst({
     where: {
@@ -161,8 +255,9 @@ async function processInvoicePaymentSucceeded(event: Stripe.Event, stripe: Strip
         userId: user.id,
         amount: grantedCredits,
         type: "SUBSCRIPTION_RENEWAL",
-        description: `Aylik kredi yuklemesi (+${refill})`,
+        description: `Abonelik kredi yenilemesi (+${refill})`,
         metadata: {
+          source: "invoice_payment_succeeded",
           stripeInvoiceId: invoiceId,
           stripeSubscriptionId: sub.id,
           tier,
@@ -170,9 +265,30 @@ async function processInvoicePaymentSucceeded(event: Stripe.Event, stripe: Strip
           previousCredits: currentCredits,
           nextCredits,
           grantedCredits,
+          planCredits: refill,
+          ...periodData,
         },
       },
     });
+  });
+
+  await logAuditEvent({
+    actorUserId: user.id,
+    action: "BILLING_SUBSCRIPTION_RENEWED",
+    targetType: "user",
+    targetId: user.id,
+    requestId: options.requestId ?? null,
+    metadata: {
+      source: "invoice_payment_succeeded",
+      stripeInvoiceId: invoiceId,
+      stripeSubscriptionId: sub.id,
+      tier,
+      previousCredits: currentCredits,
+      nextCredits,
+      grantedCredits,
+      planCredits: refill,
+      ...periodData,
+    },
   });
 }
 
@@ -238,7 +354,7 @@ export async function processStripeEvent(
       await processCheckoutCompleted(event, stripe);
       return;
     case "invoice.payment_succeeded":
-      await processInvoicePaymentSucceeded(event, stripe);
+      await processInvoicePaymentSucceeded(event, stripe, options);
       return;
     case "customer.subscription.updated":
       await processSubscriptionUpdated(event);

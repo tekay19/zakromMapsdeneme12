@@ -1,5 +1,9 @@
+import { toPublicAppUrl } from "@/lib/public-app-url";
+
 export type FeatureIconKey = "scraper" | "email" | "heatmap" | "export" | "segment";
 export type SolutionIconKey = "realtor" | "sales" | "agency" | "franchise";
+
+const freeTrialHref = toPublicAppUrl("/auth/signup");
 
 export type FeatureMenuItem = {
     id: string;
@@ -510,7 +514,7 @@ export const LANDING_FOOTER_GROUPS: LandingFooterGroup[] = [
         links: [
             { label: "Plans", href: "/pricing" },
             { label: "Credits", href: "/sss#kredi-nasil-isler" },
-            { label: "Free Trial", href: "/auth/signup" },
+            { label: "Free Trial", href: freeTrialHref },
         ],
     },
     {

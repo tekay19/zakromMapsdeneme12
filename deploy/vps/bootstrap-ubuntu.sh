@@ -49,7 +49,7 @@ fi
 npm install -g pm2
 
 if [[ -f /etc/redis/redis.conf ]]; then
-  sed -i 's/^bind .*/bind 127.0.0.1 -::1/' /etc/redis/redis.conf
+  sed -i 's/^bind .*/bind 127.0.0.1 ::1/' /etc/redis/redis.conf
   sed -i 's/^protected-mode .*/protected-mode yes/' /etc/redis/redis.conf
 fi
 
