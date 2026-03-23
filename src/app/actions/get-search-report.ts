@@ -26,10 +26,10 @@ export async function getSearchReport(reportId: string): Promise<SearchReportDet
     const session = await auth();
     const userId = session?.user?.id;
     if (!userId) {
-        throw new Error("Oturum açmanız gerekiyor.");
+        throw new Error("You need to sign in.");
     }
     if (!reportId?.trim()) {
-        throw new Error("Rapor kimliği gerekli.");
+        throw new Error("Report ID is required.");
     }
 
     let report: Prisma.SearchReportGetPayload<{
@@ -69,11 +69,11 @@ export async function getSearchReport(reportId: string): Promise<SearchReportDet
             prismaCode: (error as { code?: string })?.code || "UNKNOWN",
             timestamp: new Date().toISOString(),
         });
-        throw new Error("Rapor altyapısı güncelleniyor. Veritabanı migration işlemi gerekiyor.");
+        throw new Error("The report system is being updated. A database migration is required.");
     }
 
     if (!report) {
-        throw new Error("Rapor bulunamadı.");
+        throw new Error("Report not found.");
     }
 
     const snapshot = normalizeSearchReportSnapshot(report.snapshot as SearchReportSnapshotV1 | null);

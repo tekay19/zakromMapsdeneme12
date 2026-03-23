@@ -55,6 +55,7 @@ function main() {
 
   const serverHost = prefer(process.env.PRODUCTION_SERVER_HOST, "89.167.7.159");
   const publicUrl = ensureUrl(process.env.PRODUCTION_PUBLIC_URL, `http://${serverHost}`);
+  const siteUrl = ensureUrl(process.env.PRODUCTION_SITE_URL, publicUrl);
   const dbPassword = randomPassword(24);
   const authSecret = randomHex(32);
   const totpEncKey = randomHex(32);
@@ -63,6 +64,11 @@ function main() {
   const productionEntries: Array<[string, string]> = [
     ["APP_DIR", "/opt/zakrom"],
     ["NODE_ENV", "production"],
+    ["PUBLIC_URL", publicUrl],
+    ["WEB_BIND_HOST", "0.0.0.0"],
+    ["PORT", "3001"],
+    ["PYTHON_BIND_HOST", "127.0.0.1"],
+    ["PYTHON_PORT", "8000"],
     ["DATABASE_URL", databaseUrl],
     ["DATABASE_URL_WEB", databaseUrl],
     ["DATABASE_URL_WORKER", databaseUrl],
@@ -71,6 +77,8 @@ function main() {
     ["NEXTAUTH_URL", publicUrl],
     ["AUTH_TRUST_HOST", "true"],
     ["APP_URL", publicUrl],
+    ["NEXT_PUBLIC_APP_URL", publicUrl],
+    ["NEXT_PUBLIC_SITE_URL", siteUrl],
     ["AUTH_SECRET", authSecret],
     ["TOTP_ENC_KEY", totpEncKey],
     ["PYTHON_SERVICE_URL", "http://127.0.0.1:8000"],
@@ -132,6 +140,7 @@ function main() {
   console.log("Review before deploy:");
   console.log("- SECURITY_ANTIBOT_PROXYCHECK_KEY");
   console.log("- SECURITY_ANTIBOT_ALLOWLIST_IPS");
+  console.log("- NEXT_PUBLIC_SITE_URL if landing/marketing runs on Vercel or another domain");
   console.log("- NEXTAUTH_URL / APP_URL if domain or HTTPS changed");
   console.log("- GOOGLE / SMTP credentials if production restrictions differ");
 }

@@ -16,7 +16,10 @@ function normalizeOrigin(value: string): string | null {
 
 export function getPublicAppOrigin(): string | null {
   return normalizeOrigin(
-    process.env.NEXT_PUBLIC_APP_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "",
+    process.env.NEXT_PUBLIC_APP_URL ??
+      process.env.APP_URL ??
+      process.env.NEXTAUTH_URL ??
+      "",
   );
 }
 

@@ -29,14 +29,14 @@ describe("getSearchReport fallback", () => {
     (auth as any).mockResolvedValue({ user: { id: "user-1" } });
   });
 
-  it("throws user-friendly message when SearchReport table is missing", async () => {
+  it("throws a user-friendly message when the SearchReport table is missing", async () => {
     (prisma.searchReport.findFirst as any).mockRejectedValue({
       code: "P2021",
       message: "The table `public.SearchReport` does not exist in the current database.",
     });
 
     await expect(getSearchReport("report-1")).rejects.toThrow(
-      "Rapor altyapısı güncelleniyor. Veritabanı migration işlemi gerekiyor."
+      "The report system is being updated. A database migration is required."
     );
     expect(warnSpy).toHaveBeenCalled();
   });
@@ -52,7 +52,7 @@ describe("getSearchReport fallback", () => {
       errorReason: null,
       snapshot: {
         version: 1,
-        query: { city: "Istanbul", keyword: "kafe" },
+        query: { city: "Istanbul", keyword: "cafe" },
         totals: { businessCount: 2, totalReviews: 120, avgRating: 4.1, withPhone: 1, withWebsite: 0 },
         ratingDistribution: [],
         scatterPoints: [{ x: 3.4, y: 80, z: 1, name: "Legacy A" }],
@@ -63,13 +63,13 @@ describe("getSearchReport fallback", () => {
             level: "HIGH",
             breakdown: { demandScore: 60, competitionScore: 45, digitalGapScore: 72 },
           },
-          saturation: { score: 45, level: "MODERATE", description: "Dengeli Pazar" },
+          saturation: { score: 45, level: "MODERATE", description: "Balanced Market" },
           digitalMaturity: { score: 31, websitePercentage: 12, socialPercentage: 8, level: "GROWING" },
           swot: {
-            strengths: ["Talep var"],
-            weaknesses: ["Dijital bosluk"],
-            opportunities: ["Hizli kazanc"],
-            threats: ["Rekabet"],
+            strengths: ["Demand exists"],
+            weaknesses: ["Digital gap"],
+            opportunities: ["Quick win"],
+            threats: ["Competition"],
           },
           actionPlan: [],
         },
@@ -77,7 +77,7 @@ describe("getSearchReport fallback", () => {
       },
       searchHistory: {
         city: "Istanbul",
-        keyword: "kafe",
+        keyword: "cafe",
       },
     });
 

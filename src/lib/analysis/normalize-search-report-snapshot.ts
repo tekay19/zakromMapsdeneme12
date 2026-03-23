@@ -10,6 +10,28 @@ type StrategyQuadrant = "strengths" | "weaknesses" | "opportunities" | "threats"
 
 const REVIEW_LOG_BASE = Math.log10(1001);
 
+const LEGACY_TEXT_MAP: Record<string, string> = {
+    "Talep var": "Demand exists",
+    "Web yok": "No website presence",
+    "SEO paketi": "SEO package opportunity",
+    "Rakip fazla": "Heavy competition",
+    "Hizli kazanc": "Quick win",
+    "Dijital bosluk": "Digital gap",
+    "Rekabet": "Competition",
+    "Dengeli Pazar": "Balanced Market",
+    "Sikisik Rekabet": "Crowded Competition",
+    "Genisleme Penceresi": "Expansion Window",
+    "Dijital Aclik": "Digital Gap",
+    "Dusuk Dinamik": "Low Momentum",
+    "Veri yok": "No data",
+    "Aksiyon Plani": "Action Plan",
+};
+
+function translateLegacyText(value: string) {
+    const trimmed = value.trim();
+    return LEGACY_TEXT_MAP[trimmed] ?? trimmed;
+}
+
 function clamp(value: number, min: number, max: number) {
     if (!Number.isFinite(value)) return min;
     return Math.min(max, Math.max(min, value));
@@ -33,26 +55,30 @@ function averageScore(items: SwotItem[]) {
 }
 
 function coerceSwotItem(raw: any, index: number, quadrant: StrategyQuadrant): SwotItem {
-    const title = typeof raw?.title === "string" && raw.title.trim()
-        ? raw.title.trim()
-        : (typeof raw === "string" && raw.trim() ? raw.trim() : `${quadrant} maddesi ${index + 1}`);
+    const rawTitle =
+        typeof raw?.title === "string" && raw.title.trim()
+            ? raw.title.trim()
+            : (typeof raw === "string" && raw.trim() ? raw.trim() : `${quadrant} item ${index + 1}`);
+    const rawEvidence =
+        typeof raw?.evidence === "string" && raw.evidence.trim()
+            ? raw.evidence.trim()
+            : "Metric evidence is limited in snapshot compatibility mode.";
+    const rawAction =
+        typeof raw?.action === "string" && raw.action.trim()
+            ? raw.action.trim()
+            : "Rebuild the report with richer data.";
+
     const score = clamp(Math.round(toNumber(raw?.score, 50)), 0, 100);
-    const evidence = typeof raw?.evidence === "string" && raw.evidence.trim()
-        ? raw.evidence.trim()
-        : "Snapshot uyumluluk modunda metrik kanıtı sınırlı.";
-    const action = typeof raw?.action === "string" && raw.action.trim()
-        ? raw.action.trim()
-        : "Detaylı veriyle yeniden rapor üretin.";
     const impact = (raw?.impact === "LOW" || raw?.impact === "MEDIUM" || raw?.impact === "HIGH")
         ? raw.impact
         : toImpact(score);
 
     return {
         id: typeof raw?.id === "string" && raw.id.trim() ? raw.id : `${quadrant}-${index + 1}`,
-        title,
+        title: translateLegacyText(rawTitle),
         score,
-        evidence,
-        action,
+        evidence: translateLegacyText(rawEvidence),
+        action: translateLegacyText(rawAction),
         impact,
     };
 }
@@ -63,10 +89,10 @@ function ensureMinTwo(items: SwotItem[], quadrant: StrategyQuadrant): SwotItem[]
         const index = result.length;
         result.push({
             id: `${quadrant}-fallback-${index + 1}`,
-            title: `${quadrant} analizi tamamlanmadı`,
+            title: `${quadrant} analysis is incomplete`,
             score: 40,
-            evidence: "Eski snapshot formatından taşınan veri sınırlı.",
-            action: "Güncel formatla raporu yeniden oluşturun.",
+            evidence: "Only limited data was carried over from an older snapshot format.",
+            action: "Rebuild the report in the latest format.",
             impact: "LOW",
         });
     }
@@ -129,7 +155,7 @@ function fallbackQualityPoint(args: { index: number; name: string; rating: numbe
 
     return {
         placeId: `legacy-${args.index + 1}`,
-        name: args.name || "Bilinmeyen İşletme",
+        name: args.name || "Unknown Business",
         rating: Math.round(args.rating * 10) / 10,
         reviews: Math.max(0, Math.round(args.reviews)),
         digitalScore: 0,
@@ -148,7 +174,7 @@ function normalizeQualityLeaderboard(raw: any): QualityOpportunityPoint[] {
                     : "HIZLI_KAZANC";
                 return {
                     placeId: typeof entry?.placeId === "string" && entry.placeId ? entry.placeId : `legacy-${index + 1}`,
-                    name: typeof entry?.name === "string" && entry.name ? entry.name : "Bilinmeyen İşletme",
+                    name: typeof entry?.name === "string" && entry.name ? translateLegacyText(entry.name) : "Unknown Business",
                     rating: clamp(toNumber(entry?.rating, 0), 0, 5),
                     reviews: Math.max(0, Math.round(toNumber(entry?.reviews, 0))),
                     digitalScore: clamp(toNumber(entry?.digitalScore, 0), 0, 100),
@@ -161,7 +187,7 @@ function normalizeQualityLeaderboard(raw: any): QualityOpportunityPoint[] {
                 if (b.opportunityGapScore !== a.opportunityGapScore) return b.opportunityGapScore - a.opportunityGapScore;
                 if (b.reviews !== a.reviews) return b.reviews - a.reviews;
                 if (a.rating !== b.rating) return a.rating - b.rating;
-                return a.name.localeCompare(b.name, "tr");
+                return a.name.localeCompare(b.name, "en");
             })
             .slice(0, 50);
     }
@@ -170,7 +196,7 @@ function normalizeQualityLeaderboard(raw: any): QualityOpportunityPoint[] {
     return scatter
         .map((point: any, index: number) => fallbackQualityPoint({
             index,
-            name: typeof point?.name === "string" ? point.name : "Bilinmeyen İşletme",
+            name: typeof point?.name === "string" ? point.name : "Unknown Business",
             rating: clamp(toNumber(point?.x, 0), 0, 5),
             reviews: Math.max(0, toNumber(point?.y, 0)),
         }))
@@ -178,7 +204,7 @@ function normalizeQualityLeaderboard(raw: any): QualityOpportunityPoint[] {
             if (b.opportunityGapScore !== a.opportunityGapScore) return b.opportunityGapScore - a.opportunityGapScore;
             if (b.reviews !== a.reviews) return b.reviews - a.reviews;
             if (a.rating !== b.rating) return a.rating - b.rating;
-            return a.name.localeCompare(b.name, "tr");
+            return a.name.localeCompare(b.name, "en");
         })
         .slice(0, 50);
 }
@@ -211,7 +237,10 @@ function normalizeStrategy(rawStrategy: any): StrategyReport {
                 || rawStrategy?.saturation?.level === "HIGH"
                     ? rawStrategy.saturation.level
                     : "LOW",
-            description: typeof rawStrategy?.saturation?.description === "string" ? rawStrategy.saturation.description : "Veri yok",
+            description:
+                typeof rawStrategy?.saturation?.description === "string"
+                    ? translateLegacyText(rawStrategy.saturation.description)
+                    : "No data",
         },
         digitalMaturity: {
             score: clamp(Math.round(toNumber(rawStrategy?.digitalMaturity?.score, 0)), 0, 100),
@@ -235,8 +264,12 @@ function normalizeStrategy(rawStrategy: any): StrategyReport {
         actionPlan: Array.isArray(rawStrategy?.actionPlan)
             ? rawStrategy.actionPlan
                 .map((entry: any) => ({
-                    title: typeof entry?.title === "string" ? entry.title : "Aksiyon Planı",
-                    steps: Array.isArray(entry?.steps) ? entry.steps.filter((step: unknown) => typeof step === "string") : [],
+                    title: typeof entry?.title === "string" ? translateLegacyText(entry.title) : "Action Plan",
+                    steps: Array.isArray(entry?.steps)
+                        ? entry.steps
+                            .filter((step: unknown) => typeof step === "string")
+                            .map((step: string) => translateLegacyText(step))
+                        : [],
                     priority: entry?.priority === "HIGH" || entry?.priority === "MEDIUM" || entry?.priority === "LOW"
                         ? entry.priority
                         : "MEDIUM",

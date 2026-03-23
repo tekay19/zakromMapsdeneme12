@@ -22,6 +22,37 @@ describe("admin mutation security", () => {
     });
   });
 
+  it("accepts proxied admin mutations when host headers match the public origin", () => {
+    const result = validateStrictAdminOrigin({
+      requestUrl: "http://localhost:3001/api/admin/users/123/credits",
+      originHeader: "http://89.167.7.159",
+      hostHeader: "89.167.7.159",
+      xForwardedProtoHeader: "http",
+      secFetchSiteHeader: "same-origin",
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      expectedOrigin: "http://89.167.7.159",
+    });
+  });
+
+  it("prefers forwarded host metadata over the internal request url", () => {
+    const result = validateStrictAdminOrigin({
+      requestUrl: "http://127.0.0.1:3001/api/admin/users/123/credits",
+      originHeader: "https://app.zakrom.com",
+      hostHeader: "127.0.0.1:3001",
+      xForwardedHostHeader: "app.zakrom.com",
+      xForwardedProtoHeader: "https",
+      secFetchSiteHeader: "same-origin",
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      expectedOrigin: "https://app.zakrom.com",
+    });
+  });
+
   it("rejects missing origin headers", () => {
     const result = validateStrictAdminOrigin({
       requestUrl: "https://zakrom.app/api/admin/users/123/credits",

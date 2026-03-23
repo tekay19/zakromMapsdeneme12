@@ -2,6 +2,10 @@
 
 Bu belge ilk production kurulum ve sonraki release cutover adimlarini guncel haliyle toplar.
 
+Domainli production topolojisi ve Vercel + VPS ayrimi icin ayri rehber:
+
+- `deploy/DOMAIN_ARCHITECTURE_TR.md`
+
 ## 1. Local Hazirlik
 
 Gerekli env taslaklarini olustur:
@@ -23,6 +27,8 @@ Ozellikle sunlari dogrula:
 
 - `NEXTAUTH_URL`
 - `APP_URL`
+- `NEXT_PUBLIC_APP_URL`
+- `NEXT_PUBLIC_SITE_URL` eger landing/marketing Vercel veya farkli bir domaindeyse
 - `AUTH_SECRET`
 - `TOTP_ENC_KEY`
 - `DATABASE_URL*`
@@ -41,6 +47,11 @@ Anti-bot icin CDN kullanmiyorsan:
 SECURITY_ANTIBOT_TRUST_CDN_HEADERS=false
 SECURITY_ANTIBOT_TRUST_X_FORWARDED_FOR=false
 ```
+
+Landing Vercel'de ise ayri origin mantigi:
+
+- `NEXTAUTH_URL`, `APP_URL`, `NEXT_PUBLIC_APP_URL` = app/dashboard/auth origin
+- `NEXT_PUBLIC_SITE_URL` = Vercel landing origin
 
 ## 3. Release Arsivi
 
@@ -101,6 +112,29 @@ sudo nginx -t
 redis-cli ping
 ```
 
+Dis erisim kontrolu icin `localhost` yerine public IP/domain ile dogrula:
+
+```bash
+curl -I http://YOUR_PUBLIC_URL
+```
+
+## 7.1 Hizli Restart
+
+Tekrar release acmadan sadece servisleri guncellemek veya yeniden baslatmak icin:
+
+```bash
+chmod +x /opt/zakrom/deploy/vps/restart-ubuntu.sh
+sudo APP_DIR=/opt/zakrom ENV_FILE=/etc/zakrom/production.env /opt/zakrom/deploy/vps/restart-ubuntu.sh
+```
+
+Bu script:
+
+- production env'i tekrar yukler
+- PM2 process'lerini `--update-env` ile yeniden baslatir
+- Nginx config test edip reload eder
+- ic health check yapar
+- public URL'i ayrica ekrana basar
+
 Uygulama tarafinda:
 
 - landing aciliyor mu
@@ -108,6 +142,29 @@ Uygulama tarafinda:
 - dashboard search sonuc donuyor mu
 - worker heartbeat var mi
 - Stripe webhook test event'i isleniyor mu
+
+## 7.2 Sadece Landing Release Edilecekse
+
+Landing ayri tasarlandiysa ve sadece `zakrom.com` tarafi guncellenecekse:
+
+1. landing kodunu repoya al
+2. Vercel env'i kontrol et
+3. preview deploy'da CTA linklerini test et
+4. root domain publish et
+5. VPS tarafina dokunma
+
+Bu durumda normalde su adimlar gerekmez:
+
+- VPS cutover
+- PM2 restart
+- worker restart
+- Python restart
+- DB migration
+
+Ancak landing icinden app linkleri degistiyse su iki env mutlaka dogru kalmalidir:
+
+- Vercel: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_URL`
+- VPS: `NEXTAUTH_URL`, `APP_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SITE_URL`
 
 ## 8. Geri Donus ve Sorun Aninda Bakilacak Yerler
 
@@ -121,5 +178,6 @@ Uygulama tarafinda:
 
 - Python scraper servisini public internete acma.
 - Redis ve Postgres localhost bind kalmali.
+- Next.js web prosesini `0.0.0.0` bind etmek sorun degildir; public trafik yine Nginx uzerinden yonlendirilmelidir.
 - Production'da `NEXT_PUBLIC_ENABLE_STRIPE_MOCK=false` tutulmasi tavsiye edilir.
 - Worker prosesi ayaga kalkmadan export/unlock akislari saglikli calismaz.

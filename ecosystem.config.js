@@ -4,7 +4,13 @@ const path = require("path");
 const APP_DIR = process.env.APP_DIR || "/opt/zakrom";
 const PYTHON_VENV_DIR = process.env.PYTHON_VENV_DIR || path.join(APP_DIR, "python-service", ".venv");
 const PYTHON_BIN = process.env.PYTHON_BIN || path.join(PYTHON_VENV_DIR, "bin", "python");
-const PYTHON_ENTRY = process.env.PYTHON_ENTRY || "-m uvicorn main:app --host 127.0.0.1 --port 8000";
+const WEB_BIND_HOST = process.env.WEB_BIND_HOST || process.env.HOSTNAME || "0.0.0.0";
+const WEB_PORT = Number(process.env.PORT || 3001);
+const PUBLIC_URL = process.env.PUBLIC_URL || process.env.APP_URL || process.env.NEXTAUTH_URL || "http://89.167.7.159";
+const PYTHON_BIND_HOST = process.env.PYTHON_BIND_HOST || "127.0.0.1";
+const PYTHON_PORT = Number(process.env.PYTHON_PORT || 8000);
+const PYTHON_ENTRY =
+  process.env.PYTHON_ENTRY || `-m uvicorn main:app --host ${PYTHON_BIND_HOST} --port ${PYTHON_PORT}`;
 
 /**
  * PM2 Ecosystem Config
@@ -36,7 +42,7 @@ module.exports = {
     {
       name: "zakrom-web",
       script: "node_modules/.bin/next",
-      args: "start -H 127.0.0.1 -p 3001",
+      args: `start -H ${WEB_BIND_HOST} -p ${WEB_PORT}`,
       cwd: APP_DIR,
       instances: 1,
       autorestart: true,
@@ -44,8 +50,9 @@ module.exports = {
       max_memory_restart: "1G",
       env: {
         NODE_ENV: "production",
-        HOSTNAME: "127.0.0.1",
-        PORT: 3001,
+        HOSTNAME: WEB_BIND_HOST,
+        WEB_BIND_HOST,
+        PORT: WEB_PORT,
         DATABASE_RUNTIME_ROLE: "web",
         DATABASE_URL_WEB: process.env.DATABASE_URL_WEB || process.env.DATABASE_URL,
         DATABASE_URL_PUBLIC_API: process.env.DATABASE_URL_PUBLIC_API || process.env.DATABASE_URL_WEB || process.env.DATABASE_URL,
@@ -54,8 +61,11 @@ module.exports = {
         DATABASE_ROLE_SEPARATION_ENFORCED: "false",
         SCRAPER_PROVIDER: "python",
         PYTHON_SERVICE_URL: process.env.PYTHON_SERVICE_URL || "http://127.0.0.1:8000",
-        NEXTAUTH_URL: process.env.NEXTAUTH_URL || "http://89.167.7.159",
-        APP_URL: process.env.APP_URL || process.env.NEXTAUTH_URL || "http://89.167.7.159",
+        NEXTAUTH_URL: process.env.NEXTAUTH_URL || PUBLIC_URL,
+        APP_URL: process.env.APP_URL || process.env.NEXTAUTH_URL || PUBLIC_URL,
+        PUBLIC_URL,
+        NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || process.env.NEXTAUTH_URL || PUBLIC_URL,
+        NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || process.env.NEXTAUTH_URL || PUBLIC_URL,
         NEXT_PUBLIC_ENABLE_STRIPE_MOCK: process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK || "false",
         STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || "",
         STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || "",
@@ -139,8 +149,11 @@ module.exports = {
         DATABASE_ROLE_SEPARATION_ENFORCED: "false",
         SCRAPER_PROVIDER: "python",
         PYTHON_SERVICE_URL: process.env.PYTHON_SERVICE_URL || "http://127.0.0.1:8000",
-        NEXTAUTH_URL: process.env.NEXTAUTH_URL || "http://89.167.7.159",
-        APP_URL: process.env.APP_URL || process.env.NEXTAUTH_URL || "http://89.167.7.159",
+        NEXTAUTH_URL: process.env.NEXTAUTH_URL || PUBLIC_URL,
+        APP_URL: process.env.APP_URL || process.env.NEXTAUTH_URL || PUBLIC_URL,
+        PUBLIC_URL,
+        NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || process.env.NEXTAUTH_URL || PUBLIC_URL,
+        NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || process.env.NEXTAUTH_URL || PUBLIC_URL,
         NEXT_PUBLIC_ENABLE_STRIPE_MOCK: process.env.NEXT_PUBLIC_ENABLE_STRIPE_MOCK || "false",
         SCRAPER_REQUEST_TIMEOUT_MS: 28000,
         ALLOW_EXPLORE_PAGINATION: "false",
@@ -193,6 +206,8 @@ module.exports = {
       max_memory_restart: "512M",
       env: {
         PYTHONUNBUFFERED: "1",
+        PYTHON_BIND_HOST,
+        PYTHON_PORT,
         OUTBOUND_PROXY_URL: process.env.OUTBOUND_PROXY_URL || "http://127.0.0.1:3128",
         PROXY_LIST: process.env.PROXY_LIST || "",
         PLAYWRIGHT_PROXY_ENABLED: process.env.PLAYWRIGHT_PROXY_ENABLED || "true",

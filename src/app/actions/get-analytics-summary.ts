@@ -32,11 +32,11 @@ export type AnalyticsSummary = {
 };
 
 export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
-    const schemaWarningMessage = "Rapor geçmişi geçici olarak devre dışı; migration bekleniyor.";
+    const schemaWarningMessage = "Report history is temporarily unavailable while a migration is pending.";
     const session = await auth();
     const userId = session?.user?.id;
     if (!userId) {
-        throw new Error("Oturum açmanız gerekiyor.");
+        throw new Error("You need to sign in.");
     }
 
     const user = await withTenantTransaction(userId, async (tx) =>

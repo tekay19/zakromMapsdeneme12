@@ -27,7 +27,7 @@ export interface QualityOpportunityPoint {
 
 export interface StrategyReport {
     opportunityScore: {
-        score: number; // 0-100
+        score: number;
         level: "LOW" | "MODERATE" | "HIGH" | "VERY_HIGH";
         breakdown: {
             demandScore: number;
@@ -90,7 +90,7 @@ function hasPhone(place: PlaceResult) {
 }
 
 function safeName(place: PlaceResult) {
-    return place.name || "Bilinmeyen İşletme";
+    return place.name || "Unknown Business";
 }
 
 function round(value: number) {
@@ -153,7 +153,7 @@ export function buildQualityLeaderboard(results: PlaceResult[], limit: number = 
             if (b.opportunityGapScore !== a.opportunityGapScore) return b.opportunityGapScore - a.opportunityGapScore;
             if (b.reviews !== a.reviews) return b.reviews - a.reviews;
             if (a.rating !== b.rating) return a.rating - b.rating;
-            return a.name.localeCompare(b.name, "tr");
+            return a.name.localeCompare(b.name, "en");
         })
         .slice(0, cap);
 }
@@ -180,20 +180,20 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
             id,
             title,
             score: 0,
-            evidence: "Analiz edilecek işletme verisi bulunamadı.",
-            action: "Önce yeni bir arama yaparak rapor datası oluşturun.",
+            evidence: "No business data was available for analysis.",
+            action: "Run a new search first to generate report data.",
             impact: "LOW",
         });
         const emptySwot = {
-            strengths: [fallbackItem("strength-empty-1", "Veri bekleniyor"), fallbackItem("strength-empty-2", "Karşılaştırma yapılamadı")],
-            weaknesses: [fallbackItem("weakness-empty-1", "Veri bekleniyor"), fallbackItem("weakness-empty-2", "Kalite kıyası yapılamadı")],
-            opportunities: [fallbackItem("opportunity-empty-1", "Veri bekleniyor"), fallbackItem("opportunity-empty-2", "Fırsat analizi yapılamadı")],
-            threats: [fallbackItem("threat-empty-1", "Veri bekleniyor"), fallbackItem("threat-empty-2", "Tehdit analizi yapılamadı")],
+            strengths: [fallbackItem("strength-empty-1", "Awaiting data"), fallbackItem("strength-empty-2", "No comparison available yet")],
+            weaknesses: [fallbackItem("weakness-empty-1", "Awaiting data"), fallbackItem("weakness-empty-2", "Quality comparison is not available yet")],
+            opportunities: [fallbackItem("opportunity-empty-1", "Awaiting data"), fallbackItem("opportunity-empty-2", "Opportunity analysis is not available yet")],
+            threats: [fallbackItem("threat-empty-1", "Awaiting data"), fallbackItem("threat-empty-2", "Threat analysis is not available yet")],
         };
 
         return {
             opportunityScore: { score: 0, level: "LOW", breakdown: { demandScore: 0, competitionScore: 0, digitalGapScore: 0 } },
-            saturation: { score: 0, level: "LOW", description: "Veri yok" },
+            saturation: { score: 0, level: "LOW", description: "No data" },
             digitalMaturity: { score: 0, websitePercentage: 0, socialPercentage: 0, level: "UNDERSERVED" },
             quadrantScores: { strengths: 0, weaknesses: 0, opportunities: 0, threats: 0 },
             swotDetailed: emptySwot,
@@ -204,12 +204,12 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
                 threats: emptySwot.threats.map((item) => item.title),
             },
             actionPlan: [{
-                title: "Veri Toplama",
+                title: "Collect Data",
                 priority: "HIGH",
                 steps: [
-                    "Şehir ve anahtar kelime ile arama yapın.",
-                    "İşletme listesini zenginleştirip raporu tekrar oluşturun.",
-                    "SWOT ve fırsat puanlarını güncel veride değerlendirin.",
+                    "Run a search using a city and keyword.",
+                    "Enrich the business list and rebuild the report.",
+                    "Review SWOT items and opportunity scores with updated data.",
                 ],
             }],
         };
@@ -255,30 +255,30 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
     if (avgRating >= 4.2) {
         strengths.push({
             id: "strength-rating",
-            title: "Müşteri memnuniyeti güçlü",
+            title: "Customer satisfaction is strong",
             score: Math.round((avgRating / 5) * 100),
-            evidence: `Ortalama puan ${round(avgRating)} (${highRated}/${total} işletme 4.5+).`,
-            action: "Yüksek puanlı işletmelerde referans vaka çalışmalarıyla hızlı teklif açın.",
+            evidence: `Average rating is ${round(avgRating)} (${highRated}/${total} businesses are at 4.5+).`,
+            action: "Use top-rated businesses as proof points and open faster proposal conversations.",
             impact: toImpact((avgRating / 5) * 100),
         });
     }
     if (demandScore >= 55) {
         strengths.push({
             id: "strength-demand",
-            title: "Talep hacmi canlı",
+            title: "Demand volume is healthy",
             score: Math.round(demandScore),
-            evidence: `İşletme başına ortalama ${Math.round(avgReviews)} yorum, talep skoru ${Math.round(demandScore)}.`,
-            action: "Yoğun talep gören bölgeleri yüksek öncelikli satış listesine alın.",
+            evidence: `Average reviews per business: ${Math.round(avgReviews)}. Demand score: ${Math.round(demandScore)}.`,
+            action: "Prioritize high-demand areas in the sales pipeline.",
             impact: toImpact(demandScore),
         });
     }
     if (withPhone >= total * 0.7) {
         strengths.push({
             id: "strength-contact",
-            title: "İletişim erişilebilirliği yüksek",
+            title: "Contact accessibility is high",
             score: Math.round((withPhone / total) * 100),
-            evidence: `%${toPercent(withPhone, total)} işletmede telefon bilgisi var (${withPhone}/${total}).`,
-            action: "Hızlı dönüş için telefon-first outbound akışı kurun.",
+            evidence: `${toPercent(withPhone, total)}% of businesses have a phone number (${withPhone}/${total}).`,
+            action: "Set up a phone-first outbound workflow for faster response times.",
             impact: toImpact((withPhone / total) * 100),
         });
     }
@@ -289,10 +289,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         const score = clamp((missingWebsite / total) * 100, 0, 100);
         weaknesses.push({
             id: "weakness-website-gap",
-            title: "Web varlığı zayıf",
+            title: "Website presence is weak",
             score: Math.round(score),
-            evidence: `%${toPercent(missingWebsite, total)} işletmede web sitesi yok (${missingWebsite}/${total}).`,
-            action: "Web + local SEO paketini düşük eforlu teklif olarak konumlandırın.",
+            evidence: `${toPercent(missingWebsite, total)}% of businesses do not have a website (${missingWebsite}/${total}).`,
+            action: "Position website + local SEO as an easy-entry offer.",
             impact: toImpact(score),
         });
     }
@@ -300,10 +300,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         const score = clamp((lowRated / total) * 100, 0, 100);
         weaknesses.push({
             id: "weakness-rating",
-            title: "Düşük puan yoğunluğu var",
+            title: "Low-rating density is meaningful",
             score: Math.round(score),
-            evidence: `%${toPercent(lowRated, total)} işletme 3.8 altı puanda (${lowRated}/${total}).`,
-            action: "Yorum yönetimi ve operasyon iyileştirme danışmanlığı önerin.",
+            evidence: `${toPercent(lowRated, total)}% of businesses are below 3.8 (${lowRated}/${total}).`,
+            action: "Pitch review management and operational improvement services.",
             impact: toImpact(score),
         });
     }
@@ -312,10 +312,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         const score = clamp((missingSocial / total) * 100, 0, 100);
         weaknesses.push({
             id: "weakness-social",
-            title: "Sosyal medya görünürlüğü düşük",
+            title: "Social visibility is low",
             score: Math.round(score),
-            evidence: `%${toPercent(missingSocial, total)} işletmede aktif sosyal profil yok (${missingSocial}/${total}).`,
-            action: "Temel sosyal medya içerik + yönetim paketiyle giriş yapın.",
+            evidence: `${toPercent(missingSocial, total)}% of businesses do not have an active social profile (${missingSocial}/${total}).`,
+            action: "Lead with a lightweight content + social management offer.",
             impact: toImpact(score),
         });
     }
@@ -328,10 +328,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         const score = clamp((digitalGapCount / total) * 100, 0, 100);
         opportunities.push({
             id: "opportunity-digital-gap",
-            title: "Dijital dönüşüm fırsatı yüksek",
+            title: "Digital transformation demand is high",
             score: Math.round(score),
-            evidence: `%${toPercent(digitalGapCount, total)} işletme "DIJITAL_BOSLUK" etiketinde (${digitalGapCount}/${total}).`,
-            action: "Web sitesi + harita optimizasyonu birlikte sunulan paket satışı başlatın.",
+            evidence: `${toPercent(digitalGapCount, total)}% of businesses fall into the "Digital Gap" segment (${digitalGapCount}/${total}).`,
+            action: "Start with a bundled website + maps optimization offer.",
             impact: toImpact(score),
         });
     }
@@ -339,10 +339,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         const score = clamp((rehabCount / total) * 100 + (demandScore * 0.25), 0, 100);
         opportunities.push({
             id: "opportunity-reputation",
-            title: "İtibar iyileştirme talebi oluşmuş",
+            title: "Reputation recovery demand is visible",
             score: Math.round(score),
-            evidence: `${rehabCount} işletme "ITIBAR_REHAB" kümesinde; talep skoru ${Math.round(demandScore)}.`,
-            action: "Negatif yorum kurtarma + otomatik yorum toplama akışını paketleyin.",
+            evidence: `${rehabCount} businesses are in the "Reputation Recovery" segment. Demand score is ${Math.round(demandScore)}.`,
+            action: "Package negative review recovery with automated review collection.",
             impact: toImpact(score),
         });
     }
@@ -350,10 +350,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         const score = clamp((fastWinCount / total) * 100, 0, 100);
         opportunities.push({
             id: "opportunity-fast-win",
-            title: "Kısa vadeli hızlı kazanım alanı var",
+            title: "There is a short-term quick-win segment",
             score: Math.round(score),
-            evidence: `%${toPercent(fastWinCount, total)} işletme "HIZLI_KAZANC" grubunda (${fastWinCount}/${total}).`,
-            action: "İlk etapta teklif dönüşüm oranı yüksek segmente odaklanın.",
+            evidence: `${toPercent(fastWinCount, total)}% of businesses are in the "Quick Win" segment (${fastWinCount}/${total}).`,
+            action: "Focus first on the segment with the highest proposal conversion potential.",
             impact: toImpact(score),
         });
     }
@@ -362,10 +362,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
     if (competitionScore >= 75) {
         threats.push({
             id: "threat-competition",
-            title: "Rekabet baskısı yüksek",
+            title: "Competitive pressure is high",
             score: Math.round(competitionScore),
-            evidence: `Rekabet skoru ${Math.round(competitionScore)}; ${establishedPlayers}/${total} işletme 200+ yorumda.`,
-            action: "Niş segment ve diferansiyasyon olmadan fiyat rekabetine girmeyin.",
+            evidence: `Competition score is ${Math.round(competitionScore)}; ${establishedPlayers}/${total} businesses have 200+ reviews.`,
+            action: "Avoid pure price competition without clear differentiation or niche positioning.",
             impact: toImpact(competitionScore),
         });
     }
@@ -373,10 +373,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         const score = 100 - demandScore;
         threats.push({
             id: "threat-demand",
-            title: "Talep zayıf kalabilir",
+            title: "Demand may stay weak",
             score: Math.round(score),
-            evidence: `Talep skoru ${Math.round(demandScore)}; ortalama yorum ${Math.round(avgReviews)}.`,
-            action: "Bütçeyi küçük pilotlarla test edip kategori bazında genişletin.",
+            evidence: `Demand score is ${Math.round(demandScore)} and average reviews are ${Math.round(avgReviews)}.`,
+            action: "Test with small pilots before expanding budget by category.",
             impact: toImpact(score),
         });
     }
@@ -384,10 +384,10 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         const score = clamp((dominantPlayers / total) * 100 + 25, 0, 100);
         threats.push({
             id: "threat-dominant",
-            title: "Pazar liderleri payı kilitleyebilir",
+            title: "Market leaders may lock share",
             score: Math.round(score),
-            evidence: `${dominantPlayers} işletme 1000+ yorumla güçlü marka etkisi oluşturuyor.`,
-            action: "Rakip liderlerin zayıf kaldığı alt bölgelerde giriş stratejisi uygulayın.",
+            evidence: `${dominantPlayers} businesses have 1,000+ reviews and a strong brand effect.`,
+            action: "Enter through underserved sub-areas where dominant players are weaker.",
             impact: toImpact(score),
         });
     }
@@ -396,72 +396,72 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
         strengths: ensureMinimumSwotItems(strengths, [
             {
                 id: "strength-fallback-1",
-                title: "Temel kalite seviyesi korunuyor",
+                title: "Baseline quality is holding up",
                 score: Math.round(avgQualityScore),
-                evidence: `Ortalama kalite skoru ${round(avgQualityScore)}.`,
-                action: "Kazanım potansiyeli yüksek işletmeleri sıralı listeden hedefleyin.",
+                evidence: `Average quality score is ${round(avgQualityScore)}.`,
+                action: "Target the highest-potential businesses from the ranked list first.",
                 impact: toImpact(avgQualityScore),
             },
             {
                 id: "strength-fallback-2",
-                title: "Pazar okunabilir veri hacmine sahip",
+                title: "The market has enough readable data",
                 score: Math.round(Math.min(100, total * 2)),
-                evidence: `${total} işletme analize dahil edildi.`,
-                action: "Bölgesel kırılımlarla ikinci tur segmentasyon hazırlayın.",
+                evidence: `${total} businesses were included in the analysis.`,
+                action: "Prepare a second-pass segmentation by area or cluster.",
                 impact: toImpact(Math.min(100, total * 2)),
             },
         ]),
         weaknesses: ensureMinimumSwotItems(weaknesses, [
             {
                 id: "weakness-fallback-1",
-                title: "Dijital varlık standardı heterojen",
+                title: "Digital presence is uneven",
                 score: Math.round(digitalGapScore),
-                evidence: `Dijital boşluk skoru ${Math.round(digitalGapScore)}.`,
-                action: "Paketleri dijital olgunluk seviyesine göre katmanlayın.",
+                evidence: `Digital gap score is ${Math.round(digitalGapScore)}.`,
+                action: "Layer your offers by digital maturity level.",
                 impact: toImpact(digitalGapScore),
             },
             {
                 id: "weakness-fallback-2",
-                title: "İşletme kalitesi standardize değil",
+                title: "Business quality is not standardized",
                 score: Math.round(100 - avgQualityScore),
-                evidence: `Ortalama kalite skoru ${round(avgQualityScore)}.`,
-                action: "Fiyatlandırmada kalite segmentine göre farklı teklif uygulayın.",
+                evidence: `Average quality score is ${round(avgQualityScore)}.`,
+                action: "Adjust pricing and packaging by quality segment.",
                 impact: toImpact(100 - avgQualityScore),
             },
         ]),
         opportunities: ensureMinimumSwotItems(opportunities, [
             {
                 id: "opportunity-fallback-1",
-                title: "Fırsat havuzu aktif",
+                title: "The opportunity pool is active",
                 score: Math.round(avgOpportunityGap),
-                evidence: `Ortalama fırsat skoru ${round(avgOpportunityGap)}.`,
-                action: "Top 20 fırsat listesinden haftalık pipeline oluşturun.",
+                evidence: `Average opportunity score is ${round(avgOpportunityGap)}.`,
+                action: "Build a weekly pipeline from the top 20 opportunity list.",
                 impact: toImpact(avgOpportunityGap),
             },
             {
                 id: "opportunity-fallback-2",
-                title: "Segment bazlı paketleme yapılabilir",
+                title: "Segment-based packaging is possible",
                 score: Math.round((100 - competitionScore) * 0.7 + demandScore * 0.3),
-                evidence: `Talep ${Math.round(demandScore)} / Rekabet ${Math.round(competitionScore)}.`,
-                action: "Kısa ve orta vadeli teklifleri iki ayrı kampanya olarak kurgulayın.",
+                evidence: `Demand is ${Math.round(demandScore)} and competition is ${Math.round(competitionScore)}.`,
+                action: "Split short-term and mid-term offers into separate campaigns.",
                 impact: toImpact((100 - competitionScore) * 0.7 + demandScore * 0.3),
             },
         ]),
         threats: ensureMinimumSwotItems(threats, [
             {
                 id: "threat-fallback-1",
-                title: "Rekabet dengesinde ani kayma riski",
+                title: "Competition balance can shift quickly",
                 score: Math.round(competitionScore),
-                evidence: `Rekabet skoru ${Math.round(competitionScore)}.`,
-                action: "Fiyat odaklı değil değer odaklı teklif dili kullanın.",
+                evidence: `Competition score is ${Math.round(competitionScore)}.`,
+                action: "Use value-led positioning instead of price-led positioning.",
                 impact: toImpact(competitionScore),
             },
             {
                 id: "threat-fallback-2",
-                title: "Dönüşüm hızı segment bazlı değişebilir",
+                title: "Conversion speed may vary by segment",
                 score: Math.round(100 - demandScore * 0.6),
-                evidence: `Talep skoru ${Math.round(demandScore)}; segment farkı yüksek.`,
-                action: "Pilot sonuçlarına göre bütçe dağılımını haftalık güncelleyin.",
+                evidence: `Demand score is ${Math.round(demandScore)} and segment spread is wide.`,
+                action: "Reallocate budget weekly based on pilot outcomes.",
                 impact: toImpact(100 - demandScore * 0.6),
             },
         ]),
@@ -472,41 +472,41 @@ export function generateMarketStrategy(results: PlaceResult[]): StrategyReport {
     const topWeakness = swotDetailed.weaknesses[0];
     if (topOpportunity) {
         actionPlan.push({
-            title: "İlk 14 Gün Fırsat Sprinti",
+            title: "First 14-Day Opportunity Sprint",
             priority: "HIGH",
             steps: [
-                `Öncelik: ${topOpportunity.title} (Skor ${topOpportunity.score}).`,
-                "İlk 20 işletmeye kişiselleştirilmiş teklif akışı başlatın.",
-                "Görüşme dönüşlerini kategoriye göre etiketleyip haftalık optimize edin.",
+                `Priority focus: ${topOpportunity.title} (score ${topOpportunity.score}).`,
+                "Launch personalized outreach for the first 20 businesses.",
+                "Tag meeting outcomes by segment and optimize weekly.",
             ],
         });
     }
     if (topWeakness) {
         actionPlan.push({
-            title: "Risk Azaltma Planı",
+            title: "Risk Reduction Plan",
             priority: "MEDIUM",
             steps: [
-                `Kritik zayıflık: ${topWeakness.title}.`,
-                "Tekliflerde düşük performans senaryosu için net KPI hedefi tanımlayın.",
-                "Performansı düşük segmentleri düşük bütçeli nurture akışına alın.",
+                `Critical weakness: ${topWeakness.title}.`,
+                "Define clear KPI targets for lower-performing scenarios.",
+                "Move weaker segments into a lower-budget nurture workflow.",
             ],
         });
     }
     actionPlan.push({
-        title: "Sürekli İzleme",
+        title: "Continuous Monitoring",
         priority: "LOW",
         steps: [
-            "Raporu haftalık yenileyip kalite ve fırsat sıralamasını karşılaştırın.",
-            "Top 10 işletme için aksiyon sonrası skor değişimini takip edin.",
-            "Kapanış oranına göre tag ağırlıklarını (HIZLI_KAZANC / ITIBAR_REHAB / DIJITAL_BOSLUK) yeniden kalibre edin.",
+            "Refresh the report weekly and compare quality and opportunity rankings.",
+            "Track post-action score changes for the top 10 businesses.",
+            "Recalibrate tag weighting (Quick Win / Reputation Recovery / Digital Gap) based on close rates.",
         ],
     });
 
-    let marketPersona = "Dengeli Pazar";
-    if (competitionScore > 80 && demandScore > 65) marketPersona = "Sıkışık Rekabet";
-    else if (competitionScore < 35 && demandScore > 55) marketPersona = "Genişleme Penceresi";
-    else if (digitalGapScore > 60) marketPersona = "Dijital Açlık";
-    else if (demandScore < 30) marketPersona = "Düşük Dinamik";
+    let marketPersona = "Balanced Market";
+    if (competitionScore > 80 && demandScore > 65) marketPersona = "Crowded Competition";
+    else if (competitionScore < 35 && demandScore > 55) marketPersona = "Expansion Window";
+    else if (digitalGapScore > 60) marketPersona = "Digital Gap";
+    else if (demandScore < 30) marketPersona = "Low Momentum";
 
     return {
         opportunityScore: {

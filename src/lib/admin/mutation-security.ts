@@ -126,6 +126,10 @@ export function validateStrictAdminOrigin(options: {
   requestUrl: string;
   originHeader: string | null;
   secFetchSiteHeader?: string | null;
+  hostHeader?: string | null;
+  xForwardedHostHeader?: string | null;
+  xForwardedProtoHeader?: string | null;
+  forwardedHeader?: string | null;
 }) {
   const { requestUrl, originHeader, secFetchSiteHeader } = options;
 
@@ -141,7 +145,7 @@ export function validateStrictAdminOrigin(options: {
   let receivedOrigin: string;
 
   try {
-    expectedOrigin = new URL(requestUrl).origin;
+    expectedOrigin = resolveExpectedOrigin(options);
     receivedOrigin = new URL(originHeader).origin;
   } catch {
     return {
@@ -171,6 +175,75 @@ export function validateStrictAdminOrigin(options: {
     ok: true as const,
     expectedOrigin,
   };
+}
+
+function getFirstHeaderValue(value: string | null | undefined) {
+  return value?.split(",")[0]?.trim() || null;
+}
+
+function normalizeHost(value: string | null | undefined) {
+  const normalized = getFirstHeaderValue(value)?.replace(/^"+|"+$/g, "");
+  return normalized || null;
+}
+
+function normalizeProto(value: string | null | undefined) {
+  const normalized = getFirstHeaderValue(value)?.replace(/^"+|"+$/g, "").replace(/:$/, "").toLowerCase();
+  return normalized === "http" || normalized === "https" ? normalized : null;
+}
+
+function parseForwardedHeader(value: string | null | undefined) {
+  const firstEntry = getFirstHeaderValue(value);
+  if (!firstEntry) {
+    return {
+      host: null,
+      proto: null,
+    };
+  }
+
+  const parts = firstEntry.split(";");
+  let host: string | null = null;
+  let proto: string | null = null;
+
+  for (const part of parts) {
+    const [rawKey, rawValue] = part.split("=", 2);
+    const key = rawKey?.trim().toLowerCase();
+    const value = rawValue?.trim();
+
+    if (!key || !value) continue;
+
+    if (key === "host" && !host) {
+      host = value.replace(/^"+|"+$/g, "");
+    }
+
+    if (key === "proto" && !proto) {
+      const normalizedProto = value.replace(/^"+|"+$/g, "").replace(/:$/, "").toLowerCase();
+      proto = normalizedProto === "http" || normalizedProto === "https" ? normalizedProto : null;
+    }
+  }
+
+  return { host, proto };
+}
+
+function resolveExpectedOrigin(options: {
+  requestUrl: string;
+  hostHeader?: string | null;
+  xForwardedHostHeader?: string | null;
+  xForwardedProtoHeader?: string | null;
+  forwardedHeader?: string | null;
+}) {
+  const requestUrl = new URL(options.requestUrl);
+  const forwarded = parseForwardedHeader(options.forwardedHeader);
+  const host =
+    normalizeHost(options.xForwardedHostHeader) ??
+    normalizeHost(forwarded.host) ??
+    normalizeHost(options.hostHeader) ??
+    requestUrl.host;
+  const proto =
+    normalizeProto(options.xForwardedProtoHeader) ??
+    normalizeProto(forwarded.proto) ??
+    requestUrl.protocol.replace(/:$/, "");
+
+  return new URL(`${proto}://${host}`).origin;
 }
 
 export function validateAdminCsrfToken(options: {

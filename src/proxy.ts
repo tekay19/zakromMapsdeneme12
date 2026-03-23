@@ -374,6 +374,10 @@ export default async function proxy(request: NextRequest) {
         requestUrl: request.url,
         originHeader: request.headers.get("origin"),
         secFetchSiteHeader: request.headers.get("sec-fetch-site"),
+        hostHeader: request.headers.get("host"),
+        xForwardedHostHeader: request.headers.get("x-forwarded-host"),
+        xForwardedProtoHeader: request.headers.get("x-forwarded-proto"),
+        forwardedHeader: request.headers.get("forwarded"),
       });
 
       if (!originResult.ok) {
@@ -496,7 +500,9 @@ export default async function proxy(request: NextRequest) {
       value: existingCsrfToken || createAdminCsrfToken(),
       httpOnly: false,
       sameSite: "strict",
-      secure: isHttpsRequest || process.env.NODE_ENV === "production",
+      // For HTTP-only deployments, forcing Secure prevents the browser from
+      // sending the CSRF cookie back and breaks all admin mutations.
+      secure: isHttpsRequest,
       path: "/",
     });
   }
