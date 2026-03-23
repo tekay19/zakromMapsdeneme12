@@ -1,8 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/admin-guard";
+import {
+    ADMIN_CREDIT_TRANSACTION_FILTER_TYPES,
+    formatCreditTransactionType,
+    resolveAdminCreditTransactionFilterValues,
+} from "@/lib/billing/credit-transaction-types";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { Webhook, ReceiptText, RotateCcw, Undo2 } from "lucide-react";
+import { Webhook, RotateCcw } from "lucide-react";
 
 export default async function BillingPage({
     searchParams,
@@ -21,7 +26,14 @@ export default async function BillingPage({
     const type = (params.type as string) || "";
 
     const where: any = {};
-    if (type) where.type = type;
+    if (type) {
+        const resolvedTypes = resolveAdminCreditTransactionFilterValues(type);
+        if (resolvedTypes.length === 1) {
+            where.type = resolvedTypes[0];
+        } else if (resolvedTypes.length > 1) {
+            where.type = { in: resolvedTypes };
+        }
+    }
 
     const [transactions, total, failedWebhooks] = await Promise.all([
         prisma.creditTransaction.findMany({
@@ -79,7 +91,7 @@ export default async function BillingPage({
 
             {/* Type Filter */}
             <div className="flex gap-2 flex-wrap">
-                {["", "SEARCH", "DEEP_SEARCH", "PURCHASE", "BONUS", "API_CALL", "EXPORT"].map((t) => (
+                {["", ...ADMIN_CREDIT_TRANSACTION_FILTER_TYPES].map((t) => (
                     <Link
                         key={t}
                         href={`/admin/billing${t ? `?type=${t}` : ""}`}
@@ -89,7 +101,7 @@ export default async function BillingPage({
                                 : "bg-foreground/5 text-foreground/60 hover:text-foreground"
                         }`}
                     >
-                        {t || "Tumunu Goster"}
+                        {t ? formatCreditTransactionType(t) : "Tumunu Goster"}
                     </Link>
                 ))}
             </div>
@@ -117,7 +129,7 @@ export default async function BillingPage({
                                 </td>
                                 <td className="p-4">
                                     <span className="text-xs font-bold px-2 py-1 rounded-lg bg-foreground/5">
-                                        {t.type}
+                                        {formatCreditTransactionType(t.type)}
                                     </span>
                                 </td>
                                 <td className="p-4 text-xs text-foreground/50 max-w-[300px] truncate">

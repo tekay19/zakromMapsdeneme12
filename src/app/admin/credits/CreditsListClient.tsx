@@ -3,6 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { Search, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+    ADMIN_CREDIT_TRANSACTION_FILTER_TYPES,
+    formatCreditTransactionType,
+} from "@/lib/billing/credit-transaction-types";
 
 type Transaction = {
     id: string;
@@ -87,13 +91,11 @@ export function CreditsListClient({ transactions, pagination, filters, adminRole
                     className="px-3 py-2.5 rounded-xl bg-white dark:bg-white/5 border border-border/40 dark:border-border/10 text-sm"
                 >
                     <option value="">Tüm Tipler</option>
-                    <option value="SEARCH">SEARCH</option>
-                    <option value="DEEP_SEARCH">DEEP_SEARCH</option>
-                    <option value="EXPORT">EXPORT</option>
-                    <option value="PAGE_LOAD">PAGE_LOAD</option>
-                    <option value="TOPUP">TOPUP</option>
-                    <option value="BONUS">BONUS</option>
-                    <option value="ADMIN_ADJUSTMENT">ADMIN_ADJUSTMENT</option>
+                    {ADMIN_CREDIT_TRANSACTION_FILTER_TYPES.map((type) => (
+                        <option key={type} value={type}>
+                            {formatCreditTransactionType(type)}
+                        </option>
+                    ))}
                 </select>
             </div>
 
@@ -129,7 +131,7 @@ export function CreditsListClient({ transactions, pagination, filters, adminRole
                                     </td>
                                     <td className="p-4">
                                         <span className="text-xs font-bold px-2 py-1 bg-foreground/5 rounded font-mono">
-                                            {t.type}
+                                            {formatCreditTransactionType(t.type)}
                                         </span>
                                     </td>
                                     <td className="p-4 text-xs text-foreground/70 max-w-sm truncate">

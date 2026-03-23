@@ -1,6 +1,6 @@
-
 import { CreditTransaction } from "@prisma/client";
-import { ArrowDownLeft, ArrowUpRight, Search, Clock, AlertCircle } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Clock } from "lucide-react";
+import { formatCreditTransactionType } from "@/lib/billing/credit-transaction-types";
 import { cn } from "@/lib/utils";
 
 interface UsageHistoryTableProps {
@@ -49,7 +49,7 @@ export function UsageHistoryTable({ transactions }: UsageHistoryTableProps) {
                                             </div>
                                             <div>
                                                 <div className="font-medium text-foreground group-hover:text-primary transition-colors">
-                                                    {formatTransactionType(tx.type)}
+                                                    {formatCreditTransactionType(tx.type)}
                                                 </div>
                                                 <div className="text-[10px] text-foreground/65 font-mono hidden sm:block">
                                                     ID: {tx.id.substring(0, 8)}...
@@ -83,17 +83,4 @@ export function UsageHistoryTable({ transactions }: UsageHistoryTableProps) {
             </div>
         </div>
     );
-}
-
-function formatTransactionType(type: string): string {
-    const map: Record<string, string> = {
-        "SEARCH": "Standart Arama",
-        "DEEP_SEARCH": "Derin Arama",
-        "PAGE_LOAD": "Sayfa Yükleme",
-        "PURCHASE": "Kredi Satın Alma",
-        "BONUS": "Bonus Kredi",
-        "REFUND": "İade",
-        "EXPORT_EXCEL": "Excel Dışa Aktarma"
-    };
-    return map[type] || type.replace("_", " ");
 }

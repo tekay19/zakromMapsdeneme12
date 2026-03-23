@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { Linkedin, Twitter, Youtube } from "lucide-react";
 import { LANDING_FOOTER_GROUPS } from "@/lib/marketing/landing-content";
-import { FOOTER_SOCIAL_LINKS } from "@/lib/marketing/site-structure";
+import { FOOTER_SOCIAL_LINKS, type FooterSocialLink } from "@/lib/marketing/site-structure";
 
-function SocialIcon({ icon }: { icon: "linkedin" | "twitter" | "youtube" }) {
+function SocialIcon({ icon }: { icon: FooterSocialLink["icon"] }) {
     if (icon === "linkedin") return <Linkedin className="h-5 w-5" />;
     if (icon === "twitter") return <Twitter className="h-5 w-5" />;
     return <Youtube className="h-5 w-5" />;
@@ -41,8 +41,7 @@ export default function MarketingFooter() {
                                     className="p-2 rounded-full border border-white/10 bg-white/5 text-zinc-400 hover:text-white hover:border-white/20 transition-all"
                                     aria-label={social.label}
                                 >
-                                    {/* @ts-ignore - The types align but ts gets confused occasionally on direct prop passing */}
-                                    <SocialIcon icon={social.icon as any} />
+                                    <SocialIcon icon={social.icon} />
                                 </Link>
                             ))}
                         </div>

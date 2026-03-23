@@ -30,6 +30,28 @@ type UseRemoteVersionSyncOptions = {
   onErrorStatus?: (error: SyncError) => void;
 };
 
+function readSyncPayloadCode(payload: SyncPayload | null) {
+  if (!payload || !("code" in payload)) {
+    return undefined;
+  }
+
+  return typeof payload.code === "string" ? payload.code : undefined;
+}
+
+function readSyncPayloadMessage(payload: SyncPayload | null) {
+  if (!payload) {
+    return undefined;
+  }
+
+  const errorMessage = "error" in payload && typeof payload.error === "string" ? payload.error : undefined;
+  if (errorMessage) {
+    return errorMessage;
+  }
+
+  const message = "message" in payload && typeof payload.message === "string" ? payload.message : undefined;
+  return message;
+}
+
 export function useRemoteVersionSync({
   endpoint,
   enabled = true,
@@ -114,13 +136,13 @@ export function useRemoteVersionSync({
           console.warn("[remote-version-sync] endpoint returned non-ok status", {
             endpoint,
             status: response.status,
-            code: payload?.code,
-            message: payload?.error || payload?.message,
+            code: readSyncPayloadCode(payload),
+            message: readSyncPayloadMessage(payload),
           });
           onErrorStatusRef.current?.({
             status: response.status,
-            code: payload?.code,
-            message: payload?.error || payload?.message,
+            code: readSyncPayloadCode(payload),
+            message: readSyncPayloadMessage(payload),
           });
           return;
         }

@@ -15,6 +15,13 @@ import { cn } from "@/lib/utils";
 
 type MenuKey = "product" | "solutions" | "resources" | null;
 type MobileSectionKey = Exclude<MenuKey, null>;
+type DesktopDropdownItem = {
+    id: string;
+    href?: string;
+    title?: string;
+    label?: string;
+    description?: string;
+};
 
 const MOBILE_MENU_SECTIONS = [
     {
@@ -48,6 +55,52 @@ const MOBILE_MENU_SECTIONS = [
         })),
     },
 ];
+
+function DesktopDropdown({
+    activeMenu,
+    keyName,
+    items,
+    onMouseEnter,
+}: {
+    activeMenu: MenuKey;
+    keyName: Exclude<MenuKey, null>;
+    items: DesktopDropdownItem[];
+    onMouseEnter: (key: Exclude<MenuKey, null>) => void;
+}) {
+    return (
+        <AnimatePresence>
+            {activeMenu === keyName && (
+                <motion.div
+                    initial={{ opacity: 0, y: 10, rotateX: -10 }}
+                    animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                    exit={{ opacity: 0, y: 5, rotateX: -5 }}
+                    transition={{ duration: 0.2, ease: "easeOut" }}
+                    onMouseEnter={() => onMouseEnter(keyName)}
+                    className="absolute left-1/2 top-[calc(100%+12px)] w-[480px] -translate-x-1/2 rounded-2xl border border-white/10 bg-zinc-950/90 p-3 shadow-2xl backdrop-blur-2xl"
+                    style={{ perspective: 1000 }}
+                >
+                    <div className="grid grid-cols-2 gap-2">
+                        {items.map((item) => (
+                            <Link
+                                key={item.id}
+                                href={item.href || "#"}
+                                className="group flex flex-col justify-center rounded-xl p-4 transition-colors hover:bg-white/5"
+                            >
+                                <div className="flex items-center justify-between text-sm font-semibold text-white">
+                                    {item.title || item.label}
+                                    <ArrowRight className="h-4 w-4 -translate-x-2 text-white/0 transition-all group-hover:translate-x-0 group-hover:text-white/100" />
+                                </div>
+                                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                                    {item.description}
+                                </p>
+                            </Link>
+                        ))}
+                    </div>
+                </motion.div>
+            )}
+        </AnimatePresence>
+    );
+}
 
 export default function SiteHeader() {
     const pathname = usePathname();
@@ -120,40 +173,6 @@ export default function SiteHeader() {
         setMobileExpanded((current) => (current === key ? null : key));
     }, []);
 
-    const DesktopDropdown = ({ keyName, items }: { keyName: MenuKey; items: any[] }) => (
-        <AnimatePresence>
-            {activeMenu === keyName && (
-                <motion.div
-                    initial={{ opacity: 0, y: 10, rotateX: -10 }}
-                    animate={{ opacity: 1, y: 0, rotateX: 0 }}
-                    exit={{ opacity: 0, y: 5, rotateX: -5 }}
-                    transition={{ duration: 0.2, ease: "easeOut" }}
-                    onMouseEnter={() => handleMenuHover(keyName)}
-                    className="absolute left-1/2 top-[calc(100%+12px)] w-[480px] -translate-x-1/2 rounded-2xl border border-white/10 bg-zinc-950/90 p-3 shadow-2xl backdrop-blur-2xl"
-                    style={{ perspective: 1000 }}
-                >
-                    <div className="grid grid-cols-2 gap-2">
-                        {items.map((item) => (
-                            <Link
-                                key={item.id}
-                                href={item.href || "#"}
-                                className="group flex flex-col justify-center rounded-xl p-4 transition-colors hover:bg-white/5"
-                            >
-                                <div className="flex items-center justify-between text-sm font-semibold text-white">
-                                    {item.title || item.label}
-                                    <ArrowRight className="h-4 w-4 -translate-x-2 text-white/0 transition-all group-hover:translate-x-0 group-hover:text-white/100" />
-                                </div>
-                                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400">
-                                    {item.description}
-                                </p>
-                            </Link>
-                        ))}
-                    </div>
-                </motion.div>
-            )}
-        </AnimatePresence>
-    );
-
     return (
         <header
             className={cn(
@@ -194,7 +213,12 @@ export default function SiteHeader() {
                         >
                             Ürünler <ChevronDown className="h-4 w-4 opacity-50" />
                         </button>
-                        <DesktopDropdown keyName="product" items={LANDING_PRODUCT_ITEMS} />
+                        <DesktopDropdown
+                            activeMenu={activeMenu}
+                            keyName="product"
+                            items={LANDING_PRODUCT_ITEMS}
+                            onMouseEnter={handleMenuHover}
+                        />
                     </div>
                     <div className="relative">
                         <button
@@ -203,7 +227,12 @@ export default function SiteHeader() {
                         >
                             Çözümler <ChevronDown className="h-4 w-4 opacity-50" />
                         </button>
-                        <DesktopDropdown keyName="solutions" items={USE_CASE_ITEMS} />
+                        <DesktopDropdown
+                            activeMenu={activeMenu}
+                            keyName="solutions"
+                            items={USE_CASE_ITEMS}
+                            onMouseEnter={handleMenuHover}
+                        />
                     </div>
                     <div className="relative">
                         <button
@@ -212,7 +241,12 @@ export default function SiteHeader() {
                         >
                             Kaynaklar <ChevronDown className="h-4 w-4 opacity-50" />
                         </button>
-                        <DesktopDropdown keyName="resources" items={RESOURCE_MENU_ITEMS} />
+                        <DesktopDropdown
+                            activeMenu={activeMenu}
+                            keyName="resources"
+                            items={RESOURCE_MENU_ITEMS}
+                            onMouseEnter={handleMenuHover}
+                        />
                     </div>
                     <Link
                         href="/pricing"

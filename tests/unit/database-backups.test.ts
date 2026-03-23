@@ -7,11 +7,13 @@ jest.mock("server-only", () => ({}));
 import { deleteDatabaseBackup, listDatabaseBackups } from "@/lib/admin/database-backups";
 
 describe("database backup file helpers", () => {
+  const previousBackupsEnabled = process.env.ADMIN_DATABASE_BACKUPS_ENABLED;
   const previousBackupDir = process.env.DATABASE_BACKUP_DIR;
   let tempDir: string;
 
   beforeEach(async () => {
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "zakrom-backups-"));
+    process.env.ADMIN_DATABASE_BACKUPS_ENABLED = "true";
     process.env.DATABASE_BACKUP_DIR = tempDir;
   });
 
@@ -20,6 +22,7 @@ describe("database backup file helpers", () => {
   });
 
   afterAll(() => {
+    process.env.ADMIN_DATABASE_BACKUPS_ENABLED = previousBackupsEnabled;
     process.env.DATABASE_BACKUP_DIR = previousBackupDir;
   });
 

@@ -40,6 +40,9 @@ const eslintConfig = defineConfig([
     "tmp/**",
     ".playwright-browsers/**",
     "test_*.js",
+    "python-service/**",
+    "create-admin.js",
+    "get_users.js",
   ]),
 ]);
 

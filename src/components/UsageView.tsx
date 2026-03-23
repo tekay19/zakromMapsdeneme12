@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { getCreditHistory, getCreditSummary, CreditHistoryItem } from "@/app/actions/get-credit-history";
 import { Coins, Search, Zap, FileSpreadsheet, ArrowDownCircle, ArrowUpCircle, Calendar, TrendingDown, Clock, Activity, Loader2, Mail } from "lucide-react";
+import { formatCreditTransactionType } from "@/lib/billing/credit-transaction-types";
 import { cn } from "@/lib/utils";
 import { PLANS, SubscriptionTier } from "@/lib/plans";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
@@ -15,39 +16,34 @@ const TYPE_ICONS: Record<string, any> = {
     SEARCH: Search,
     DEEP_SEARCH: Zap,
     PAGE_LOAD: ArrowDownCircle,
+    DEEP_PAGE_LOAD: ArrowDownCircle,
+    CACHE_HIT: Search,
+    API_CACHE_HIT: Search,
     EXPORT: FileSpreadsheet,
     EMAIL_UNLOCK: Mail,
+    EMAIL_UNLOCK_REFUND: Mail,
     VISUAL_EXPORT: Activity,
     BONUS: ArrowUpCircle,
     PURCHASE: Coins,
+    ADMIN_DEDUCTION: ArrowDownCircle,
     SUBSCRIPTION_RENEWAL: ArrowUpCircle,
-    API_CALL: Activity
-};
-
-const TYPE_LABELS: Record<string, string> = {
-    SEARCH: "Arama",
-    DEEP_SEARCH: "Derin Arama",
-    PAGE_LOAD: "Sayfa Yükle",
-    EXPORT: "Dışa Aktar",
-    EMAIL_UNLOCK: "Mail Kilidi",
-    VISUAL_EXPORT: "Harita Export",
-    BONUS: "Bonus",
-    PURCHASE: "Satın Alma",
-    SUBSCRIPTION_RENEWAL: "Aylık Yükleme",
-    API_CALL: "API Çağrısı"
 };
 
 const TYPE_COLORS: Record<string, string> = {
     SEARCH: "#3b82f6",
     DEEP_SEARCH: "#8b5cf6",
     PAGE_LOAD: "#06b6d4",
+    DEEP_PAGE_LOAD: "#0891b2",
+    CACHE_HIT: "#2563eb",
+    API_CACHE_HIT: "#1d4ed8",
     EXPORT: "#10b981",
     EMAIL_UNLOCK: "#22c55e",
+    EMAIL_UNLOCK_REFUND: "#4ade80",
     VISUAL_EXPORT: "#eab308",
     BONUS: "#22c55e",
     PURCHASE: "#f59e0b",
     SUBSCRIPTION_RENEWAL: "#34d399",
-    API_CALL: "#ef4444"
+    ADMIN_DEDUCTION: "#ef4444"
 };
 
 function formatDate(date: Date) {
@@ -84,7 +80,7 @@ export function UsageView({ tier }: UsageViewProps) {
 
     const plan = PLANS[tier];
     const pieData = summary?.usageByType?.map((t: any) => ({
-        name: TYPE_LABELS[t.type] || t.type,
+        name: formatCreditTransactionType(t.type),
         value: t.spent,
         color: TYPE_COLORS[t.type] || "#666"
     })) || [];
@@ -229,7 +225,7 @@ export function UsageView({ tier }: UsageViewProps) {
                                                         )} style={{ color: TYPE_COLORS[tx.type] }} />
                                                     </div>
                                                     <span className="text-sm font-medium text-foreground">
-                                                        {TYPE_LABELS[tx.type] || tx.type}
+                                                        {formatCreditTransactionType(tx.type)}
                                                     </span>
                                                 </div>
                                             </td>

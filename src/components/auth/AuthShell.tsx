@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 
 type AuthShellProps = {
@@ -27,13 +28,13 @@ export function AuthShell({
             <div className="relative hidden w-1/2 overflow-hidden border-r border-white/10 bg-black lg:flex lg:px-12 lg:py-12 xl:px-16">
                 {/* Back Link */}
                 <div className="absolute left-12 top-12 z-30 xl:left-16">
-                    <a
+                    <Link
                         href={backHref}
                         className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 py-2 pl-3 pr-4 text-sm font-medium text-zinc-300 backdrop-blur-md transition-all hover:bg-white/10 hover:text-white"
                     >
                         <ArrowLeft className="h-4 w-4" />
                         {backLabel}
-                    </a>
+                    </Link>
                 </div>
 
                 {/* Abstract Background Elements */}
@@ -80,26 +81,26 @@ export function AuthShell({
                 <div className="relative z-10 mx-auto w-full max-w-[460px]">
                     {/* Mobile Header */}
                     <div className="mb-5 flex items-center justify-between gap-3 lg:hidden">
-                        <a
+                        <Link
                             href={backHref}
                             className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-sm font-medium text-zinc-300 backdrop-blur-md transition-all hover:bg-white/10 hover:text-white"
                         >
                             <ArrowLeft className="h-4 w-4" />
                             {backLabel}
-                        </a>
-                        <a href="/" className="pointer-events-auto flex items-center justify-center gap-3">
+                        </Link>
+                        <Link href="/" className="pointer-events-auto flex items-center justify-center gap-3">
                             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-base font-black text-black">
                                 Z
                             </div>
-                        </a>
+                        </Link>
                     </div>
 
                     {/* Form Outlet */}
                     <div className="w-full rounded-[28px] border border-white/10 bg-black/40 shadow-2xl backdrop-blur-xl">
                         <div className="mb-6 hidden items-center justify-center pt-8 lg:flex">
-                            <a href="/" className="pointer-events-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-white text-xl font-black text-black shadow-lg shadow-white/10 transition-transform hover:scale-105">
+                            <Link href="/" className="pointer-events-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-white text-xl font-black text-black shadow-lg shadow-white/10 transition-transform hover:scale-105">
                                 Z
-                            </a>
+                            </Link>
                         </div>
                         {children}
                     </div>

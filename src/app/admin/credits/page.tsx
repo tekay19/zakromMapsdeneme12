@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/admin-guard";
+import { resolveAdminCreditTransactionFilterValues } from "@/lib/billing/credit-transaction-types";
 import { notFound } from "next/navigation";
 import { CreditsListClient } from "./CreditsListClient";
 
@@ -21,17 +22,6 @@ export default async function AdminCreditsPage({
     const search = ((resolvedParams.search as string) || "").trim();
     const type = (resolvedParams.type as string) || "";
 
-    // Build fetch URL
-    const url = new URL("/api/admin/credits", process.env.NEXTAUTH_URL || "http://localhost:3000");
-    url.searchParams.set("page", page.toString());
-    url.searchParams.set("limit", limit.toString());
-    if (search) url.searchParams.set("search", search);
-    if (type) url.searchParams.set("type", type);
-
-    // Instead of full fetch we can just borrow the logic or fetch directly
-    // Doing it cleanly via internal server fetch if token allows, but safer to just query DB here
-    // since we're in a Server Component anyway:
-
     let where: any = {};
     if (search) {
         where.OR = [
@@ -40,7 +30,12 @@ export default async function AdminCreditsPage({
         ];
     }
     if (type) {
-        where.type = type;
+        const resolvedTypes = resolveAdminCreditTransactionFilterValues(type);
+        if (resolvedTypes.length === 1) {
+            where.type = resolvedTypes[0];
+        } else if (resolvedTypes.length > 1) {
+            where.type = { in: resolvedTypes };
+        }
     }
 
     const [transactions, total] = await Promise.all([

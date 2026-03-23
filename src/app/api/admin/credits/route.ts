@@ -1,4 +1,5 @@
 import { requireAdmin, adminErrorResponse } from "@/lib/auth/admin-guard";
+import { resolveAdminCreditTransactionFilterValues } from "@/lib/billing/credit-transaction-types";
 import { prisma } from "@/lib/prisma";
 import { type Prisma } from "@prisma/client";
 
@@ -23,9 +24,11 @@ export async function GET(request: Request) {
         }
 
         if (type) {
-            const allowedTypes = ["SEARCH", "DEEP_SEARCH", "PAGE_LOAD", "EXPORT", "PURCHASE", "BONUS", "ADMIN_ADJUSTMENT", "API_CACHE_HIT", "VISUAL_EXPORT"];
-            if (allowedTypes.includes(type)) {
-                where.type = type;
+            const resolvedTypes = resolveAdminCreditTransactionFilterValues(type);
+            if (resolvedTypes.length === 1) {
+                where.type = resolvedTypes[0];
+            } else if (resolvedTypes.length > 1) {
+                where.type = { in: resolvedTypes };
             }
         }
 
