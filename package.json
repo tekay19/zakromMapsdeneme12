@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "dev:web": "next dev",
+    "dev": "next dev -p 3001",
+    "dev:web": "next dev -p 3001",
     "dev:worker": "tsx scripts/start-worker.ts",
     "dev:stack": "powershell -ExecutionPolicy Bypass -File scripts/dev-stack.ps1 start",
     "dev:stack:stop": "powershell -ExecutionPolicy Bypass -File scripts/dev-stack.ps1 stop",

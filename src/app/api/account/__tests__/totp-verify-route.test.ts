@@ -99,6 +99,7 @@ describe("/api/account/2fa/totp/verify", () => {
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: "user-1" },
       data: {
+        twoFactorEmailEnabled: false,
         twoFactorTotpEnabled: true,
         twoFactorEnabled: true,
       },

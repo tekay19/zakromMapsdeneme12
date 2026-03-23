@@ -15,6 +15,7 @@ import {
   extractUserStepUpPayload,
   requireUserStepUp,
   UserStepUpFailedError,
+  UserStepUpRateLimitedError,
   UserStepUpRequiredError,
   UserStepUpUnavailableError,
   userStepUpErrorResponse,
@@ -68,6 +69,7 @@ async function handleAccountDelete(req: Request) {
     if (
       error instanceof UserStepUpRequiredError ||
       error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpRateLimitedError ||
       error instanceof UserStepUpUnavailableError
     ) {
       if (error instanceof UserStepUpFailedError) {

@@ -12,6 +12,21 @@ import { sendLoginAlertEmail } from "@/lib/auth/email";
 import { jsonBadRequest, jsonError, jsonRateLimited } from "@/lib/api/responses";
 import { issueNewSessionNonce } from "@/lib/auth/session-lifecycle";
 import { resolveSafeRedirect } from "@/lib/auth/redirect";
+import { OtpRateLimitError } from "@/lib/auth/email-otp";
+
+const LOGIN_2FA_METHODS = ["email", "totp", "recovery_code"] as const;
+
+type LoginTwoFactorMethod = (typeof LOGIN_2FA_METHODS)[number];
+
+function normalizeLoginTwoFactorMethod(value: unknown): LoginTwoFactorMethod | null {
+    if (typeof value !== "string") {
+        return null;
+    }
+
+    return LOGIN_2FA_METHODS.includes(value as LoginTwoFactorMethod)
+        ? (value as LoginTwoFactorMethod)
+        : null;
+}
 
 export async function POST(req: Request) {
     try {
@@ -22,7 +37,7 @@ export async function POST(req: Request) {
             return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
         }
 
-        let body: { email?: string; code?: string; callbackUrl?: string };
+        let body: { email?: string; code?: string; callbackUrl?: string; method?: string };
         try {
             body = await req.json();
         } catch {
@@ -32,9 +47,14 @@ export async function POST(req: Request) {
         const emailRaw = body.email ?? "";
         const code = body.code ?? "";
         const email = normalizeEmail(emailRaw);
+        const method = normalizeLoginTwoFactorMethod(body.method);
 
         if (!isValidEmail(email) || !code) {
             return jsonBadRequest("Gecersiz kod.", "INVALID_2FA_CODE");
+        }
+
+        if (body.method !== undefined && !method) {
+            return jsonBadRequest("Gecersiz dogrulama yontemi.", "INVALID_2FA_METHOD");
         }
 
         const emailLimit = await rateLimit(`2fa:email:${email}`, { limit: 5, windowMs: 60_000 });
@@ -76,9 +96,21 @@ export async function POST(req: Request) {
                 await issueNewSessionNonce(user.id);
             }
 
+            if (method === "email" && user?.id) {
+                const otpLimit = await rateLimit(`otp:verify:LOGIN:${user.id}`, { limit: 5, windowMs: 300_000 });
+                if (!otpLimit.allowed) {
+                    return jsonRateLimited(
+                        "Cok fazla basarisiz deneme. Lutfen 5 dakika sonra tekrar deneyin.",
+                        otpLimit.retryAfter,
+                        "OTP_VERIFY_RATE_LIMITED"
+                    );
+                }
+            }
+
             const redirectUrl = await signIn("credentials", {
                 email,
                 otp: code,
+                otpMethod: method ?? undefined,
                 redirect: false,
                 redirectTo: redirectTarget,
             });
@@ -126,6 +158,10 @@ export async function POST(req: Request) {
             }
             return NextResponse.json({ ok: true, redirectUrl: redirectValue });
         } catch (error) {
+            if (error instanceof OtpRateLimitError) {
+                return jsonRateLimited(error.message, error.retryAfter, error.code);
+            }
+
             if (error instanceof AuthError) {
                 if (user?.id) {
                     const nextCount = (user.failedLoginCount ?? 0) + 1;

@@ -3,11 +3,12 @@ import { NextResponse } from "next/server";
 
 import { jsonError } from "@/lib/api/responses";
 import { logAuditEvent } from "@/lib/auth/audit";
-import { issueEmailOtp, verifyEmailOtp } from "@/lib/auth/email-otp";
+import { issueEmailOtp, OtpRateLimitError, verifyEmailOtp } from "@/lib/auth/email-otp";
 import { decryptSecret } from "@/lib/auth/encryption";
 import { verifyPassword } from "@/lib/auth/password";
 import { countRemainingRecoveryCodes, verifyRecoveryCode } from "@/lib/auth/recovery-code";
 import { verifyTotp } from "@/lib/auth/totp";
+import { hasEnabledTwoFactor } from "@/lib/auth/two-factor";
 import { prisma } from "@/lib/prisma";
 
 export const USER_STEP_UP_COOKIE_NAME = "zakrom.user.stepup";
@@ -101,7 +102,7 @@ function buildRequirements(user: UserRecord, hasRecoveryCodes: boolean) {
 
   return {
     requiresPassword: Boolean(user.passwordHash),
-    requiresSecondaryFactor: Boolean(user.twoFactorEnabled) || !user.passwordHash,
+    requiresSecondaryFactor: hasEnabledTwoFactor(user) || !user.passwordHash,
     availableMethods: [
       ...(user.passwordHash ? (["password"] as UserStepUpMethod[]) : []),
       ...secondaryMethods,
@@ -249,6 +250,19 @@ export class UserStepUpUnavailableError extends Error {
   }
 }
 
+export class UserStepUpRateLimitedError extends Error {
+  public readonly status = 429;
+
+  constructor(
+    message = "Cok fazla ek dogrulama denemesi. Lutfen biraz sonra tekrar deneyin.",
+    public readonly retryAfter?: number,
+    public readonly code = "STEP_UP_RATE_LIMITED"
+  ) {
+    super(message);
+    this.name = "UserStepUpRateLimitedError";
+  }
+}
+
 export function extractUserStepUpPayload(rawBody: unknown): UserStepUpPayload | null {
   if (!isRecord(rawBody)) {
     return null;
@@ -353,13 +367,20 @@ export async function requireUserStepUp(options: {
 
     let verifiedSecondaryMethod: UserStepUpSecondaryMethod | null = null;
     if (requirements.requiresSecondaryFactor) {
-      verifiedSecondaryMethod = await verifySecondaryFactor({
-        userId,
-        user,
-        value: payload!.value!,
-        requestedMethod: payload?.method,
-        availableMethods: requirements.secondaryMethods,
-      });
+      try {
+        verifiedSecondaryMethod = await verifySecondaryFactor({
+          userId,
+          user,
+          value: payload!.value!,
+          requestedMethod: payload?.method,
+          availableMethods: requirements.secondaryMethods,
+        });
+      } catch (error) {
+        if (error instanceof OtpRateLimitError) {
+          throw new UserStepUpRateLimitedError(error.message, error.retryAfter, error.code);
+        }
+        throw error;
+      }
 
       if (!verifiedSecondaryMethod) {
         await logAuditEvent({
@@ -415,7 +436,14 @@ export async function requireUserStepUp(options: {
     requirements.secondaryMethods.includes("email") &&
     user.email
   ) {
-    await issueEmailOtp(userId, user.email, 10, "STEP_UP");
+    try {
+      await issueEmailOtp(userId, user.email, 10, "STEP_UP");
+    } catch (error) {
+      if (error instanceof OtpRateLimitError) {
+        throw new UserStepUpRateLimitedError(error.message, error.retryAfter, error.code);
+      }
+      throw error;
+    }
     emailSent = true;
   }
 
@@ -453,12 +481,16 @@ export function clearUserStepUpCookie(response: NextResponse) {
 }
 
 export function userStepUpErrorResponse(
-  error: UserStepUpRequiredError | UserStepUpFailedError | UserStepUpUnavailableError
+  error: UserStepUpRequiredError | UserStepUpFailedError | UserStepUpUnavailableError | UserStepUpRateLimitedError
 ) {
   return jsonError({
     status: error.status,
     code: error.code,
     message: error.message,
+    headers:
+      error instanceof UserStepUpRateLimitedError && error.retryAfter !== undefined
+        ? { "Retry-After": String(error.retryAfter) }
+        : undefined,
     extra:
       error instanceof UserStepUpRequiredError
         ? {

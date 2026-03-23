@@ -1,7 +1,10 @@
 import { isAdminSubscriptionTier } from "@/lib/admin/constants";
+import { applyPlanCreditFloor } from "@/lib/billing/credit-balance";
 import { getDefaultCreditsForTier } from "@/lib/admin/user-management";
 import { requireAdmin, adminErrorResponse } from "@/lib/auth/admin-guard";
 import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
+import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
+import { buildTwoFactorStateUpdate } from "@/lib/auth/two-factor";
 import { prisma } from "@/lib/prisma";
 
 async function syncStripeSubscription(userId: string, newTier: string) {
@@ -100,21 +103,37 @@ export async function POST(
 
     const user = await prisma.user.findUnique({
       where: { id },
-      select: { subscriptionTier: true, credits: true, email: true },
+      select: {
+        subscriptionTier: true,
+        credits: true,
+        email: true,
+        twoFactorEmailEnabled: true,
+        twoFactorTotpEnabled: true,
+      },
     });
 
     if (!user) {
       return Response.json({ error: "Kullanici bulunamadi." }, { status: 404 });
     }
 
-    const nextCredits = resetCreditsToPlanDefault ? getDefaultCreditsForTier(tier) : user.credits;
+    const shouldAlignCreditsToPlan = resetCreditsToPlanDefault !== false;
+    const planCredits = getDefaultCreditsForTier(tier);
+    const { nextCredits } = applyPlanCreditFloor(user.credits, planCredits);
+    const nextTwoFactorState =
+      user.twoFactorEmailEnabled || user.twoFactorTotpEnabled
+        ? null
+        : buildTwoFactorStateUpdate({
+            twoFactorEmailEnabled: true,
+            twoFactorTotpEnabled: user.twoFactorTotpEnabled,
+          });
 
     await prisma.$transaction([
       prisma.user.update({
         where: { id },
         data: {
           subscriptionTier: tier,
-          ...(resetCreditsToPlanDefault ? { credits: nextCredits } : {}),
+          ...(shouldAlignCreditsToPlan ? { credits: nextCredits } : {}),
+          ...(nextTwoFactorState ?? {}),
         },
       }),
       prisma.auditLog.create({
@@ -131,12 +150,17 @@ export async function POST(
             previousValue: user.subscriptionTier,
             newValue: tier,
             previousCredits: user.credits,
-            newCredits: nextCredits,
-            resetCreditsToPlanDefault: Boolean(resetCreditsToPlanDefault),
+            newCredits: shouldAlignCreditsToPlan ? nextCredits : user.credits,
+            creditAlignmentMode: shouldAlignCreditsToPlan ? "PLAN_FLOOR" : "PRESERVE_BALANCE",
+            enabledEmailTwoFactor: Boolean(nextTwoFactorState?.twoFactorEmailEnabled),
           },
         },
       }),
     ]);
+
+    if (nextTwoFactorState) {
+      await invalidateUserSessions(id, { rotateSessionNonce: true });
+    }
 
     // Sync Stripe subscription in background (non-blocking)
     const stripeResult = await syncStripeSubscription(id, tier);
@@ -144,7 +168,9 @@ export async function POST(
     return Response.json({
       success: true,
       newTier: tier,
-      credits: nextCredits,
+      credits: shouldAlignCreditsToPlan ? nextCredits : user.credits,
+      emailTwoFactorEnabled:
+        nextTwoFactorState?.twoFactorEmailEnabled ?? user.twoFactorEmailEnabled,
       stripeSync: stripeResult,
     });
   } catch (error) {

@@ -4,6 +4,7 @@ import { logAuditEvent } from "@/lib/auth/audit";
 import { prisma } from "@/lib/prisma";
 import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
 import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
+import { buildTwoFactorStateUpdate } from "@/lib/auth/two-factor";
 
 export async function PUT(
     request: Request,
@@ -33,7 +34,7 @@ export async function PUT(
 
         const targetUser = await prisma.user.findUnique({
             where: { id: targetUserId },
-            select: { id: true, email: true, role: true },
+            select: { id: true, email: true, role: true, twoFactorTotpEnabled: true },
         });
 
         if (!targetUser) {
@@ -53,7 +54,15 @@ export async function PUT(
 
         await prisma.user.update({
             where: { id: targetUserId },
-            data: { role: newRole },
+            data: isPrivilegedManagedRole(newRole)
+                ? {
+                    role: newRole,
+                    ...buildTwoFactorStateUpdate({
+                        twoFactorEmailEnabled: true,
+                        twoFactorTotpEnabled: targetUser.twoFactorTotpEnabled,
+                    }),
+                }
+                : { role: newRole },
         });
         await invalidateUserSessions(targetUserId, { rotateSessionNonce: true });
 

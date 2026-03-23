@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
+jest.mock("server-only", () => ({}));
+
 const requireAdminMock = jest.fn();
 const adminErrorResponseMock = jest.fn((error: unknown) =>
   Response.json(
@@ -23,7 +25,11 @@ const requireAdminStepUpMock = jest.fn(async () => undefined);
 const prismaMock = {
   user: {
     findUnique: jest.fn(),
+    create: jest.fn(),
     update: jest.fn(),
+  },
+  auditLog: {
+    create: jest.fn(),
   },
   apiKey: {
     updateMany: jest.fn(),
@@ -67,9 +73,15 @@ jest.mock("@/lib/auth/email", () => ({
   sendAdminAlertEmail: (...args: any[]) => sendAdminAlertEmailMock(...args),
 }));
 
+jest.mock("@/lib/auth/password", () => ({
+  hashPassword: jest.fn(async () => "hashed-password"),
+}));
+
+import { POST as createUserPost } from "../route";
 import { POST as banUserPost } from "../[id]/ban/route";
 import { POST as adjustCreditsPost } from "../[id]/credits/route";
 import { PUT as changeRolePut } from "../[id]/role/route";
+import { POST as changeTierPost } from "../[id]/tier/route";
 
 describe("admin user mutation routes", () => {
   beforeEach(() => {
@@ -82,6 +94,46 @@ describe("admin user mutation routes", () => {
     getSuperAdminEmailsMock.mockReturnValue(["ops@example.com"]);
     canBecomeSuperAdminMock.mockReturnValue(true);
     prismaMock.$transaction.mockImplementation(async (operations: Array<Promise<unknown>>) => Promise.all(operations));
+    prismaMock.auditLog.create.mockResolvedValue({ id: "audit-1" });
+  });
+
+  it("creates admin-managed users with signup-equivalent email 2FA and plan credits", async () => {
+    prismaMock.user.findUnique.mockResolvedValue(null);
+    prismaMock.user.create.mockResolvedValue({
+      id: "user-3",
+      name: "Business User",
+      email: "business@example.com",
+      role: "USER",
+      credits: 7500,
+      subscriptionTier: "BUSINESS",
+      createdAt: new Date("2026-03-23T00:00:00.000Z"),
+    });
+
+    const response = await createUserPost(
+      new Request("http://localhost/api/admin/users", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Business User",
+          email: "business@example.com",
+          password: "StrongPass123!",
+          subscriptionTier: "BUSINESS",
+        }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(prismaMock.user.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          subscriptionTier: "BUSINESS",
+          credits: 7500,
+          twoFactorEnabled: true,
+          twoFactorEmailEnabled: true,
+          twoFactorTotpEnabled: false,
+        }),
+      })
+    );
   });
 
   it("requires step-up and rotates sessions when banning a user", async () => {
@@ -182,6 +234,7 @@ describe("admin user mutation routes", () => {
       id: "user-2",
       email: "eligible@example.com",
       role: "USER",
+      twoFactorTotpEnabled: false,
     });
     prismaMock.user.update.mockResolvedValue({
       id: "user-2",
@@ -214,11 +267,64 @@ describe("admin user mutation routes", () => {
       })
     );
     expect(canBecomeSuperAdminMock).toHaveBeenCalledWith("eligible@example.com");
+    expect(prismaMock.user.update).toHaveBeenCalledWith({
+      where: { id: "user-2" },
+      data: {
+        role: "SUPER_ADMIN",
+        twoFactorEnabled: true,
+        twoFactorEmailEnabled: true,
+        twoFactorTotpEnabled: false,
+      },
+    });
     expect(invalidateUserSessionsMock).toHaveBeenCalledWith("user-2", { rotateSessionNonce: true });
     expect(logAuditEventMock).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "ADMIN_ROLE_CHANGE",
       })
     );
+  });
+
+  it("aligns credits to the target tier floor and enables email 2FA during tier upgrades", async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      subscriptionTier: "FREE",
+      credits: 50,
+      email: "user2@example.com",
+      twoFactorEmailEnabled: false,
+      twoFactorTotpEnabled: false,
+      stripeSubscriptionId: null,
+      stripeCustomerId: null,
+    });
+    prismaMock.user.update.mockResolvedValue({
+      id: "user-2",
+      subscriptionTier: "BUSINESS",
+      credits: 7500,
+    });
+
+    const response = await changeTierPost(
+      new Request("http://localhost/api/admin/users/user-2/tier", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          tier: "BUSINESS",
+          stepUp: { method: "totp", value: "112233" },
+        }),
+      }),
+      { params: Promise.resolve({ id: "user-2" }) }
+    );
+
+    expect(response.status).toBe(200);
+    expect(prismaMock.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "user-2" },
+        data: expect.objectContaining({
+          subscriptionTier: "BUSINESS",
+          credits: 7500,
+          twoFactorEnabled: true,
+          twoFactorEmailEnabled: true,
+          twoFactorTotpEnabled: false,
+        }),
+      })
+    );
+    expect(invalidateUserSessionsMock).toHaveBeenCalledWith("user-2", { rotateSessionNonce: true });
   });
 });

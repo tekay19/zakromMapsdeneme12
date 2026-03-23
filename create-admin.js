@@ -13,6 +13,9 @@ async function main() {
     update: {
       passwordHash,
       role: 'SUPER_ADMIN',
+      twoFactorEnabled: true,
+      twoFactorEmailEnabled: true,
+      twoFactorTotpEnabled: false,
     },
     create: {
       email,
@@ -20,6 +23,9 @@ async function main() {
       passwordHash,
       role: 'SUPER_ADMIN',
       emailVerified: new Date(),
+      twoFactorEnabled: true,
+      twoFactorEmailEnabled: true,
+      twoFactorTotpEnabled: false,
     },
   });
 

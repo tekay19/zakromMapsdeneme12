@@ -18,6 +18,7 @@ import {
   extractUserStepUpPayload,
   requireUserStepUp,
   UserStepUpFailedError,
+  UserStepUpRateLimitedError,
   UserStepUpRequiredError,
   UserStepUpUnavailableError,
   userStepUpErrorResponse,
@@ -85,6 +86,7 @@ export async function POST(req: Request) {
     if (
       error instanceof UserStepUpRequiredError ||
       error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpRateLimitedError ||
       error instanceof UserStepUpUnavailableError
     ) {
       return userStepUpErrorResponse(error);

@@ -10,6 +10,7 @@ import { sendVerificationEmail } from "@/lib/auth/email";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { PLANS } from "@/lib/plans";
 import { jsonBadRequest, jsonConflict, jsonError, jsonRateLimited } from "@/lib/api/responses";
+import { buildTwoFactorStateUpdate } from "@/lib/auth/two-factor";
 
 const signupSchema = z.object({
     name: z.string().optional(),
@@ -64,9 +65,10 @@ export async function POST(req: Request) {
                     name,
                     passwordHash,
                     emailVerified: requireVerification ? null : new Date(),
-                    twoFactorEnabled: true,
-                    twoFactorEmailEnabled: true,
-                    twoFactorTotpEnabled: false,
+                    ...buildTwoFactorStateUpdate({
+                        twoFactorEmailEnabled: true,
+                        twoFactorTotpEnabled: false,
+                    }),
                     subscriptionTier: "FREE",
                     credits: defaultPlan.credits,
                 },

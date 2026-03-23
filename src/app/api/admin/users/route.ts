@@ -6,6 +6,7 @@ import { parseAdminCreateUserInput } from "@/lib/admin/user-management";
 import { hashPassword } from "@/lib/auth/password";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { extractAdminStepUpPayload, readOptionalAdminJsonBody, requireAdminStepUp } from "@/lib/admin/step-up";
+import { buildTwoFactorStateUpdate, normalizeTwoFactorState } from "@/lib/auth/two-factor";
 
 export async function GET(request: Request) {
     try {
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
         ]);
 
         return Response.json({
-            users,
+            users: users.map((user) => normalizeTwoFactorState(user)),
             pagination: {
                 page,
                 limit,
@@ -141,9 +142,10 @@ export async function POST(request: Request) {
                 subscriptionTier: parsed.data.subscriptionTier,
                 credits: parsed.data.credits,
                 role: parsed.data.role,
-                twoFactorEnabled: false,
-                twoFactorEmailEnabled: false,
-                twoFactorTotpEnabled: false,
+                ...buildTwoFactorStateUpdate({
+                    twoFactorEmailEnabled: true,
+                    twoFactorTotpEnabled: false,
+                }),
             },
             select: {
                 id: true,

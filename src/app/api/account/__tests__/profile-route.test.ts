@@ -10,6 +10,12 @@ jest.mock("@/lib/prisma", () => ({
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    twoFactorRecoveryCode: {
+      count: jest.fn(async () => 0),
+    },
+    auditLog: {
+      findMany: jest.fn(async () => []),
+    },
   },
 }));
 

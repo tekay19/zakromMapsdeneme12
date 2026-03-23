@@ -11,6 +11,7 @@ import { logAuditEvent } from "@/lib/auth/audit";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
 import { prisma } from "@/lib/prisma";
+import { normalizeTwoFactorState } from "@/lib/auth/two-factor";
 
 async function getAuthenticatedUserId() {
   const session = await auth();
@@ -59,6 +60,10 @@ export async function GET() {
     },
   });
 
+  if (!user) {
+    return jsonNotFound("Kullanici bulunamadi.", "USER_NOT_FOUND");
+  }
+
   const [recoveryCodesRemaining, recentSecurityEvents] = await Promise.all([
     prisma.twoFactorRecoveryCode.count({
       where: {
@@ -85,23 +90,21 @@ export async function GET() {
     }),
   ]);
 
-  if (!user) {
-    return jsonNotFound("Kullanici bulunamadi.", "USER_NOT_FOUND");
-  }
+  const normalizedUser = normalizeTwoFactorState(user);
 
   return NextResponse.json({
     ok: true,
     profile: {
-      name: user.name,
-      email: user.email,
-      emailVerified: user.emailVerified,
-      createdAt: user.createdAt,
-      lastLoginAt: user.lastLoginAt,
-      lastLoginIp: user.lastLoginIp,
-      twoFactorEnabled: user.twoFactorEnabled,
-      twoFactorEmailEnabled: user.twoFactorEmailEnabled,
-      twoFactorTotpEnabled: user.twoFactorTotpEnabled,
-      hasPassword: Boolean(user.passwordHash),
+      name: normalizedUser.name,
+      email: normalizedUser.email,
+      emailVerified: normalizedUser.emailVerified,
+      createdAt: normalizedUser.createdAt,
+      lastLoginAt: normalizedUser.lastLoginAt,
+      lastLoginIp: normalizedUser.lastLoginIp,
+      twoFactorEnabled: normalizedUser.twoFactorEnabled,
+      twoFactorEmailEnabled: normalizedUser.twoFactorEmailEnabled,
+      twoFactorTotpEnabled: normalizedUser.twoFactorTotpEnabled,
+      hasPassword: Boolean(normalizedUser.passwordHash),
       recoveryCodesRemaining,
       recentSecurityEvents,
     },

@@ -17,6 +17,24 @@ import {
 } from "@/lib/auth/impersonation";
 import { canAccessSuperAdminPanel } from "@/lib/admin/access";
 import { serializeJwtValidFrom } from "@/lib/auth/session-lifecycle";
+import {
+    getTwoFactorStateSyncPatch,
+    hasEnabledTwoFactor,
+} from "@/lib/auth/two-factor";
+
+const LOGIN_OTP_METHODS = ["email", "totp", "recovery_code"] as const;
+
+type LoginOtpMethod = (typeof LOGIN_OTP_METHODS)[number];
+
+function normalizeLoginOtpMethod(value: unknown): LoginOtpMethod | null {
+    if (typeof value !== "string") {
+        return null;
+    }
+
+    return LOGIN_OTP_METHODS.includes(value as LoginOtpMethod)
+        ? (value as LoginOtpMethod)
+        : null;
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
     adapter: PrismaAdapter(prisma),
@@ -29,11 +47,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 email: { label: "Email", type: "email" },
                 password: { label: "Password", type: "password" },
                 otp: { label: "OTP", type: "text" },
+                otpMethod: { label: "OTP Method", type: "text" },
             },
             async authorize(credentials) {
                 const emailRaw = credentials?.email;
                 const password = credentials?.password;
                 const otp = credentials?.otp;
+                const otpMethod = normalizeLoginOtpMethod(credentials?.otpMethod);
 
                 if (typeof emailRaw !== "string") return null;
 
@@ -61,6 +81,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     return null;
                 }
 
+                const authorizedUser = {
+                    id: user.id,
+                    email: user.email,
+                    name: user.name,
+                    image: user.image,
+                };
+
                 if (typeof otp === "string" && otp.length > 0) {
                     const totpEnabled = user.twoFactorTotpEnabled && user.totpSecretEnc;
                     const emailEnabled =
@@ -69,38 +96,63 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     if (!totpEnabled && !emailEnabled) {
                         return null;
                     }
-                    if (totpEnabled) {
+
+                    if (otpMethod === "totp") {
+                        if (!totpEnabled) {
+                            return null;
+                        }
+
                         try {
                             const secret = decryptSecret(user.totpSecretEnc!);
                             const valid = verifyTotp(otp, secret);
-                            if (valid) {
-                                return {
-                                    id: user.id,
-                                    email: user.email,
-                                    name: user.name,
-                                    image: user.image,
-                                };
+                            return valid ? authorizedUser : null;
+                        } catch {
+                            return null;
+                        }
+                    }
+
+                    if (otpMethod === "recovery_code") {
+                        if (!totpEnabled) {
+                            return null;
+                        }
+
+                        const validRecoveryCode = await verifyRecoveryCode(user.id, otp);
+                        return validRecoveryCode ? authorizedUser : null;
+                    }
+
+                    if (otpMethod === "email") {
+                        if (!emailEnabled) {
+                            return null;
+                        }
+
+                        const validEmailOtp = await verifyEmailOtp(user.id, otp, "LOGIN", {
+                            skipRateLimit: true,
+                        });
+                        return validEmailOtp ? authorizedUser : null;
+                    }
+
+                    if (totpEnabled) {
+                        try {
+                            const secret = decryptSecret(user.totpSecretEnc!);
+                            if (verifyTotp(otp, secret)) {
+                                return authorizedUser;
                             }
                         } catch {
-                            // fall through to email OTP
+                            // Keep trying configured fallbacks for legacy callers.
                         }
 
                         const validRecoveryCode = await verifyRecoveryCode(user.id, otp);
                         if (validRecoveryCode) {
-                            return {
-                                id: user.id,
-                                email: user.email,
-                                name: user.name,
-                                image: user.image,
-                            };
+                            return authorizedUser;
                         }
                     }
-                    if (emailEnabled) {
-                        const validEmailOtp = await verifyEmailOtp(user.id, otp, "LOGIN");
-                        if (!validEmailOtp) return null;
-                    } else {
+
+                    if (!emailEnabled) {
                         return null;
                     }
+
+                    const validEmailOtp = await verifyEmailOtp(user.id, otp, "LOGIN");
+                    if (!validEmailOtp) return null;
                 } else {
                     if (typeof password !== "string") return null;
                     const isValid = await verifyPassword(password, user.passwordHash);
@@ -115,12 +167,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     }
                 }
 
-                return {
-                    id: user.id,
-                    email: user.email,
-                    name: user.name,
-                    image: user.image,
-                };
+                return authorizedUser;
             },
         }),
     ],
@@ -169,10 +216,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                         jwtValidFrom: true,
                         sessionNonce: true,
                         twoFactorEnabled: true,
+                        twoFactorEmailEnabled: true,
+                        twoFactorTotpEnabled: true,
                     }
                 });
 
                 if (!dbUser) return {};
+
+                const twoFactorPatch = getTwoFactorStateSyncPatch(dbUser);
+                if (twoFactorPatch) {
+                    await prisma.user.update({
+                        where: { id: token.id as string },
+                        data: twoFactorPatch,
+                    });
+                    Object.assign(dbUser, twoFactorPatch);
+                }
 
                 if (token.sessionNonce && dbUser.sessionNonce && token.sessionNonce !== dbUser.sessionNonce) {
                     return {};
@@ -187,7 +245,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 }
 
                 if (dbUser.banned) return {};
-                if (canAccessSuperAdminPanel(dbUser.role) && !dbUser.twoFactorEnabled) return {};
+                if (canAccessSuperAdminPanel(dbUser.role) && !hasEnabledTwoFactor(dbUser)) return {};
 
                 token.credits = dbUser.credits;
                 token.subscriptionTier = dbUser.subscriptionTier;
@@ -195,7 +253,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 token.banned = dbUser.banned;
                 token.sessionNonce = dbUser.sessionNonce;
                 token.jwtValidFrom = serializeJwtValidFrom(dbUser.jwtValidFrom);
-                token.twoFactorEnabled = dbUser.twoFactorEnabled;
+                token.twoFactorEnabled = hasEnabledTwoFactor(dbUser);
             }
             return token;
         },

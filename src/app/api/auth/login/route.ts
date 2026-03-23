@@ -8,7 +8,7 @@ import { verifyPassword } from "@/lib/auth/password";
 import { getClientId, getUserAgent } from "@/lib/auth/request";
 import { rateLimit } from "@/lib/auth/rate-limit";
 import { isValidEmail, normalizeEmail } from "@/lib/auth/validation";
-import { issueEmailOtp } from "@/lib/auth/email-otp";
+import { issueEmailOtp, OtpRateLimitError } from "@/lib/auth/email-otp";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { sendLoginAlertEmail } from "@/lib/auth/email";
 import { jsonBadRequest, jsonError, jsonForbidden, jsonRateLimited } from "@/lib/api/responses";
@@ -164,7 +164,25 @@ export async function POST(req: Request) {
             }
 
             if (shouldUseEmail) {
-                await issueEmailOtp(user.id, email, 10, "LOGIN");
+                try {
+                    await issueEmailOtp(user.id, email, 10, "LOGIN");
+                } catch (error) {
+                    if (error instanceof OtpRateLimitError) {
+                        await logAuditEvent({
+                            userId: user.id,
+                            action: "LOGIN_2FA_RATE_LIMITED",
+                            ip: clientId,
+                            userAgent,
+                            metadata: {
+                                code: error.code,
+                                retryAfter: error.retryAfter ?? null,
+                            },
+                        });
+                        return jsonRateLimited(error.message, error.retryAfter, error.code);
+                    }
+
+                    throw error;
+                }
                 methods.push("email");
             }
             await logAuditEvent({

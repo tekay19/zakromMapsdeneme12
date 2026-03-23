@@ -5,6 +5,21 @@ import { randomInt } from "crypto";
 import type { TwoFactorTokenPurpose } from "@prisma/client";
 import { rateLimit } from "@/lib/auth/rate-limit";
 
+type VerifyEmailOtpOptions = {
+    skipRateLimit?: boolean;
+};
+
+export class OtpRateLimitError extends Error {
+    constructor(
+        message: string,
+        public readonly retryAfter?: number,
+        public readonly code = "OTP_RATE_LIMITED"
+    ) {
+        super(message);
+        this.name = "OtpRateLimitError";
+    }
+}
+
 export async function issueEmailOtp(
     userId: string,
     email: string,
@@ -12,9 +27,13 @@ export async function issueEmailOtp(
     purpose: TwoFactorTokenPurpose = "LOGIN"
 ) {
     // Rate limit OTP issuance: max 3 per user per 5 minutes
-    const { allowed } = await rateLimit(`otp:issue:${userId}`, { limit: 3, windowMs: 300_000 });
+    const { allowed, retryAfter } = await rateLimit(`otp:issue:${purpose}:${userId}`, { limit: 3, windowMs: 300_000 });
     if (!allowed) {
-        throw new Error("Cok fazla OTP istegi. Lutfen biraz sonra tekrar deneyin.");
+        throw new OtpRateLimitError(
+            "Cok fazla OTP istegi. Lutfen biraz sonra tekrar deneyin.",
+            retryAfter,
+            "OTP_ISSUE_RATE_LIMITED"
+        );
     }
 
     await prisma.twoFactorToken.deleteMany({ where: { userId, purpose } });
@@ -34,12 +53,19 @@ export async function issueEmailOtp(
 export async function verifyEmailOtp(
     userId: string,
     code: string,
-    purpose: TwoFactorTokenPurpose = "LOGIN"
+    purpose: TwoFactorTokenPurpose = "LOGIN",
+    options: VerifyEmailOtpOptions = {}
 ) {
     // Rate limit OTP verification: max 5 attempts per user per 5 minutes
-    const { allowed } = await rateLimit(`otp:verify:${userId}`, { limit: 5, windowMs: 300_000 });
-    if (!allowed) {
-        throw new Error("Cok fazla basarisiz deneme. Lutfen 5 dakika sonra tekrar deneyin.");
+    if (!options.skipRateLimit) {
+        const { allowed, retryAfter } = await rateLimit(`otp:verify:${purpose}:${userId}`, { limit: 5, windowMs: 300_000 });
+        if (!allowed) {
+            throw new OtpRateLimitError(
+                "Cok fazla basarisiz deneme. Lutfen 5 dakika sonra tekrar deneyin.",
+                retryAfter,
+                "OTP_VERIFY_RATE_LIMITED"
+            );
+        }
     }
 
     const tokenHash = hashToken(code);

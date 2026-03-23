@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/admin-guard";
 import { notFound } from "next/navigation";
 import { UserDetailClient } from "./UserDetailClient";
+import { normalizeTwoFactorState } from "@/lib/auth/two-factor";
 
 export default async function AdminUserDetail({
     params,
@@ -115,7 +116,7 @@ export default async function AdminUserDetail({
 
     return (
         <UserDetailClient
-            user={serialize(user)}
+            user={serialize(normalizeTwoFactorState(user))}
             transactions={serialize(transactions)}
             searchHistory={serialize(searchHistory)}
             apiKeys={serialize(apiKeys)}

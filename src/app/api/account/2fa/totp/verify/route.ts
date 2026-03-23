@@ -13,6 +13,7 @@ import {
   extractUserStepUpPayload,
   requireUserStepUp,
   UserStepUpFailedError,
+  UserStepUpRateLimitedError,
   UserStepUpRequiredError,
   UserStepUpUnavailableError,
   userStepUpErrorResponse,
@@ -20,6 +21,7 @@ import {
 import { verifyTotp } from "@/lib/auth/totp";
 import { prisma } from "@/lib/prisma";
 import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
+import { buildTwoFactorStateUpdate } from "@/lib/auth/two-factor";
 
 export async function POST(req: Request) {
   const session = await auth();
@@ -65,6 +67,7 @@ export async function POST(req: Request) {
     if (
       error instanceof UserStepUpRequiredError ||
       error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpRateLimitedError ||
       error instanceof UserStepUpUnavailableError
     ) {
       return userStepUpErrorResponse(error);
@@ -82,7 +85,7 @@ export async function POST(req: Request) {
   let secret = "";
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { totpSecretEnc: true, twoFactorTotpEnabled: true },
+    select: { totpSecretEnc: true, twoFactorTotpEnabled: true, twoFactorEmailEnabled: true },
   });
 
   if (user?.totpSecretEnc && !user.twoFactorTotpEnabled) {
@@ -114,10 +117,10 @@ export async function POST(req: Request) {
   // Just enable TOTP.
   await prisma.user.update({
     where: { id: userId },
-    data: {
+    data: buildTwoFactorStateUpdate({
+      twoFactorEmailEnabled: user?.twoFactorEmailEnabled,
       twoFactorTotpEnabled: true,
-      twoFactorEnabled: true,
-    },
+    }),
   });
   const recoveryCodes = await replaceRecoveryCodes(userId);
   await invalidateUserSessions(userId, { rotateSessionNonce: true });

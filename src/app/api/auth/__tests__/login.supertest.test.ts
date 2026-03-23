@@ -7,6 +7,17 @@ import { createFetchRouteServer } from "@/test-utils/supertest-fetch-route";
 let currentUser: any = null;
 const auditEvents: any[] = [];
 
+class MockOtpRateLimitError extends Error {
+  constructor(
+    message: string,
+    public retryAfter?: number,
+    public code = "OTP_RATE_LIMITED"
+  ) {
+    super(message);
+    this.name = "OtpRateLimitError";
+  }
+}
+
 const prismaMock = {
   user: {
     findUnique: jest.fn(async () => (currentUser ? { ...currentUser } : null)),
@@ -58,6 +69,7 @@ jest.mock("@/lib/auth/validation", () => ({
 
 jest.mock("@/lib/auth/email-otp", () => ({
   issueEmailOtp: (...args: any[]) => issueEmailOtpMock(...args),
+  OtpRateLimitError: MockOtpRateLimitError,
 }));
 
 jest.mock("@/lib/auth/session-lifecycle", () => ({
@@ -194,6 +206,30 @@ describe("Supertest integration: POST /api/auth/login", () => {
         data: expect.objectContaining({ failedLoginCount: 0, lockUntil: null }),
       })
     );
+  });
+
+  it("IT-AUTH-006C Login email OTP issue rate limit returns 429 instead of 500", async () => {
+    currentUser = {
+      ...currentUser,
+      twoFactorEmailEnabled: true,
+    };
+    issueEmailOtpMock.mockRejectedValueOnce(
+      new MockOtpRateLimitError(
+        "Cok fazla OTP istegi. Lutfen biraz sonra tekrar deneyin.",
+        180,
+        "OTP_ISSUE_RATE_LIMITED"
+      )
+    );
+
+    const res = await request(baseUrl)
+      .post("/api/auth/login")
+      .set("content-type", "application/json")
+      .send({ email: "user@example.com", password: "Correct!123" });
+
+    expect(res.status).toBe(429);
+    expect(String(res.headers["retry-after"])).toBe("180");
+    expect(res.body.code).toBe("OTP_ISSUE_RATE_LIMITED");
+    expect(signInMock).not.toHaveBeenCalled();
   });
 
   it("IT-AUTH-006A Login global 2FA still requires OTP", async () => {

@@ -3,6 +3,10 @@ import { decode, type JWT } from "next-auth/jwt";
 
 import { prisma } from "@/lib/prisma";
 import { serializeJwtValidFrom } from "@/lib/auth/session-lifecycle";
+import {
+  getTwoFactorStateSyncPatch,
+  hasEnabledTwoFactor,
+} from "@/lib/auth/two-factor";
 
 export type SessionTokenPayload = JWT & {
   id?: string;
@@ -72,6 +76,8 @@ export async function requireValidatedSessionActor() {
       role: true,
       banned: true,
       twoFactorEnabled: true,
+      twoFactorEmailEnabled: true,
+      twoFactorTotpEnabled: true,
       sessionNonce: true,
       jwtValidFrom: true,
     },
@@ -81,7 +87,16 @@ export async function requireValidatedSessionActor() {
     return null;
   }
 
-  if (actor.role === "SUPER_ADMIN" && !actor.twoFactorEnabled) {
+  const twoFactorPatch = getTwoFactorStateSyncPatch(actor);
+  if (twoFactorPatch) {
+    await prisma.user.update({
+      where: { id: actor.id },
+      data: twoFactorPatch,
+    });
+    Object.assign(actor, twoFactorPatch);
+  }
+
+  if (actor.role === "SUPER_ADMIN" && !hasEnabledTwoFactor(actor)) {
     return null;
   }
 

@@ -12,6 +12,10 @@ import {
 } from "@/lib/admin/step-up";
 import { jsonError } from "@/lib/api/responses";
 import { prisma } from "@/lib/prisma";
+import {
+    getTwoFactorStateSyncPatch,
+    hasEnabledTwoFactor,
+} from "@/lib/auth/two-factor";
 
 export class UnauthorizedError extends Error {
     public status = 401;
@@ -56,6 +60,8 @@ export async function requireAdmin(capability: AdminCapability = "access_super_a
             role: true,
             banned: true,
             twoFactorEnabled: true,
+            twoFactorEmailEnabled: true,
+            twoFactorTotpEnabled: true,
             sessionNonce: true,
             jwtValidFrom: true,
         },
@@ -63,6 +69,15 @@ export async function requireAdmin(capability: AdminCapability = "access_super_a
 
     if (!user) {
         throw new UnauthorizedError("Kullanici bulunamadi.");
+    }
+
+    const twoFactorPatch = getTwoFactorStateSyncPatch(user);
+    if (twoFactorPatch) {
+        await prisma.user.update({
+            where: { id: user.id },
+            data: twoFactorPatch,
+        });
+        Object.assign(user, twoFactorPatch);
     }
 
     if (user.banned) {
@@ -75,7 +90,7 @@ export async function requireAdmin(capability: AdminCapability = "access_super_a
         throw new ForbiddenError();
     }
 
-    if (!user.twoFactorEnabled) {
+    if (!hasEnabledTwoFactor(user)) {
         throw new ForbiddenError("Super Admin islemleri icin 2FA zorunludur.");
     }
 

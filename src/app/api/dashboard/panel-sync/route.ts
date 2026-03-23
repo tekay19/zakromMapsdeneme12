@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { jsonError, jsonForbidden, jsonRateLimited, jsonUnauthorized } from "@/lib/api/responses";
 import { rateLimit } from "@/lib/auth/rate-limit";
+import { normalizeTwoFactorState } from "@/lib/auth/two-factor";
 import { buildSyncVersion } from "@/lib/panel-sync";
 import { prisma } from "@/lib/prisma";
 
@@ -63,6 +64,8 @@ export async function GET() {
       return jsonForbidden("Hesabiniz askiya alinmistir.", "BANNED");
     }
 
+    const normalizedUser = normalizeTwoFactorState(user);
+
     const [paymentAggregate, refundRequestAggregate, refundRecordAggregate, securityAuditAggregate, recoveryCodeCount] =
       await Promise.all([
         prisma.paymentRecord.aggregate({
@@ -105,15 +108,15 @@ export async function GET() {
       ]);
 
     const version = buildSyncVersion([
-      user.id,
-      user.updatedAt,
-      user.sessionNonce,
-      user.jwtValidFrom,
-      user.credits,
-      user.subscriptionTier,
-      user.twoFactorEnabled,
-      user.twoFactorEmailEnabled,
-      user.twoFactorTotpEnabled,
+      normalizedUser.id,
+      normalizedUser.updatedAt,
+      normalizedUser.sessionNonce,
+      normalizedUser.jwtValidFrom,
+      normalizedUser.credits,
+      normalizedUser.subscriptionTier,
+      normalizedUser.twoFactorEnabled,
+      normalizedUser.twoFactorEmailEnabled,
+      normalizedUser.twoFactorTotpEnabled,
       paymentAggregate._count._all,
       paymentAggregate._max.updatedAt,
       paymentAggregate._max.createdAt,

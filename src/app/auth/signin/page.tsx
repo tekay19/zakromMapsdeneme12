@@ -168,7 +168,7 @@ function SignInForm() {
       const response = await fetch("/api/auth/2fa/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code, callbackUrl }),
+        body: JSON.stringify({ email, code, callbackUrl, method: activeMethod }),
       });
       const data = await readResponseJson(response);
 

@@ -11,12 +11,14 @@ import {
   extractUserStepUpPayload,
   requireUserStepUp,
   UserStepUpFailedError,
+  UserStepUpRateLimitedError,
   UserStepUpRequiredError,
   UserStepUpUnavailableError,
   userStepUpErrorResponse,
 } from "@/lib/auth/step-up";
 import { prisma } from "@/lib/prisma";
 import { invalidateUserSessions } from "@/lib/auth/session-lifecycle";
+import { buildTwoFactorStateUpdate } from "@/lib/auth/two-factor";
 
 export async function POST(req: NextRequest) {
   const session = await auth();
@@ -50,6 +52,7 @@ export async function POST(req: NextRequest) {
     if (
       error instanceof UserStepUpRequiredError ||
       error instanceof UserStepUpFailedError ||
+      error instanceof UserStepUpRateLimitedError ||
       error instanceof UserStepUpUnavailableError
     ) {
       return userStepUpErrorResponse(error);
@@ -70,8 +73,10 @@ export async function POST(req: NextRequest) {
     where: { id: userId },
     data: {
       totpSecretEnc: null,
-      twoFactorTotpEnabled: false,
-      twoFactorEnabled: Boolean(user?.twoFactorEmailEnabled),
+      ...buildTwoFactorStateUpdate({
+        twoFactorEmailEnabled: user?.twoFactorEmailEnabled,
+        twoFactorTotpEnabled: false,
+      }),
     },
   });
   await prisma.twoFactorRecoveryCode.deleteMany({
