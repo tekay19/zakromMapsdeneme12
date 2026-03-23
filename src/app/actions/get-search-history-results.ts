@@ -3,7 +3,7 @@
 import { redis } from "@/lib/redis";
 import { auth } from "@/auth";
 import { maskEmail } from "@/lib/masking";
-import { buildGlobalSearchCacheKey, normalizeSearchInput } from "@/lib/search/cache-key";
+import { buildGlobalDeepListKeys, buildGlobalSearchCacheKey, normalizeSearchInput } from "@/lib/search/cache-key";
 import { PlaceResult } from "@/lib/types";
 import { normalizeScrapeStatus } from "@/lib/scraper/status";
 import {
@@ -46,6 +46,33 @@ function debugHistoryResultsLogsEnabled() {
 function debugHistoryResultsLog(...args: unknown[]) {
     if (!debugHistoryResultsLogsEnabled()) return;
     console.log(...args);
+}
+
+async function resolveDeepHistoryNextToken(args: {
+    normalizedCity: string;
+    normalizedKeyword: string;
+    nextStart: number;
+    cachedCount: number;
+}) {
+    const nextStart = Math.max(0, Math.floor(args.nextStart));
+    if (nextStart <= 0) return undefined;
+    if (nextStart < Math.max(0, args.cachedCount)) {
+        return `deep:${nextStart}`;
+    }
+
+    const rawState = await redis.get(
+        buildGlobalDeepListKeys({
+            normalizedCity: args.normalizedCity,
+            normalizedKeyword: args.normalizedKeyword,
+        }).deepStateKey
+    );
+
+    try {
+        const state = rawState ? (JSON.parse(rawState) as { done?: boolean }) : null;
+        return state && state.done === false ? `deep:${nextStart}` : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /**
@@ -346,7 +373,12 @@ export async function getSearchHistoryResults(historyId: string): Promise<GetSea
                 const pageSize = normalized.pageSize || Math.min(60, normalized.places.length);
                 const firstPage = normalized.places.slice(0, pageSize);
                 const hydratedPlaces = await hydratePlacesForUser(userId, firstPage);
-                const nextPageToken = normalized.places.length > pageSize ? `deep:${pageSize}` : undefined;
+                const nextPageToken = await resolveDeepHistoryNextToken({
+                    normalizedCity,
+                    normalizedKeyword,
+                    nextStart: firstPage.length,
+                    cachedCount: normalized.places.length,
+                });
                 return {
                     success: true,
                     fromCache: true,
@@ -376,7 +408,12 @@ export async function getSearchHistoryResults(historyId: string): Promise<GetSea
             const pageSize = normalized.pageSize || Math.min(60, normalized.places.length);
             const firstPage = normalized.places.slice(0, pageSize);
             const hydratedPlaces = await hydratePlacesForUser(userId, firstPage);
-            const nextPageToken = normalized.places.length > pageSize ? `deep:${pageSize}` : undefined;
+            const nextPageToken = await resolveDeepHistoryNextToken({
+                normalizedCity,
+                normalizedKeyword,
+                nextStart: firstPage.length,
+                cachedCount: normalized.places.length,
+            });
             const ttlSeconds = Math.max(1, Math.floor((deepListDbCache.expiresAt.getTime() - Date.now()) / 1000));
             await redis.set(deepListDataKey, JSON.stringify(deepListDbCache.results), "EX", ttlSeconds);
             return {
@@ -436,7 +473,12 @@ export async function getSearchHistoryResults(historyId: string): Promise<GetSea
                             isDeep: true,
                             results: {
                                 places: hydratedPlaces,
-                                nextPageToken: ids.length > pageSize ? `deep:${pageSize}` : undefined,
+                                nextPageToken: await resolveDeepHistoryNextToken({
+                                    normalizedCity,
+                                    normalizedKeyword,
+                                    nextStart: hydratedPlaces.length,
+                                    cachedCount: ids.length,
+                                }),
                             },
                             resolvedFrom: "deep_query_index" as HistoryResultsResolvedFrom,
                         };

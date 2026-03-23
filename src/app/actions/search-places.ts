@@ -202,6 +202,25 @@ function deepStateKey(normalizedCity: string, normalizedKeyword: string) {
     return buildGlobalDeepListKeys({ normalizedCity, normalizedKeyword }).deepStateKey;
 }
 
+async function resolveDeepContinuationToken(args: {
+    normalizedCity: string;
+    normalizedKeyword: string;
+    nextStart: number;
+    cachedCount: number;
+}) {
+    const nextStart = Math.max(0, Math.floor(args.nextStart));
+    if (nextStart <= 0) return undefined;
+    if (nextStart < Math.max(0, args.cachedCount)) {
+        return `deep:${nextStart}`;
+    }
+
+    const state = safeJsonParse<DeepScanStateV1>(
+        await redis.get(deepStateKey(args.normalizedCity, args.normalizedKeyword))
+    );
+
+    return state && !state.done ? `deep:${nextStart}` : undefined;
+}
+
 function deepFillLockKey(normalizedCity: string, normalizedKeyword: string) {
     return buildGlobalDeepListKeys({ normalizedCity, normalizedKeyword }).deepFillLockKey;
 }
@@ -1196,13 +1215,12 @@ export async function executeSearchCore(
         } else {
             const nextStart = finalStart + limitedPlaces.length;
             // Check if deep state is still active → always offer "load more"
-            const deepStateKeyVal = deepStateKey(normalizedCity, normalizedKeyword);
-            const currentState = safeJsonParse<DeepScanStateV1>(await redis.get(deepStateKeyVal));
-            const deepStillActive = currentState && !currentState.done;
-
-            if (nextStart < allPlaces.length || deepStillActive) {
-                nextToken = `deep:${nextStart}`;
-            }
+            nextToken = await resolveDeepContinuationToken({
+                normalizedCity,
+                normalizedKeyword,
+                nextStart,
+                cachedCount: allPlaces.length,
+            });
         }
 
         enrichedPlaces = await persistAndPublish(limitedPlaces);
@@ -1456,7 +1474,12 @@ export async function executeSearchCore(
 
             // Limit for First Page Return
             limitedPlaces = allPlaces.slice(0, DEEP_PAGE_SIZE);
-            if (allPlaces.length > DEEP_PAGE_SIZE) nextToken = `deep:${DEEP_PAGE_SIZE}`;
+            nextToken = await resolveDeepContinuationToken({
+                normalizedCity,
+                normalizedKeyword,
+                nextStart: limitedPlaces.length,
+                cachedCount: allPlaces.length,
+            });
 
             // Persist & Publish THE FIRST PAGE immediately (or all?)
             // If we persist ALL, it might be slow.
