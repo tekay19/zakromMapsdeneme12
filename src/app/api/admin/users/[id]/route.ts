@@ -2,6 +2,7 @@ import { adminErrorResponse, requireAdmin } from "@/lib/auth/admin-guard";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { isPrivilegedManagedRole } from "@/lib/admin/access";
 import { prisma } from "@/lib/prisma";
+import { deleteUserAccount } from "@/lib/account/delete-user";
 
 export async function DELETE(
   request: Request,
@@ -32,18 +33,7 @@ export async function DELETE(
       return Response.json({ error: "Super Admin hesaplari panelden silinemez." }, { status: 403 });
     }
 
-    await prisma.$transaction([
-      prisma.auditLog.updateMany({
-        where: { actorUserId: targetUserId },
-        data: { actorUserId: null },
-      }),
-      prisma.creditTransaction.deleteMany({
-        where: { userId: targetUserId },
-      }),
-      prisma.user.delete({
-        where: { id: targetUserId },
-      }),
-    ]);
+    await deleteUserAccount(targetUserId);
 
     await logAuditEvent({
       userId: admin.userId,

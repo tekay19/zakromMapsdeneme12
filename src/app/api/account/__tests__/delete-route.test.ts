@@ -48,10 +48,15 @@ jest.mock("@/lib/auth/audit", () => ({
   logAuditEvent: jest.fn(async () => undefined),
 }));
 
+jest.mock("@/lib/account/delete-user", () => ({
+  deleteUserAccount: jest.fn(async () => undefined),
+}));
+
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/auth/password";
 import { issueEmailOtp, verifyEmailOtp } from "@/lib/auth/email-otp";
+import { deleteUserAccount } from "@/lib/account/delete-user";
 import { DELETE, POST } from "../delete/route";
 
 describe("/api/account/delete", () => {
@@ -102,6 +107,7 @@ describe("/api/account/delete", () => {
     expect(json.availableMethods).toEqual(["email"]);
     expect(json.secondaryMethods).toEqual(["email"]);
     expect(issueEmailOtp).toHaveBeenCalledWith("user-1", "user@test.com", 10, "STEP_UP");
+    expect(deleteUserAccount).not.toHaveBeenCalled();
     expect(prisma.user.delete).not.toHaveBeenCalled();
   });
 
@@ -125,7 +131,9 @@ describe("/api/account/delete", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: "user-1" } });
+    // Deletion must go through the shared helper that also clears the RESTRICT-protected ledger rows.
+    expect(deleteUserAccount).toHaveBeenCalledWith("user-1");
+    expect(prisma.user.delete).not.toHaveBeenCalled();
   });
 
   it("supports DELETE alias with legacy `code` payload", async () => {
@@ -149,6 +157,6 @@ describe("/api/account/delete", () => {
 
     expect(response.status).toBe(200);
     expect(verifyEmailOtp).toHaveBeenCalledWith("user-1", "123456", "STEP_UP");
-    expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: "user-1" } });
+    expect(deleteUserAccount).toHaveBeenCalledWith("user-1");
   });
 });

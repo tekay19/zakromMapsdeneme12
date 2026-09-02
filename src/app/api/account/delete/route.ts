@@ -21,6 +21,7 @@ import {
   userStepUpErrorResponse,
 } from "@/lib/auth/step-up";
 import { prisma } from "@/lib/prisma";
+import { deleteUserAccount } from "@/lib/account/delete-user";
 
 async function handleAccountDelete(req: Request) {
   const session = await auth();
@@ -93,7 +94,7 @@ async function handleAccountDelete(req: Request) {
     userAgent,
   });
 
-  await prisma.user.delete({ where: { id: userId } });
+  await deleteUserAccount(userId);
 
   return NextResponse.json({ ok: true });
 }
