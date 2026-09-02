@@ -18,6 +18,7 @@ jest.mock("@/lib/redis", () => ({
 
 jest.mock("@/lib/queue/enrichment-progress", () => ({
     readEnrichmentProgress: jest.fn().mockResolvedValue(null),
+    claimCancelledTargetRefunds: jest.fn().mockResolvedValue([]),
 }));
 
 jest.mock("@/lib/queue/wide-search-progress", () => ({
@@ -101,34 +102,55 @@ describe("Jobs & SSE Web Routes Integration Tests", () => {
         expect(json.status).toBe("processing");
     });
 
-    it("CT-JOBS-001 Double cancel parallel no double-refund", async () => {
-        const { readEnrichmentProgress } = require("@/lib/queue/enrichment-progress");
+    it("IT-JOBS-003 Cancel refunds only the targets that were still pending, at the real unlock cost", async () => {
+        const { readEnrichmentProgress, claimCancelledTargetRefunds } = require("@/lib/queue/enrichment-progress");
+        const { getCreditCost } = require("@/lib/constants/pricing");
         const { prisma, __txMock } = require("@/lib/prisma");
 
         (auth as any).mockResolvedValue({ user: { id: "user-1" } });
-
-        // Simulating the race state: redis.set NX will allow only one to return OK
-        // But since our mock doesn't natively do NX race unless tracked, we use state tracking
-        const redisStore = new Map();
-
         (redis.get as any).mockImplementation(async (k: string) => {
             if (k.endsWith(":userId")) return "user-1";
             if (k.endsWith(":status")) return "processing";
-            return redisStore.get(k) || null;
+            return null;
         });
+        (redis.set as any).mockResolvedValue("OK");
 
-        (redis.set as any).mockImplementation(async (k: string, v: string, ...args: any[]) => {
-            const hasNx = args.includes("NX");
-            if (hasNx && redisStore.has(k)) return null;
-            redisStore.set(k, v);
-            return "OK";
+        // 10 targets: 4 done, 2 failed (already refunded one-by-one by the worker), 4 still pending.
+        readEnrichmentProgress.mockResolvedValue({ totalTargets: 10, processed: 6, completed: 4, failed: 2, skipped: 0 });
+        claimCancelledTargetRefunds.mockResolvedValueOnce(["p7", "p8", "p9", "p10"]);
+
+        const res = await cancelJobRoute(createRequest(), { params: Promise.resolve({ jobId: "job-cancel-3" }) });
+        expect(res.status).toBe(200);
+
+        const unlockCost = getCreditCost("UNLOCK_CONTACT");
+        const json = await res.json();
+        expect(json.refundedPlaces).toBe(4);
+        expect(json.refundAmount).toBe(4 * unlockCost);
+        expect(claimCancelledTargetRefunds).toHaveBeenCalledWith("job-cancel-3");
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(__txMock.user.update).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: "user-1" }, data: { credits: { increment: 4 * unlockCost } } })
+        );
+    });
+
+    it("CT-JOBS-001 Double cancel parallel no double-refund", async () => {
+        const { readEnrichmentProgress, claimCancelledTargetRefunds } = require("@/lib/queue/enrichment-progress");
+        const { prisma, __txMock } = require("@/lib/prisma");
+
+        (auth as any).mockResolvedValue({ user: { id: "user-1" } });
+        (redis.get as any).mockImplementation(async (k: string) => {
+            if (k.endsWith(":userId")) return "user-1";
+            if (k.endsWith(":status")) return "processing";
+            return null;
         });
+        (redis.set as any).mockResolvedValue("OK");
 
-        readEnrichmentProgress.mockResolvedValue({
-            totalTargets: 10, processed: 5, failed: 0, skipped: 0
-        }); // Refund = 5 * 3 = 15
+        readEnrichmentProgress.mockResolvedValue({ totalTargets: 10, processed: 5, completed: 5, failed: 0, skipped: 0 });
+        // Per-target NX claims: the first cancel wins every pending target, the second finds none.
+        claimCancelledTargetRefunds
+            .mockResolvedValueOnce(["p6", "p7", "p8", "p9", "p10"])
+            .mockResolvedValueOnce([]);
 
-        // Parallel requests exactly targeting the cancel route at identical time
         const req1 = cancelJobRoute(createRequest(), { params: Promise.resolve({ jobId: "job-cancel-1" }) });
         const req2 = cancelJobRoute(createRequest(), { params: Promise.resolve({ jobId: "job-cancel-1" }) });
 
@@ -137,50 +159,34 @@ describe("Jobs & SSE Web Routes Integration Tests", () => {
         expect(res1.status).toBe(200);
         expect(res2.status).toBe(200);
 
-        // Only ONE db refund operation should have survived the NX lock!
+        // Only ONE db refund operation should have survived the per-target claims.
         expect(prisma.$transaction).toHaveBeenCalledTimes(1);
         expect(__txMock.user.update).toHaveBeenCalledTimes(1);
     });
 
     it("CT-JOBS-002 Cancel vs worker completion race", async () => {
-        const { readEnrichmentProgress } = require("@/lib/queue/enrichment-progress");
-        const { prisma, __txMock } = require("@/lib/prisma");
+        const { readEnrichmentProgress, claimCancelledTargetRefunds } = require("@/lib/queue/enrichment-progress");
+        const { prisma } = require("@/lib/prisma");
         jest.clearAllMocks();
 
         (auth as any).mockResolvedValue({ user: { id: "user-1" } });
 
-        // Simulating the race state:
-        // 1. cancel route reads status -> "processing"
-        // 2. worker concurrently finishes and writes status -> "completed" and progress -> 10/10
-        // 3. cancel route writes status -> "cancelled"
-        // 4. cancel route reads progress -> gets 10/10
-
+        // The worker finished every target before the cancel could claim any of them.
         (redis.get as any).mockImplementation(async (k: string) => {
             if (k.endsWith(":userId")) return "user-1";
             if (k.endsWith(":status")) return "processing"; // The race gap
             return null;
         });
-
-        (redis.set as any).mockImplementation(async (k: string, v: string, ...args: any[]) => {
-            return "OK"; // Let the cancel route overwrite the status.
-        });
-
-        // The core protection mechanism: readEnrichmentProgress reads the truth from redis
-        // If the worker finished, it will report totalTargets == processed.
-        readEnrichmentProgress.mockResolvedValue({
-            totalTargets: 10, processed: 10, failed: 0, skipped: 0
-        }); // Refund should be 0 since all are processed
+        (redis.set as any).mockResolvedValue("OK");
+        readEnrichmentProgress.mockResolvedValue({ totalTargets: 10, processed: 10, completed: 10, failed: 0, skipped: 0 });
+        claimCancelledTargetRefunds.mockResolvedValueOnce([]);
 
         const res = await cancelJobRoute(createRequest(), { params: Promise.resolve({ jobId: "job-cancel-2" }) });
         expect(res.status).toBe(200);
 
         const json = await res.json();
-        // Since it's technically cancelled from the user's POV but worker finished,
-        // the server must yield refundAmount = 0.
         expect(json.refundAmount).toBe(0);
         expect(json.refundedPlaces).toBe(0);
-
-        // Ensure no transaction was executed because refundAmount = 0
         expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 

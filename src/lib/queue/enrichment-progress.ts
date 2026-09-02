@@ -15,14 +15,27 @@ export interface EnrichmentProgress {
   updatedAtMs?: number;
 }
 
+type InitEnrichmentProgressOptions = {
+  expirySeconds?: number;
+  /** Place ids queued for enrichment; tracked so a cancel can refund exactly the unprocessed ones. */
+  targetPlaceIds?: string[];
+};
+
+function targetsKey(jobId: string) {
+  return `enrichment_targets:${jobId}`;
+}
+
 export async function initEnrichmentProgress(
   jobId: string,
   userId: string,
   totalTargets: number,
   unlocked: number,
   cost: number,
-  expirySeconds: number = 3600
+  options: number | InitEnrichmentProgressOptions = {}
 ) {
+  const { expirySeconds = 3600, targetPlaceIds = [] } =
+    typeof options === "number" ? { expirySeconds: options } : options;
+
   const multi = redis.multi();
   const now = Date.now();
   multi.set(`job:${jobId}:userId`, userId);
@@ -30,6 +43,11 @@ export async function initEnrichmentProgress(
 
   multi.set(`job:${jobId}:status`, "processing");
   multi.expire(`job:${jobId}:status`, expirySeconds);
+
+  if (targetPlaceIds.length > 0) {
+    multi.sadd(targetsKey(jobId), ...targetPlaceIds);
+    multi.expire(targetsKey(jobId), expirySeconds);
+  }
 
   multi.hset(
     `enrichment_progress:${jobId}`,
@@ -147,4 +165,37 @@ export async function issueTargetRefund(jobId: string, placeId: string): Promise
 
 export async function issueEnrichmentRefund(userId: string, cost: number, jobId: string) {
   // Unused but kept for API route import compatibility
+}
+
+/** Place ids of this job that no worker has finalized yet. */
+export async function readPendingEnrichmentTargets(jobId: string): Promise<string[]> {
+  return redis.smembers(targetsKey(jobId));
+}
+
+/** Called by the worker once a target reached a terminal state (completed, failed or skipped). */
+export async function settleEnrichmentTarget(jobId: string, placeId: string): Promise<void> {
+  await redis.srem(targetsKey(jobId), placeId);
+}
+
+/**
+ * Claims the refund for every target still pending when the job is cancelled.
+ * Uses the same per-target NX key as the worker's failure refunds, so a target is
+ * refunded at most once no matter which side gets there first. Returns the claimed ids.
+ */
+export async function claimCancelledTargetRefunds(jobId: string): Promise<string[]> {
+  const pending = await readPendingEnrichmentTargets(jobId);
+  const claimed: string[] = [];
+
+  for (const placeId of pending) {
+    if (await issueTargetRefund(jobId, placeId)) {
+      claimed.push(placeId);
+    }
+    await redis.srem(targetsKey(jobId), placeId);
+  }
+
+  return claimed;
+}
+
+export async function isEnrichmentJobCancelled(jobId: string): Promise<boolean> {
+  return (await redis.get(`job:${jobId}:status`)) === "cancelled";
 }

@@ -99,7 +99,8 @@ describe("unlockEmails progress integration", () => {
       "user-1",
       0,
       1,
-      0
+      0,
+      { targetPlaceIds: [] }
     );
     expect(assertWorkerOnline).toHaveBeenCalled();
     expect(redis.set).toHaveBeenCalledWith(`job:${res.jobId}:status`, "completed", "EX", 3600);

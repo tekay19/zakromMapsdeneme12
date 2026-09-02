@@ -235,7 +235,9 @@ export async function unlockEmails(placeIds: string[]): Promise<UnlockEmailsResp
       return { ok: false, unlocked: 0, cost: 0, jobId: null, enqueued: 0, skippedFree: 0, error: txError?.message || "İşlem sırasında bir hata oluştu." };
     }
 
-    await initEnrichmentProgress(jobId, userId, enrichmentTargets.length, toUnlock.length, cost);
+    await initEnrichmentProgress(jobId, userId, enrichmentTargets.length, toUnlock.length, cost, {
+      targetPlaceIds: enrichmentTargets.map((p) => p.id),
+    });
 
     if (enrichmentTargets.length > 0) {
       await withTenantTransaction(userId, async (tx) =>

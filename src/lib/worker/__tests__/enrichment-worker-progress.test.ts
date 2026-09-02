@@ -85,6 +85,7 @@ jest.mock("@/lib/redis", () => ({
 }));
 
 import { redis } from "@/lib/redis";
+import { getCreditCost } from "@/lib/constants/pricing";
 import {
   initEnrichmentProgress,
   markEnrichmentProgress,
@@ -156,13 +157,13 @@ describe("enrichment progress accounting", () => {
     );
   });
 
-  it("issueTargetRefund refunds 5 credits for a specific place", async () => {
+  it("issueTargetRefund records the unlock cost for a specific place", async () => {
     await initEnrichmentProgress("job-5", "user-1", 1, 1, 5, 3600);
 
     const refund = await issueTargetRefund("job-5", "place-1");
 
     expect(refund).toBe(true);
-    expect(kv.get("job:job-5:refunded:place-1")).toBe("5");
+    expect(kv.get("job:job-5:refunded:place-1")).toBe(String(getCreditCost("UNLOCK_CONTACT")));
   });
 
   it("issueTargetRefund prevents double refund", async () => {

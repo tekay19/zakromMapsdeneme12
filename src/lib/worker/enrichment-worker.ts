@@ -5,7 +5,13 @@ import { redis } from "@/lib/redis";
 import { Scraper } from "@/lib/scraper";
 import { getScrapeProvider } from "@/lib/scraper/provider-factory";
 import { scrapeAndPersistPlace } from "@/lib/worker/scrape-place";
-import { markEnrichmentProgress, readEnrichmentProgress, issueTargetRefund, readEnrichmentOwner } from "@/lib/queue/enrichment-progress";
+import {
+    markEnrichmentProgress,
+    issueTargetRefund,
+    readEnrichmentOwner,
+    isEnrichmentJobCancelled,
+    settleEnrichmentTarget,
+} from "@/lib/queue/enrichment-progress";
 import { recordScraperRetryEvent } from "@/lib/scraper/metrics";
 import type { ScrapeStatus } from "@/lib/scraper/status";
 
@@ -66,6 +72,17 @@ async function publishPlaceUpdate(
 
 const worker = new Worker("enrichment-jobs", async (job: Job) => {
     const { placeId, jobId } = job.data as { placeId: string; jobId?: string };
+
+    // A cancelled job already refunded its pending targets; do not deliver (or bill) the work.
+    if (jobId && (await isEnrichmentJobCancelled(jobId).catch(() => false))) {
+        console.log(`[Enrichment Worker] Job ${jobId} cancelled, skipping place ${placeId}`);
+        await prisma.place.updateMany({
+            where: { id: placeId, scrapeStatus: "QUEUED" },
+            data: { scrapeStatus: "PENDING" },
+        }).catch(() => { });
+        return { ok: false, status: "CANCELLED", cancelled: true };
+    }
+
     console.log(`[Enrichment Worker] Processing job ${job.id} for place ${placeId}`);
 
     try {
@@ -201,7 +218,8 @@ const worker = new Worker("enrichment-jobs", async (job: Job) => {
             }
             const finalStatus = (updatedPlace?.scrapeStatus || scraped.outcome.status || "FAILED") as ScrapeStatus;
             const withEmail = Boolean(updatedPlace?.emails && updatedPlace.emails.length > 0);
-            const progress = await markEnrichmentProgress(jobId, finalStatus, withEmail).catch(() => null);
+            await settleEnrichmentTarget(jobId, placeId).catch(() => { });
+            await markEnrichmentProgress(jobId, finalStatus, withEmail).catch(() => null);
 
             // When target failed/skipped and no retries left, issue individual refund
             if ((finalStatus === "FAILED" || finalStatus === "SKIPPED") && attemptsRemaining === 0) {
@@ -235,14 +253,13 @@ const worker = new Worker("enrichment-jobs", async (job: Job) => {
         }).catch(() => { });
 
         if (jobId && attemptsRemaining === 0) {
-            const progress = await markEnrichmentProgress(jobId, "FAILED", false).catch(() => null);
+            await settleEnrichmentTarget(jobId, placeId).catch(() => { });
+            await markEnrichmentProgress(jobId, "FAILED", false).catch(() => null);
 
             // When target failed and no retries left, issue individual refund
-            if (attemptsRemaining === 0) {
-                await processSingleRefund(jobId, placeId).catch((err) => {
-                    console.error(`[Enrichment Worker] Single refund failed for job ${jobId}, place ${placeId}:`, err);
-                });
-            }
+            await processSingleRefund(jobId, placeId).catch((err) => {
+                console.error(`[Enrichment Worker] Single refund failed for job ${jobId}, place ${placeId}:`, err);
+            });
         }
 
         throw error;
