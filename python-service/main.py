@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import json
 import math
 import os
@@ -650,6 +651,120 @@ def is_valid_http_url(url: str) -> bool:
         return False
 
 
+# ─────────────────────────────────────────────────
+#   Outbound request guard (SSRF)
+#
+#   Every URL this service fetches ultimately comes from data an attacker can
+#   influence (a business website found on Google Maps). The Node bridge does a
+#   pre-check, but it resolves DNS in another process at another time, so the
+#   service must protect itself: validate the *resolved* addresses right before
+#   each request and again on every redirect hop.
+# ─────────────────────────────────────────────────
+
+OUTBOUND_MAX_REDIRECTS = parse_int_env("EXTRACT_MAX_REDIRECTS", 5)
+OUTBOUND_RESOLUTION_CACHE_TTL_SEC = 60
+_BLOCKED_HOSTNAMES = {"localhost", "metadata", "metadata.google.internal", "instance-data", "ip6-localhost"}
+_BLOCKED_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa", ".lan")
+_outbound_resolution_cache: Dict[str, Tuple[float, Optional[str]]] = {}
+
+
+def clear_outbound_resolution_cache() -> None:
+    _outbound_resolution_cache.clear()
+
+
+def allow_private_outbound_targets() -> bool:
+    return parse_bool_env("SCRAPER_ALLOW_PRIVATE_TARGETS", False)
+
+
+def _is_public_ip(value: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(str(value).strip().strip("[]").split("%")[0])
+    except ValueError:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped is not None:
+        return _is_public_ip(str(addr.ipv4_mapped))
+    return bool(addr.is_global) and not addr.is_multicast
+
+
+def _is_blocked_hostname(host: str) -> bool:
+    lowered = host.lower().rstrip(".")
+    if not lowered or lowered in _BLOCKED_HOSTNAMES:
+        return True
+    return lowered.endswith(_BLOCKED_HOST_SUFFIXES)
+
+
+async def resolve_host_addresses(host: str) -> List[str]:
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    return sorted({str(info[4][0]) for info in infos})
+
+
+async def assert_outbound_url_allowed(url: str) -> Optional[str]:
+    """Return an error code when the URL must not be fetched, None when it is safe."""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return "INVALID_URL"
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return "INVALID_URL"
+    if parsed.username or parsed.password:
+        return "SSRF_BLOCKED_CREDENTIALS"
+
+    host = (parsed.hostname or "").strip()
+    if allow_private_outbound_targets():
+        return None
+    if _is_blocked_hostname(host):
+        return "SSRF_BLOCKED_HOST"
+
+    literal_host = host.strip("[]")
+    try:
+        ipaddress.ip_address(literal_host.split("%")[0])
+        return None if _is_public_ip(literal_host) else "SSRF_BLOCKED_HOST"
+    except ValueError:
+        pass
+
+    now = time.time()
+    cached = _outbound_resolution_cache.get(host.lower())
+    if cached and cached[0] > now:
+        return cached[1]
+
+    try:
+        addresses = await resolve_host_addresses(host)
+    except Exception:
+        # Fail closed: an unresolvable host is not worth a blind connection attempt.
+        return "DNS_RESOLVE_FAILED"
+
+    verdict: Optional[str] = None
+    if not addresses or any(not _is_public_ip(address) for address in addresses):
+        verdict = "SSRF_BLOCKED_HOST"
+    _outbound_resolution_cache[host.lower()] = (now + OUTBOUND_RESOLUTION_CACHE_TTL_SEC, verdict)
+    return verdict
+
+
+def next_redirect_url(status: int, location: Optional[str], base_url: str) -> Optional[str]:
+    """Absolute redirect target for a 3xx response, or None when there is nothing to follow."""
+    if status not in (301, 302, 303, 307, 308) or not location:
+        return None
+    return urljoin(base_url, str(location).strip())
+
+
+async def _ssrf_route_guard(route) -> None:
+    """Playwright request interceptor: drop any navigation/subresource to a non-public host."""
+    try:
+        blocked = await assert_outbound_url_allowed(route.request.url)
+    except Exception:
+        blocked = "SSRF_GUARD_ERROR"
+    if blocked:
+        await route.abort("blockedbyclient")
+    else:
+        await route.continue_()
+
+
+def resolve_bind_host() -> str:
+    """The service is unauthenticated; only the local Node worker should reach it."""
+    return (os.environ.get("PYTHON_BIND_HOST") or "127.0.0.1").strip() or "127.0.0.1"
+
+
 def build_request_headers(*, accept: str = "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8") -> Dict[str, str]:
     return {
         "User-Agent": _random_ua(),
@@ -718,33 +833,59 @@ async def fetch_html(
 
         try:
             request_timeout = ClientTimeout(total=max(3, timeout_sec))
-            async with session.request(
-                method,
-                url,
-                data=data,
-                headers=headers,
-                proxy=proxy,
-                allow_redirects=True,
-                timeout=request_timeout,
-            ) as response:
-                content_type = str(response.headers.get("Content-Type", "")).lower()
-                status = int(response.status)
-                if status >= 400 and status < 500:
-                    return None, f"HTTP {status}", status
-                if status >= 500:
-                    if attempt >= max_retries:
+            current_url = url
+            current_method = method
+            current_data = data
+            retry_server_error = False
+
+            # Redirects are followed by hand so every hop goes through the SSRF guard.
+            for hop in range(OUTBOUND_MAX_REDIRECTS + 1):
+                blocked = await assert_outbound_url_allowed(current_url)
+                if blocked:
+                    return None, blocked, None
+
+                async with session.request(
+                    current_method,
+                    current_url,
+                    data=current_data,
+                    headers=headers,
+                    proxy=proxy,
+                    allow_redirects=False,
+                    timeout=request_timeout,
+                ) as response:
+                    status = int(response.status)
+                    redirect_target = next_redirect_url(status, response.headers.get("Location"), current_url)
+                    if redirect_target:
+                        if hop >= OUTBOUND_MAX_REDIRECTS:
+                            return None, "TOO_MANY_REDIRECTS", status
+                        current_url = redirect_target
+                        if status in (301, 302, 303) and current_method.upper() not in ("GET", "HEAD"):
+                            current_method = "GET"
+                            current_data = None
+                        continue
+
+                    content_type = str(response.headers.get("Content-Type", "")).lower()
+                    if status >= 400 and status < 500:
                         return None, f"HTTP {status}", status
-                    continue
-                if content_type and "text/html" not in content_type and "application/xhtml+xml" not in content_type:
-                    return None, "UNSUPPORTED_CONTENT_TYPE", status
-                raw = await response.read()
-                if len(raw) > HTML_MAX_BYTES:
-                    raw = raw[:HTML_MAX_BYTES]
-                charset = response.charset or "utf-8"
-                try:
-                    return raw.decode(charset, errors="ignore"), None, status
-                except Exception:
-                    return raw.decode("utf-8", errors="ignore"), None, status
+                    if status >= 500:
+                        if attempt >= max_retries:
+                            return None, f"HTTP {status}", status
+                        retry_server_error = True
+                        break
+                    if content_type and "text/html" not in content_type and "application/xhtml+xml" not in content_type:
+                        return None, "UNSUPPORTED_CONTENT_TYPE", status
+                    raw = await response.read()
+                    if len(raw) > HTML_MAX_BYTES:
+                        raw = raw[:HTML_MAX_BYTES]
+                    charset = response.charset or "utf-8"
+                    try:
+                        return raw.decode(charset, errors="ignore"), None, status
+                    except Exception:
+                        return raw.decode("utf-8", errors="ignore"), None, status
+
+            if retry_server_error:
+                continue
+            return None, "TOO_MANY_REDIRECTS", None
         except asyncio.TimeoutError:
             if attempt >= max_retries:
                 return None, "NETWORK_TIMEOUT", None
@@ -1487,6 +1628,9 @@ async def fetch_rendered_screenshot(url: str, timeout_sec: int) -> Tuple[Optiona
     page = None
     context = None
     final_url = url
+    blocked = await assert_outbound_url_allowed(url)
+    if blocked:
+        return None, blocked, url
     try:
         page, context = await _browser_pool.get_page()
         await page.goto(url, wait_until="domcontentloaded", timeout=max(5000, timeout_sec * 1000))
@@ -1697,6 +1841,9 @@ async def fetch_rendered_html(url: str, timeout_sec: int) -> Tuple[Optional[str]
     page = None
     context = None
     final_url = url
+    blocked = await assert_outbound_url_allowed(url)
+    if blocked:
+        return None, blocked, url
     try:
         page, context = await _browser_pool.get_page()
         await page.goto(url, wait_until="domcontentloaded", timeout=max(5000, timeout_sec * 1000))
@@ -2227,6 +2374,8 @@ class BrowserPool:
             user_agent=_random_ua(),
         )
         try:
+            # Browser-side redirects and subresources must respect the same SSRF rules as aiohttp.
+            await context.route("**/*", _ssrf_route_guard)
             page = await context.new_page()
             return page, context
         except Exception:
@@ -2576,14 +2725,28 @@ async def browser_smoke(req: BrowserSmokeRequest):
     target_url = normalize_url(req.url)
     proxy_info = _browser_pool.current_proxy_info()
 
-    if not target_url or not is_valid_http_url(target_url):
+    # Operational diagnostics only; disabled unless explicitly enabled so it cannot be
+    # turned into an internal-network prober.
+    if not parse_bool_env("SCRAPER_ENABLE_BROWSER_SMOKE", False):
         return {
             "ok": False,
             "title": None,
             "finalUrl": None,
             "proxyMode": proxy_info.get("mode"),
             "proxy": proxy_info.get("proxy"),
-            "error": "Invalid URL",
+            "error": "BROWSER_SMOKE_DISABLED",
+            "durationMs": int((time.time() - start) * 1000),
+        }
+
+    blocked = None if not target_url or not is_valid_http_url(target_url) else await assert_outbound_url_allowed(target_url)
+    if not target_url or not is_valid_http_url(target_url) or blocked:
+        return {
+            "ok": False,
+            "title": None,
+            "finalUrl": None,
+            "proxyMode": proxy_info.get("mode"),
+            "proxy": proxy_info.get("proxy"),
+            "error": blocked or "Invalid URL",
             "durationMs": int((time.time() - start) * 1000),
         }
 
@@ -3112,5 +3275,5 @@ async def fallback_search(req: SearchFallbackRequest):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host=resolve_bind_host(), port=parse_int_env("PYTHON_PORT", 8000))
 
