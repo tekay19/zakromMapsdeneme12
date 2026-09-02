@@ -188,6 +188,49 @@ describe("searchPlaces wrapper behavior", () => {
     expect(addSearchJob).not.toHaveBeenCalled();
   });
 
+  it("should charge the cache-hit fee on an inline (non-worker) cache hit", async () => {
+    delete (process.env as any).BACKGROUND_WORKER_ENABLED;
+    (redis.get as any).mockResolvedValue(
+      JSON.stringify({ places: [{ place_id: "place-1", name: "Place 1" }], nextPageToken: null, chargedCredits: 50 })
+    );
+    // First hit inside the metering grace window -> charge.
+    (redis.set as any).mockResolvedValue("OK");
+
+    const res = await searchPlaces("Istanbul", "Kebab", undefined, false);
+
+    expect(res.success).toBe(true);
+    expect(res.data).toHaveLength(1);
+    expect(googlePlacesGateway.searchText).not.toHaveBeenCalled();
+    expect(prisma.user.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "test-user-id", credits: expect.objectContaining({ gte: expect.any(Number) }) }),
+        data: { credits: { decrement: expect.any(Number) } },
+      })
+    );
+    expect(prisma.creditTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ userId: "test-user-id", type: "CACHE_HIT" }) })
+    );
+    const decrement = (prisma.user.updateMany as any).mock.calls[0][0].data.credits.decrement;
+    expect(decrement).toBeGreaterThan(0);
+    expect(res.chargedCredits).toBe(decrement);
+  });
+
+  it("should not charge a repeated cache hit inside the metering grace window", async () => {
+    delete (process.env as any).BACKGROUND_WORKER_ENABLED;
+    (redis.get as any).mockResolvedValue(
+      JSON.stringify({ places: [{ place_id: "place-1", name: "Place 1" }], nextPageToken: null, chargedCredits: 50 })
+    );
+    // NX set fails -> already charged moments ago.
+    (redis.set as any).mockResolvedValue(null);
+
+    const res = await searchPlaces("Istanbul", "Kebab", undefined, false);
+
+    expect(res.success).toBe(true);
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    expect(prisma.creditTransaction.create).not.toHaveBeenCalled();
+    expect(res.chargedCredits).toBe(0);
+  });
+
   it("should not create history/report on pagination requests", async () => {
     delete (process.env as any).BACKGROUND_WORKER_ENABLED;
 

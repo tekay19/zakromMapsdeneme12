@@ -355,7 +355,12 @@ export async function POST(req: NextRequest) {
       { idempotencyKeyHash: hashToken(idempotencyKey) }
     );
 
-    const successPayload = { ok: true, ...res };
+    const successPayload = {
+      ok: true,
+      ...res,
+      // The cache-hit fee for API calls is settled above, not inside searchPlacesInternal.
+      ...(shouldCharge ? { chargedCredits: METERING_CONFIG.CACHE_HIT_COST } : {}),
+    };
     await redis.set(
       idempotencyRedisKey,
       JSON.stringify({

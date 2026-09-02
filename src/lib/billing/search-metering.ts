@@ -38,6 +38,19 @@ export async function shouldChargeCacheHit(userId: string, cacheKey: string): Pr
 }
 
 /**
+ * Reopens the grace window after a charge attempt that did not go through
+ * (e.g. insufficient balance), so the next hit is billed instead of riding free.
+ */
+export async function clearCacheHitCharge(userId: string, cacheKey: string): Promise<void> {
+    const graceKey = `metering:charged:${userId}:${hashToken(cacheKey)}`;
+    try {
+        await redis.del(graceKey);
+    } catch {
+        // Best effort; the key expires on its own after GRACE_SECONDS.
+    }
+}
+
+/**
  * Standardized metadata for credit transactions to ensure visibility
  */
 export function buildCreditMetadata(args: {

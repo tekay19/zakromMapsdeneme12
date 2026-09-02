@@ -15,7 +15,7 @@ import { maskEmail } from "@/lib/masking";
 import { getSearchCreditCost, getSearchPageCreditCost } from "@/lib/constants/pricing";
 
 import { ECONOMICS, getGuardrailState, calculatePlanSpendCeiling } from "@/lib/billing/economics";
-import { shouldChargeCacheHit, buildCreditMetadata, METERING_CONFIG } from "@/lib/billing/search-metering";
+import { shouldChargeCacheHit, clearCacheHitCharge, buildCreditMetadata, METERING_CONFIG } from "@/lib/billing/search-metering";
 import { logAuditEvent } from "@/lib/auth/audit";
 import { getRequestMeta } from "@/lib/auth/request-meta";
 import { rateLimit } from "@/lib/auth/rate-limit";
@@ -79,6 +79,80 @@ function createInsufficientCreditsError(requiredCredits: number) {
 }
 
 type SearchSource = "default" | "explore";
+
+/** Tags a cached payload so callers can tell a cache hit from fresh (already billed) work. */
+type CacheHitTag = { cacheHit: true; chargedCredits: number };
+
+function markCacheHit<T extends object>(parsed: T): T & CacheHitTag {
+    const tagged = parsed as T & CacheHitTag;
+    tagged.cacheHit = true;
+    tagged.chargedCredits = 0;
+    return tagged;
+}
+
+/**
+ * Cache hits are billing-neutral inside searchPlacesInternal; the entry points that own the
+ * user context settle the cache-hit fee here so dashboard, background-worker and API paths
+ * meter the same way. The metering grace window keeps double clicks, refreshes and immediate
+ * pagination free. Returns the credits charged (0 inside the grace window).
+ */
+async function settleCacheHitCharge(args: {
+    userId: string;
+    city: string;
+    keyword: string;
+    deepSearch: boolean;
+    initialPageToken?: string;
+    source: SearchSource;
+    meteringChannel: string;
+}): Promise<number> {
+    const normalizedCity = normalizeSearchInput(args.city);
+    const normalizedKeyword = normalizeSearchInput(args.keyword);
+    const cacheKey = buildSearchCacheKey({
+        userId: args.userId,
+        normalizedCity,
+        normalizedKeyword,
+        deepSearch: args.deepSearch,
+        initialPageToken: args.initialPageToken,
+    });
+
+    if (!(await shouldChargeCacheHit(args.userId, cacheKey))) return 0;
+
+    const cost = METERING_CONFIG.CACHE_HIT_COST;
+    try {
+        await withTenantTransaction(args.userId, async (tx: any) => {
+            const updated = await tx.user.updateMany({
+                where: { id: args.userId, credits: { gte: cost } },
+                data: { credits: { decrement: cost } },
+            });
+            if (updated.count === 0) throw createInsufficientCreditsError(cost);
+
+            await tx.creditTransaction.create({
+                data: {
+                    userId: args.userId,
+                    amount: -cost,
+                    type: "CACHE_HIT",
+                    description: `"${args.keyword}" için ${args.city} bölgesinde arama (önbellek)`,
+                    metadata: buildCreditMetadata({
+                        action: "CACHE_HIT",
+                        cacheKey,
+                        googleApiCalls: 0,
+                        estimatedGoogleSpend: 0,
+                        chargedCredits: cost,
+                        city: normalizedCity,
+                        keyword: normalizedKeyword,
+                        source: args.source,
+                        meteringChannel: args.meteringChannel,
+                    }),
+                },
+            });
+        });
+    } catch (error) {
+        // The charge did not land; do not let the grace window turn the next attempt into a free hit.
+        await clearCacheHitCharge(args.userId, cacheKey);
+        throw error;
+    }
+    return cost;
+}
 type SearchGeoContext = {
     countryCode: string;
     stateCode?: string;
@@ -1842,7 +1916,7 @@ export async function searchPlacesInternal(
             debugSearchLog(`[Search] Global Redis Cache Hit: ${cacheKey}`);
             await recordSearchCacheHitMetric("redis").catch(() => { });
             await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
-            return parsed;
+            return markCacheHit(parsed);
         }
     }
 
@@ -1859,7 +1933,7 @@ export async function searchPlacesInternal(
             debugSearchLog(`[Search] Legacy Redis Cache Hit: ${legacyKey}`);
             await recordSearchCacheHitMetric("legacy").catch(() => { });
             await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
-            return parsed;
+            return markCacheHit(parsed);
         }
     }
 
@@ -1878,7 +1952,7 @@ export async function searchPlacesInternal(
             debugSearchLog(`[Search] Global DB Cache Hit: ${cacheKey}`);
             await recordSearchCacheHitMetric("db").catch(() => { });
             await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
-            return parsed;
+            return markCacheHit(parsed);
         }
     }
 
@@ -1894,7 +1968,7 @@ export async function searchPlacesInternal(
             debugSearchLog(`[Search] Legacy DB Cache Hit: ${legacyKey}`);
             await recordSearchCacheHitMetric("legacy").catch(() => { });
             await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
-            return parsed;
+            return markCacheHit(parsed);
         }
     }
 
@@ -1931,7 +2005,7 @@ export async function searchPlacesInternal(
                     parsed.places = await hydratePlacesForUser(effectiveUserId, parsed.places || []);
                     await recordSearchCacheHitMetric("redis").catch(() => { });
                     await recordSearchApiCallsForRequest({ apiCalls: 0, fieldProfile: requestFieldProfile }).catch(() => { });
-                    return parsed;
+                    return markCacheHit(parsed);
                 }
             }
             lockToken = await acquireLock(lockKey, LOCK_TTL_MS);
@@ -2022,58 +2096,15 @@ export async function searchPlaces(
             const asyncRes = await searchPlacesAsyncInternal(city, keyword, userId, initialPageToken, deepSearch, source, flags);
 
             if (asyncRes.type === "CACHED") {
-                let finalCharged = asyncRes.results?.chargedCredits || 0;
-
-                // Metering logic for async cache hits (similar to API/Search routes)
-                if (finalCharged === 0) {
-                    const cacheKey = buildSearchCacheKey({
-                        userId,
-                        normalizedCity: normalizeSearchInput(city),
-                        normalizedKeyword: normalizeSearchInput(keyword),
-                        deepSearch,
-                        initialPageToken,
-                    });
-
-                    const shouldCharge = await shouldChargeCacheHit(userId, cacheKey);
-                    if (shouldCharge) {
-                        const cost = METERING_CONFIG.CACHE_HIT_COST;
-
-                        if ((user.credits ?? 0) < cost) {
-                            // Fail gracefully for cache access if no credits, or throw? 
-                            // Throwing stops the user from seeing data they technically "have" in cache but can't pay for access.
-                            throw createInsufficientCreditsError(cost);
-                        }
-
-                        await withTenantTransaction(userId, async (tx: any) => {
-                            const updated = await tx.user.updateMany({
-                                where: { id: userId, credits: { gte: cost } },
-                                data: { credits: { decrement: cost } },
-                            });
-                            if (updated.count === 0) throw createInsufficientCreditsError(cost);
-
-                            await tx.creditTransaction.create({
-                                data: {
-                                    userId,
-                                    amount: -cost,
-                                    type: "CACHE_HIT",
-                                    description: `"${keyword}" için ${city} bölgesinde arama (önbellek)`,
-                                    metadata: buildCreditMetadata({
-                                        action: "CACHE_HIT",
-                                        cacheKey,
-                                        googleApiCalls: 0,
-                                        estimatedGoogleSpend: 0,
-                                        chargedCredits: cost,
-                                        city: normalizeSearchInput(city),
-                                        keyword: normalizeSearchInput(keyword),
-                                        source: source,
-                                        meteringChannel: "background_worker_cache"
-                                    })
-                                }
-                            });
-                        });
-                        finalCharged = cost;
-                    }
-                }
+                const finalCharged = await settleCacheHitCharge({
+                    userId,
+                    city,
+                    keyword,
+                    deepSearch,
+                    initialPageToken,
+                    source,
+                    meteringChannel: "background_worker_cache",
+                });
 
                 return {
                     success: true,
@@ -2131,6 +2162,19 @@ export async function searchPlaces(
 
     const res = await searchPlacesInternal(city, keyword, undefined, initialPageToken, userId, deepSearch, undefined, source, flags);
 
+    // searchPlacesInternal bills fresh Google work itself; cache hits are settled here.
+    const chargedCredits: number = res?.cacheHit
+        ? await settleCacheHitCharge({
+            userId,
+            city,
+            keyword,
+            deepSearch,
+            initialPageToken,
+            source,
+            meteringChannel: "dashboard_inline_cache",
+        })
+        : (res?.chargedCredits ?? 0);
+
     {
         const { ip, userAgent } = await getRequestMeta();
         await logAuditEvent({
@@ -2144,7 +2188,8 @@ export async function searchPlaces(
                 deepSearch,
                 source,
                 effectiveSource: res?.effectiveSource || source,
-                chargedCredits: res?.chargedCredits ?? null,
+                chargedCredits,
+                cacheHit: Boolean(res?.cacheHit),
                 hasPageToken: Boolean(initialPageToken),
                 useMapScraper: Boolean(flags.useMapScraper),
                 resultCount: (res?.places || []).length,
@@ -2158,10 +2203,10 @@ export async function searchPlaces(
         data: res.places || [],
         nextPageToken: res.nextPageToken,
         effectiveSource: res.effectiveSource,
-        chargedCredits: res.chargedCredits,
+        chargedCredits,
         historyId: res.historyId,
         reportId: res.reportId,
-        credits: user?.credits || 0 // approximate, actual credits deducted in internal
+        credits: Math.max(0, (user?.credits || 0) - chargedCredits) // approximate, actual balance lives in the DB
     };
 }
 
@@ -2202,7 +2247,7 @@ export async function searchPlacesAsyncInternal(
         } else {
             parsed.places = await hydratePlacesForUser(userId, parsed.places || []);
             await recordSearchCacheHitMetric("redis").catch(() => { });
-            return { type: "CACHED", results: parsed };
+            return { type: "CACHED", results: markCacheHit(parsed) };
         }
     }
 
@@ -2236,7 +2281,7 @@ export async function searchPlacesAsyncInternal(
             } else {
                 parsed.places = await hydratePlacesForUser(userId, parsed.places || []);
                 await recordSearchCacheHitMetric("redis").catch(() => { });
-                return { type: "CACHED", results: parsed };
+                return { type: "CACHED", results: markCacheHit(parsed) };
             }
         }
 
