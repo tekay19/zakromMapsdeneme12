@@ -22,11 +22,12 @@ const readOptionalAdminJsonBodyMock = jest.fn(async (request: Request) => {
 });
 const requireAdminStepUpMock = jest.fn(async () => undefined);
 
-const prismaMock = {
+const prismaMock: any = {
   user: {
     findUnique: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   },
   auditLog: {
     create: jest.fn(),
@@ -37,7 +38,9 @@ const prismaMock = {
   creditTransaction: {
     create: jest.fn(),
   },
-  $transaction: jest.fn(async (operations: Array<Promise<unknown>>) => Promise.all(operations)),
+  $transaction: jest.fn(async (operations: any) =>
+    typeof operations === "function" ? operations(prismaMock) : Promise.all(operations)
+  ),
 };
 
 const logAuditEventMock = jest.fn(async () => undefined);
@@ -93,7 +96,9 @@ describe("admin user mutation routes", () => {
     });
     getSuperAdminEmailsMock.mockReturnValue(["ops@example.com"]);
     canBecomeSuperAdminMock.mockReturnValue(true);
-    prismaMock.$transaction.mockImplementation(async (operations: Array<Promise<unknown>>) => Promise.all(operations));
+    prismaMock.$transaction.mockImplementation(async (operations: any) =>
+      typeof operations === "function" ? operations(prismaMock) : Promise.all(operations)
+    );
     prismaMock.auditLog.create.mockResolvedValue({ id: "audit-1" });
   });
 
@@ -184,13 +189,43 @@ describe("admin user mutation routes", () => {
     );
   });
 
-  it("records credit adjustments through the secured mutation flow", async () => {
+  it("rejects a deduction that would overdraw the balance changed by a concurrent spend", async () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: "user-2",
       email: "user2@example.com",
-      credits: 100,
+      credits: 100, // stale: the balance dropped to 20 before the deduction ran
     });
-    prismaMock.user.update.mockResolvedValue({ credits: 150 });
+    // The guarded atomic update finds no row with credits >= 80 any more.
+    prismaMock.user.updateMany.mockResolvedValue({ count: 0 });
+
+    const response = await adjustCreditsPost(
+      new Request("http://localhost/api/admin/users/user-2/credits", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          amount: -80,
+          reason: "chargeback",
+          stepUp: { password: "CorrectHorseBatteryStaple!" },
+        }),
+      }),
+      { params: Promise.resolve({ id: "user-2" }) }
+    );
+
+    expect(response.status).toBe(400);
+    expect(prismaMock.user.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "user-2", credits: { gte: 80 } }),
+        data: { credits: { increment: -80 } },
+      })
+    );
+    expect(prismaMock.creditTransaction.create).not.toHaveBeenCalled();
+  });
+
+  it("records credit adjustments through the secured mutation flow", async () => {
+    prismaMock.user.findUnique
+      .mockResolvedValueOnce({ id: "user-2", email: "user2@example.com", credits: 100 })
+      .mockResolvedValueOnce({ credits: 150 });
+    prismaMock.user.updateMany.mockResolvedValue({ count: 1 });
     prismaMock.creditTransaction.create.mockResolvedValue({ id: "txn-1" });
 
     const response = await adjustCreditsPost(

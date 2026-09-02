@@ -48,14 +48,25 @@ export async function POST(
             );
         }
 
-        // Atomic transaction: update credits + create transaction log
-        const [updatedUser] = await prisma.$transaction([
-            prisma.user.update({
-                where: { id: targetUserId },
+        // Atomic transaction: guarded update (no overdraw under concurrency) + transaction log
+        const updatedUser = await prisma.$transaction(async (tx: any) => {
+            const updated = await tx.user.updateMany({
+                where: {
+                    id: targetUserId,
+                    ...(amount < 0 ? { credits: { gte: -amount } } : {}),
+                },
                 data: { credits: { increment: amount } },
+            });
+            if (updated.count === 0) {
+                return null;
+            }
+
+            const fresh = await tx.user.findUnique({
+                where: { id: targetUserId },
                 select: { credits: true },
-            }),
-            prisma.creditTransaction.create({
+            });
+
+            await tx.creditTransaction.create({
                 data: {
                     userId: targetUserId,
                     amount,
@@ -68,8 +79,17 @@ export async function POST(
                         previousCredits: targetUser.credits,
                     },
                 },
-            }),
-        ]);
+            });
+
+            return { credits: Number(fresh?.credits ?? targetUser.credits + amount) };
+        });
+
+        if (!updatedUser) {
+            return Response.json(
+                { error: "Yetersiz bakiye: bakiye bu islem sirasinda degisti. Lutfen tekrar deneyin." },
+                { status: 400 }
+            );
+        }
 
         // Audit log (non-blocking)
         void logAuditEvent({

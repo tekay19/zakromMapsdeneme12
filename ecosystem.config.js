@@ -4,7 +4,9 @@ const path = require("path");
 const APP_DIR = process.env.APP_DIR || "/opt/zakrom";
 const PYTHON_VENV_DIR = process.env.PYTHON_VENV_DIR || path.join(APP_DIR, "python-service", ".venv");
 const PYTHON_BIN = process.env.PYTHON_BIN || path.join(PYTHON_VENV_DIR, "bin", "python");
-const WEB_BIND_HOST = process.env.WEB_BIND_HOST || process.env.HOSTNAME || "0.0.0.0";
+// Only nginx (127.0.0.1) should reach the app server: it is what sets the trusted
+// X-Real-IP header. Binding to all interfaces would let clients bypass it.
+const WEB_BIND_HOST = process.env.WEB_BIND_HOST || process.env.HOSTNAME || "127.0.0.1";
 const WEB_PORT = Number(process.env.PORT || 3001);
 const PUBLIC_URL = process.env.PUBLIC_URL || process.env.APP_URL || process.env.NEXTAUTH_URL || "http://89.167.7.159";
 const PYTHON_BIND_HOST = process.env.PYTHON_BIND_HOST || "127.0.0.1";

@@ -514,5 +514,10 @@ export default async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)",
+    // Admin API paths can legitimately contain dots (e.g. backup file names); they must
+    // never fall out of the IP allowlist / origin / CSRF checks because of the rule above.
+    "/api/admin/:path*",
+  ],
 };

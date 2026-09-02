@@ -28,7 +28,7 @@ const BodySchema = z.object({
   city: z.string().trim().min(2).max(100),
   keyword: z.string().trim().min(2).max(100),
   deepSearch: z.boolean().optional().default(false),
-  pageToken: z.string().trim().optional(),
+  pageToken: z.string().trim().max(512).optional(),
 });
 
 function hashToken(token: string) {
