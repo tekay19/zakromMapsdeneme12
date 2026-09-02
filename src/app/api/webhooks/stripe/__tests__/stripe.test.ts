@@ -68,6 +68,8 @@ describe("stripe webhook services", () => {
         return input({
           user: prismaMock.user,
           creditTransaction: prismaMock.creditTransaction,
+          // Credit floors are computed from the row-locked balance inside the transaction.
+          $queryRaw: jest.fn(async () => [{ credits: 0 }]),
         });
       }
       return Promise.all(input);
