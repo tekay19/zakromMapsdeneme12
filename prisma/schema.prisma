@@ -53,7 +53,7 @@ model User {
   lastLoginIp             String?
   lastLoginUserAgent      String?
   image                   String?
-  credits                 Int                      @default(20)
+  credits                 Int                      @default(50)
   subscriptionTier        String                   @default("FREE")
   stripeCustomerId        String?                  @unique
   stripeSubscriptionId    String?                  @unique
