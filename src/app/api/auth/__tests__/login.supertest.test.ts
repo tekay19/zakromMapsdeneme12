@@ -80,6 +80,12 @@ jest.mock("@/lib/auth/audit", () => ({
   logAuditEvent: (...args: any[]) => logAuditEventMock(...args),
 }));
 
+const issueLoginChallengeMock = jest.fn(async () => "challenge-token-1");
+
+jest.mock("@/lib/auth/login-challenge", () => ({
+  issueLoginChallenge: (...args: any[]) => issueLoginChallengeMock(...args),
+}));
+
 import { POST } from "../login/route";
 
 describe("Supertest integration: POST /api/auth/login", () => {
@@ -206,6 +212,38 @@ describe("Supertest integration: POST /api/auth/login", () => {
         data: expect.objectContaining({ failedLoginCount: 0, lockUntil: null }),
       })
     );
+  });
+
+  it("IT-AUTH-006D Login 2FA branch issues a login challenge bound to the user", async () => {
+    currentUser = {
+      ...currentUser,
+      twoFactorEmailEnabled: true,
+    };
+
+    const res = await request(baseUrl)
+      .post("/api/auth/login")
+      .set("content-type", "application/json")
+      .send({ email: "user@example.com", password: "Correct!123" });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, requiresTwoFactor: true, challenge: "challenge-token-1" });
+    expect(issueLoginChallengeMock).toHaveBeenCalledWith("user-1");
+  });
+
+  it("IT-AUTH-006E No login challenge is issued when the password is wrong", async () => {
+    currentUser = {
+      ...currentUser,
+      twoFactorEmailEnabled: true,
+    };
+    verifyPasswordMock.mockResolvedValueOnce(false);
+
+    const res = await request(baseUrl)
+      .post("/api/auth/login")
+      .set("content-type", "application/json")
+      .send({ email: "user@example.com", password: "Wrong!123" });
+
+    expect(res.status).toBe(401);
+    expect(issueLoginChallengeMock).not.toHaveBeenCalled();
   });
 
   it("IT-AUTH-006C Login email OTP issue rate limit returns 429 instead of 500", async () => {

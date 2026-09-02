@@ -93,6 +93,7 @@ function SignInForm() {
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [availableMethods, setAvailableMethods] = useState<TwoFactorMethod[]>([]);
   const [twoFactorMethod, setTwoFactorMethod] = useState<TwoFactorMethod>("email");
+  const [loginChallenge, setLoginChallenge] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -142,6 +143,7 @@ function SignInForm() {
         setAvailableMethods(methods);
         setTwoFactorRequired(true);
         setTwoFactorMethod(initialMethod);
+        setLoginChallenge(typeof data?.challenge === "string" ? data.challenge : null);
         setCode("");
         setInfo(initialMethod === "email" ? "E-posta adresinize guvenlik kodu gonderildi." : METHOD_COPY[initialMethod].helper);
         return;
@@ -168,7 +170,7 @@ function SignInForm() {
       const response = await fetch("/api/auth/2fa/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code, callbackUrl, method: activeMethod }),
+        body: JSON.stringify({ email, code, callbackUrl, method: activeMethod, challenge: loginChallenge }),
       });
       const data = await readResponseJson(response);
 

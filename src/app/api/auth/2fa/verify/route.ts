@@ -37,7 +37,7 @@ export async function POST(req: Request) {
             return jsonRateLimited("Cok fazla deneme. Lutfen biraz sonra tekrar deneyin.", retryAfter);
         }
 
-        let body: { email?: string; code?: string; callbackUrl?: string; method?: string };
+        let body: { email?: string; code?: string; callbackUrl?: string; method?: string; challenge?: string };
         try {
             body = await req.json();
         } catch {
@@ -46,11 +46,16 @@ export async function POST(req: Request) {
 
         const emailRaw = body.email ?? "";
         const code = body.code ?? "";
+        const challenge = typeof body.challenge === "string" ? body.challenge : "";
         const email = normalizeEmail(emailRaw);
         const method = normalizeLoginTwoFactorMethod(body.method);
 
         if (!isValidEmail(email) || !code) {
             return jsonBadRequest("Gecersiz kod.", "INVALID_2FA_CODE");
+        }
+
+        if (!challenge) {
+            return jsonBadRequest("Oturum dogrulama adimi eksik. Lutfen tekrar giris yapin.", "LOGIN_CHALLENGE_REQUIRED");
         }
 
         if (body.method !== undefined && !method) {
@@ -111,6 +116,7 @@ export async function POST(req: Request) {
                 email,
                 otp: code,
                 otpMethod: method ?? undefined,
+                challenge,
                 redirect: false,
                 redirectTo: redirectTarget,
             });

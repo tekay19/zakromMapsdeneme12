@@ -123,11 +123,11 @@ describe("Supertest integration: POST /api/auth/2fa/verify", () => {
     }
   });
 
-  it("forwards the selected 2FA method to credentials sign-in", async () => {
+  it("forwards the selected 2FA method and the login challenge to credentials sign-in", async () => {
     const res = await request(baseUrl)
       .post("/api/auth/2fa/verify")
       .set("content-type", "application/json")
-      .send({ email: "user@example.com", code: "123456", method: "email" });
+      .send({ email: "user@example.com", code: "123456", method: "email", challenge: "challenge-token-1" });
 
     expect(res.status).toBe(200);
     expect(signInMock).toHaveBeenCalledWith(
@@ -136,9 +136,21 @@ describe("Supertest integration: POST /api/auth/2fa/verify", () => {
         email: "user@example.com",
         otp: "123456",
         otpMethod: "email",
+        challenge: "challenge-token-1",
         redirect: false,
       })
     );
+  });
+
+  it("rejects a verification attempt without a login challenge before touching sign-in", async () => {
+    const res = await request(baseUrl)
+      .post("/api/auth/2fa/verify")
+      .set("content-type", "application/json")
+      .send({ email: "user@example.com", code: "123456", method: "email" });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("LOGIN_CHALLENGE_REQUIRED");
+    expect(signInMock).not.toHaveBeenCalled();
   });
 
   it("returns 429 when email OTP verification is rate limited", async () => {
@@ -153,7 +165,7 @@ describe("Supertest integration: POST /api/auth/2fa/verify", () => {
     const res = await request(baseUrl)
       .post("/api/auth/2fa/verify")
       .set("content-type", "application/json")
-      .send({ email: "user@example.com", code: "123456", method: "email" });
+      .send({ email: "user@example.com", code: "123456", method: "email", challenge: "challenge-token-1" });
 
     expect(res.status).toBe(429);
     expect(String(res.headers["retry-after"])).toBe("300");

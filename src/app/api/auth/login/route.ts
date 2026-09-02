@@ -14,6 +14,7 @@ import { sendLoginAlertEmail } from "@/lib/auth/email";
 import { jsonBadRequest, jsonError, jsonForbidden, jsonRateLimited } from "@/lib/api/responses";
 import { issueNewSessionNonce } from "@/lib/auth/session-lifecycle";
 import { resolveSafeRedirect } from "@/lib/auth/redirect";
+import { issueLoginChallenge } from "@/lib/auth/login-challenge";
 
 function parseRateLimitLimit(rawValue: string | undefined, fallback: number) {
     const parsed = Number(rawValue);
@@ -195,7 +196,9 @@ export async function POST(req: Request) {
                 where: { id: user.id },
                 data: { failedLoginCount: 0, lockUntil: null },
             });
-            return NextResponse.json({ ok: true, requiresTwoFactor: true, methods });
+            // The challenge proves to the credentials provider that the password step succeeded.
+            const challenge = await issueLoginChallenge(user.id);
+            return NextResponse.json({ ok: true, requiresTwoFactor: true, methods, challenge });
         }
 
         try {
