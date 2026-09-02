@@ -2,6 +2,17 @@ import "dotenv/config";
 import { PrismaClient, type UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
+/**
+ * Seeds the internal team accounts for LOCAL / STAGING environments.
+ *
+ *   TEAM_ACCOUNT_DEFAULT_PASSWORD='...' npx tsx scripts/seed-team-accounts.ts
+ *
+ * - The password comes only from the environment (no fallback) and is never printed.
+ * - Existing accounts keep their password and 2FA settings; the seed only creates
+ *   missing accounts. Set TEAM_ACCOUNT_RESET_PASSWORDS=1 to force-reset passwords.
+ * - Refuses to run in production unless ALLOW_PROD_BOOTSTRAP=1 is set.
+ */
+
 const prisma = new PrismaClient();
 
 type AccountSeed = {
@@ -10,9 +21,9 @@ type AccountSeed = {
     role: UserRole;
 };
 
-const TEAM_DEFAULT_PASSWORD = process.env.TEAM_ACCOUNT_DEFAULT_PASSWORD || "ChangeMe123!";
+const TEAM_DEFAULT_PASSWORD = process.env.TEAM_ACCOUNT_DEFAULT_PASSWORD;
+const RESET_PASSWORDS = process.env.TEAM_ACCOUNT_RESET_PASSWORDS === "1";
 
-// Legacy ADMIN accounts are now seeded as USER because the app only keeps USER and SUPER_ADMIN roles.
 const accounts: AccountSeed[] = [
     { email: "furkan@zakrom.com", name: "Furkan", role: "USER" },
     { email: "furkanadmin@zakrom.com", name: "Furkan Admin", role: "USER" },
@@ -24,24 +35,18 @@ const accounts: AccountSeed[] = [
     { email: "tekayadmin@zakrom.com", name: "Tekay Admin", role: "USER" },
 ];
 
-async function upsertAccount(account: AccountSeed) {
-    const passwordHash = await bcrypt.hash(TEAM_DEFAULT_PASSWORD, 10);
-
+async function upsertAccount(account: AccountSeed, passwordHash: string) {
     const user = await prisma.user.upsert({
         where: { email: account.email },
         update: {
             name: account.name,
-            passwordHash,
             role: account.role,
             emailVerified: new Date(),
-            twoFactorEnabled: false,
-            twoFactorEmailEnabled: false,
-            twoFactorTotpEnabled: false,
             banned: false,
             bannedAt: null,
             bannedBy: null,
             bannedReason: null,
-            jwtValidFrom: new Date(),
+            ...(RESET_PASSWORDS ? { passwordHash, jwtValidFrom: new Date() } : {}),
         },
         create: {
             email: account.email,
@@ -51,9 +56,6 @@ async function upsertAccount(account: AccountSeed) {
             emailVerified: new Date(),
             subscriptionTier: "FREE",
             credits: 20,
-            twoFactorEnabled: false,
-            twoFactorEmailEnabled: false,
-            twoFactorTotpEnabled: false,
             jwtValidFrom: new Date(),
         },
     });
@@ -62,23 +64,25 @@ async function upsertAccount(account: AccountSeed) {
 }
 
 async function main() {
-    console.log("Seeding team accounts...");
-
-    for (const account of accounts) {
-        const user = await upsertAccount(account);
-        console.log(`[OK] ${user.email} -> ${user.role} | 2FA=false`);
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_PROD_BOOTSTRAP !== "1") {
+        throw new Error("Refusing to run in production without ALLOW_PROD_BOOTSTRAP=1.");
+    }
+    if (!TEAM_DEFAULT_PASSWORD || TEAM_DEFAULT_PASSWORD.length < 12) {
+        throw new Error("TEAM_ACCOUNT_DEFAULT_PASSWORD (min 12 chars) is required.");
     }
 
-    console.log("");
-    console.log("Default credential:");
+    console.log("Seeding team accounts...");
+    const passwordHash = await bcrypt.hash(TEAM_DEFAULT_PASSWORD, 12);
+
     for (const account of accounts) {
-        console.log(`${account.email} | ${TEAM_DEFAULT_PASSWORD}`);
+        const user = await upsertAccount(account, passwordHash);
+        console.log(`[OK] ${user.email} -> ${user.role}`);
     }
 }
 
 main()
     .catch((error) => {
-        console.error("Failed to seed team accounts:", error);
+        console.error("Failed to seed team accounts:", error instanceof Error ? error.message : error);
         process.exit(1);
     })
     .finally(async () => {

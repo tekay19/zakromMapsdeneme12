@@ -2,16 +2,24 @@
 """
 Deploy scripti — pexpect ile SSH/SCP üzerinden sıralı deployment.
 """
+import os
 import pexpect
 import sys
 import time
 
-IP       = "89.167.7.159"
-USER     = "root"
-PASSWORD = "210104203Ss."
-APP_DIR  = "/root/zakrom-backend"
+# Kimlik bilgileri asla bu dosyaya yazilmaz; ortam degiskenlerinden okunur:
+#   DEPLOY_HOST=1.2.3.4 DEPLOY_USER=root DEPLOY_PASSWORD='...' python deploy_run.py
+# Tercihen SSH anahtari kullanin ve DEPLOY_PASSWORD'u bos birakin.
+IP       = os.environ.get("DEPLOY_HOST", "")
+USER     = os.environ.get("DEPLOY_USER", "root")
+PASSWORD = os.environ.get("DEPLOY_PASSWORD", "")
+APP_DIR  = os.environ.get("DEPLOY_APP_DIR", "/root/zakrom-backend")
 REMOTE   = "/root"
 ARCHIVE  = "deploy.tar.gz"   # script proje kök dizininden çalıştırılmalı
+
+if not IP:
+    print("HATA: DEPLOY_HOST ortam degiskeni tanimli degil.", file=sys.stderr)
+    sys.exit(2)
 
 SSH_OPTS = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15"
 
@@ -50,6 +58,9 @@ child.logfile_read = sys.stdout
 
 idx = child.expect(["password:", "100%", pexpect.EOF, pexpect.TIMEOUT])
 if idx == 0:
+    if not PASSWORD:
+        print("HATA: sunucu sifre istiyor ama DEPLOY_PASSWORD tanimli degil.", file=sys.stderr)
+        sys.exit(2)
     child.sendline(PASSWORD)
     child.expect(["100%", pexpect.EOF], timeout=120)
 child.close()
@@ -65,6 +76,9 @@ child.logfile_read = sys.stdout
 
 idx = child.expect(["password:", PROMPT])
 if idx == 0:
+    if not PASSWORD:
+        print("HATA: sunucu sifre istiyor ama DEPLOY_PASSWORD tanimli degil.", file=sys.stderr)
+        sys.exit(2)
     child.sendline(PASSWORD)
     child.expect(PROMPT, timeout=30)
 

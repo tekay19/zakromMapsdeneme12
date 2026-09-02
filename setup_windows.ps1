@@ -53,10 +53,17 @@ Write-Host "Pushing database schema..." -ForegroundColor Yellow
 Start-Process -FilePath "cmd" -ArgumentList "/c npx prisma db push" -Wait -NoNewWindow
 if ($LASTEXITCODE -ne 0) { Write-Error "Prisma db push failed." }
 
-# 6. Create Admin User
+# 6. Create Admin User (credentials are read from the environment; nothing is hardcoded)
 Write-Host "Creating/Updating Admin User..." -ForegroundColor Yellow
-Start-Process -FilePath "cmd" -ArgumentList "/c npx tsx create-admin-user.ts" -Wait -NoNewWindow
+if (-not $env:ADMIN_BOOTSTRAP_EMAIL) { $env:ADMIN_BOOTSTRAP_EMAIL = Read-Host "Admin e-mail" }
+if (-not $env:ADMIN_BOOTSTRAP_PASSWORD) {
+    $securePassword = Read-Host "Admin password (min 12 chars)" -AsSecureString
+    $env:ADMIN_BOOTSTRAP_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+        [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword))
+}
+Start-Process -FilePath "cmd" -ArgumentList "/c npx tsx scripts/create-admin-user.ts" -Wait -NoNewWindow
 if ($LASTEXITCODE -ne 0) { Write-Error "Failed to create admin user." }
+Remove-Item Env:ADMIN_BOOTSTRAP_PASSWORD -ErrorAction SilentlyContinue
 
 Write-Host "Setup Complete! You can now run 'npm run dev' to start the application." -ForegroundColor Green
 Write-Host "Don't forget to check your .env file matches the docker-compose settings."
