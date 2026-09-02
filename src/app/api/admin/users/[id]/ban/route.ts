@@ -56,6 +56,8 @@ export async function POST(
                     bannedAt: new Date(),
                     bannedReason: reason.trim(),
                     bannedBy: admin.userId,
+                    // The legacy public API credential must die with the account, like ApiKey rows below.
+                    apiKeyHash: null,
                 },
             }),
             prisma.apiKey.updateMany({

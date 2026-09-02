@@ -52,6 +52,7 @@ export type ActiveApiKeyRecord = {
     id: string;
     credits: number;
     subscriptionTier: string;
+    banned: boolean;
   };
 };
 
@@ -73,6 +74,7 @@ export async function findActiveApiKeyByToken(
           id: true,
           credits: true,
           subscriptionTier: true,
+          banned: true,
         },
       },
     },

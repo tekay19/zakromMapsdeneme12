@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
     // Legacy fallback during migration rollout.
     const legacyUser = await publicApiPrisma.user.findFirst({
       where: { apiKeyHash: hashApiKey(apiKey) },
-      select: { id: true, subscriptionTier: true, credits: true },
+      select: { id: true, subscriptionTier: true, credits: true, banned: true },
     });
     if (!legacyUser) {
       return NextResponse.json({ ok: false, code: "API_KEY_REVOKED", message: "Unauthorized" }, { status: 401 });
@@ -133,6 +133,11 @@ export async function POST(req: NextRequest) {
       revokedAt: null,
       user: legacyUser,
     };
+  }
+
+  // A banned account must lose API access immediately, whichever credential path matched.
+  if (apiKeyRecord.user.banned) {
+    return NextResponse.json({ ok: false, code: "USER_BANNED", message: "Account suspended." }, { status: 403 });
   }
 
   const requiredScope = resolveApiScopeRequired();

@@ -169,6 +169,13 @@ describe("admin user mutation routes", () => {
       })
     );
     expect(invalidateUserSessionsMock).toHaveBeenCalledWith("user-2", { rotateSessionNonce: true });
+    // Banning must also disable the legacy public API credential, not just ApiKey rows.
+    expect(prismaMock.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "user-2" },
+        data: expect.objectContaining({ banned: true, apiKeyHash: null }),
+      })
+    );
     expect(logAuditEventMock).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: "admin-1",

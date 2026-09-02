@@ -332,6 +332,51 @@ describe("Supertest integration: POST /api/v1/search", () => {
     expect(res.body.ok).toBe(true);
   });
 
+  it("ST-AUTH-013 Banned user is rejected on the ApiKey path", async () => {
+    findActiveApiKeyByTokenMock.mockResolvedValueOnce({
+      id: "apikey-1",
+      userId: "user-1",
+      fingerprint: "abc123",
+      scopes: ["search:read"],
+      rateLimitPerMin: 1000,
+      expiresAt: new Date("2027-01-01T00:00:00.000Z"),
+      revokedAt: null,
+      user: { id: "user-1", subscriptionTier: "BUSINESS", credits: 100, banned: true },
+    } as any);
+
+    const res = await request(baseUrl)
+      .post("/api/v1/search")
+      .set("authorization", "Bearer banned_token")
+      .set("Idempotency-Key", "idem-banned-1")
+      .set("content-type", "application/json")
+      .send({ city: "Rome", keyword: "Pizza" });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("USER_BANNED");
+    expect(searchPlacesInternalMock).not.toHaveBeenCalled();
+  });
+
+  it("ST-AUTH-014 Banned user is rejected on the legacy apiKeyHash path", async () => {
+    findActiveApiKeyByTokenMock.mockResolvedValueOnce(null as any);
+    publicApiPrismaMock.user.findFirst.mockResolvedValueOnce({
+      id: "user-legacy",
+      subscriptionTier: "BUSINESS",
+      credits: 100,
+      banned: true,
+    } as any);
+
+    const res = await request(baseUrl)
+      .post("/api/v1/search")
+      .set("authorization", "Bearer legacy_banned_token")
+      .set("Idempotency-Key", "idem-banned-2")
+      .set("content-type", "application/json")
+      .send({ city: "Rome", keyword: "Pizza" });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("USER_BANNED");
+    expect(searchPlacesInternalMock).not.toHaveBeenCalled();
+  });
+
   // --- SECURITY TESTS (ST-AUTH-004 to ST-AUTH-008) ---
 
   it("ST-AUTH-004 API v1 missing Authorization", async () => {
