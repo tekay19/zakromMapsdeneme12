@@ -40,6 +40,12 @@ jest.mock("@/lib/auth/audit", () => ({
   logAuditEvent: (...args: any[]) => logAuditEventMock(...args),
 }));
 
+const applyRefundCreditClawbackMock = jest.fn(async () => null);
+
+jest.mock("@/lib/billing/refund-clawback", () => ({
+  applyRefundCreditClawback: (...args: any[]) => applyRefundCreditClawbackMock(...args),
+}));
+
 import { createRefundRequest, createStripeRefundRecord } from "../refunds";
 
 describe("refund service", () => {
@@ -155,5 +161,7 @@ describe("refund service", () => {
       })
     );
     expect(refundRecord.id).toBe("rf_1");
+    // A settled refund must hand the granted credits back through the clawback.
+    expect(applyRefundCreditClawbackMock).toHaveBeenCalledWith("pay_1");
   });
 });

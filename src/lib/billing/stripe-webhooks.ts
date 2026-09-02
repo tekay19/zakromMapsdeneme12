@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { getStripe } from "@/lib/stripe";
 import { PLANS, type SubscriptionTier, resolveSubscriptionTier } from "@/lib/plans";
-import { applyPlanCreditFloor } from "@/lib/billing/credit-balance";
+import { applyPlanCreditFloor, lockUserCredits } from "@/lib/billing/credit-balance";
 import {
   syncChargeRefundedEvent,
   syncRefundRecordFromStripeRefund,
@@ -62,14 +62,7 @@ async function processCheckoutCompleted(event: Stripe.Event, stripe: Stripe) {
     const tierFromMeta = session.metadata?.tier as SubscriptionTier | undefined;
     const resolvedTier = tierFromMeta || tierFromPriceId(priceId) || "FREE";
     const periodData = getSubscriptionPeriodData(sub);
-    const currentUser = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { credits: true },
-    });
-    const { currentCredits, nextCredits, grantedCredits } = applyPlanCreditFloor(
-      currentUser?.credits,
-      PLANS[resolvedTier]?.credits ?? PLANS.FREE.credits
-    );
+    const planCredits = PLANS[resolvedTier]?.credits ?? PLANS.FREE.credits;
 
     const alreadyApplied = await prisma.creditTransaction.findFirst({
       where: {
@@ -83,7 +76,10 @@ async function processCheckoutCompleted(event: Stripe.Event, stripe: Stripe) {
       select: { id: true },
     });
 
-    await prisma.$transaction(async (tx: any) => {
+    // Read the balance under a row lock so a concurrent topup cannot be overwritten by the floor.
+    const { currentCredits, nextCredits, grantedCredits } = await prisma.$transaction(async (tx: any) => {
+      const floor = applyPlanCreditFloor(await lockUserCredits(tx, userId), planCredits);
+
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -92,10 +88,11 @@ async function processCheckoutCompleted(event: Stripe.Event, stripe: Stripe) {
           stripeCustomerId: sub.customer as string,
           stripePriceId: priceId || null,
           stripeCurrentPeriodEnd: new Date(sub.current_period_end * 1000),
-          credits: nextCredits,
+          credits: floor.nextCredits,
         },
       });
 
+      const { currentCredits, nextCredits, grantedCredits } = floor;
       if (!alreadyApplied) {
         await tx.creditTransaction.create({
           data: {
@@ -113,12 +110,14 @@ async function processCheckoutCompleted(event: Stripe.Event, stripe: Stripe) {
               previousCredits: currentCredits,
               nextCredits,
               grantedCredits,
-              planCredits: PLANS[resolvedTier]?.credits ?? null,
+              planCredits,
               ...periodData,
             },
           },
         });
       }
+
+      return floor;
     });
 
     if (!alreadyApplied) {
@@ -218,14 +217,13 @@ async function processInvoicePaymentSucceeded(
   const sub = (await stripe.subscriptions.retrieve(subId)) as any;
   const user = await prisma.user.findFirst({
     where: { stripeSubscriptionId: sub.id },
-    select: { id: true, subscriptionTier: true, credits: true },
+    select: { id: true, subscriptionTier: true },
   });
   if (!user) return;
 
   const tier = resolveSubscriptionTier(user.subscriptionTier);
   const plan = PLANS[tier] || PLANS.FREE;
   const refill = plan.credits;
-  const { currentCredits, nextCredits, grantedCredits } = applyPlanCreditFloor(user.credits, refill);
   const periodData = getSubscriptionPeriodData(sub);
 
   const alreadyApplied = await prisma.creditTransaction.findFirst({
@@ -241,7 +239,10 @@ async function processInvoicePaymentSucceeded(
   });
   if (alreadyApplied) return;
 
-  await prisma.$transaction(async (tx: any) => {
+  const { currentCredits, nextCredits, grantedCredits } = await prisma.$transaction(async (tx: any) => {
+    const floor = applyPlanCreditFloor(await lockUserCredits(tx, user.id), refill);
+    const { currentCredits, nextCredits, grantedCredits } = floor;
+
     await tx.user.update({
       where: { id: user.id },
       data: {
@@ -270,6 +271,8 @@ async function processInvoicePaymentSucceeded(
         },
       },
     });
+
+    return floor;
   });
 
   await logAuditEvent({

@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
 import { getStripe } from "@/lib/stripe";
 import { logAuditEvent } from "@/lib/auth/audit";
+import { applyRefundCreditClawback } from "@/lib/billing/refund-clawback";
 
 const USER_BLOCKING_REFUND_REQUEST_STATUSES = ["PENDING", "APPROVED", "PROCESSING", "COMPLETED"] as const;
 
@@ -120,7 +121,7 @@ export async function refreshPaymentRecordRefundState(paymentRecordId: string) {
 
   const amountRefunded = paymentRecord.refundRecords.reduce((sum: number, refundRecord: { amount: number }) => sum + refundRecord.amount, 0);
 
-  return prisma.paymentRecord.update({
+  const updated = await prisma.paymentRecord.update({
     where: { id: paymentRecordId },
     data: {
       amountRefunded,
@@ -131,6 +132,11 @@ export async function refreshPaymentRecordRefundState(paymentRecordId: string) {
       }),
     },
   });
+
+  // Money went back to the customer; the credits it bought go back too.
+  await applyRefundCreditClawback(paymentRecordId);
+
+  return updated;
 }
 
 export async function upsertPaymentRecordFromCheckoutSession(session: Stripe.Checkout.Session) {
@@ -411,6 +417,9 @@ export async function syncChargeRefundedEvent(charge: Stripe.Charge, options: { 
       }),
     },
   });
+
+  // Stripe-side refunds (dashboard, disputes) reach us only through this event.
+  await applyRefundCreditClawback(paymentRecord.id, { requestId: options.requestId });
 
   return paymentRecord.id;
 }
